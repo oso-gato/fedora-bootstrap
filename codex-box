@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -euo pipefail
+(( EUID != 0 )) || { echo 'Run as the VPS operator, not root.' >&2; exit 1; }
+export DBX_CONTAINER_MANAGER=podman
+case ${1:-} in
+    setup)
+        cd "$HOME"
+        if ! podman container exists codex-box; then
+            distrobox create --yes --name codex-box --image quay.io/fedora/fedora-toolbox:44 \
+                --additional-packages "nodejs npm host-spawn"
+        fi
+        distrobox enter --no-tty codex-box -- sudo npm install -g --no-audit --no-fund @openai/codex@0.177.4
+        distrobox enter --no-tty codex-box -- codex --version
+        distrobox enter --no-tty codex-box -- distrobox-host-exec podman --version
+        install -d -m700 "$HOME/.codex-box" "$HOME/.codex-box"/{in,out,host} "$HOME/.config/systemd/user"
+        install -m644 /usr/local/share/codex-box/HOST.md "$HOME/.codex-box/host/AGENTS.md"
+        cat > "$HOME/.config/systemd/user/codex-box-checks.service" <<'UNIT'
+[Unit]
+Description=Process named VPS checks for Fedora Dev
+[Service]
+ExecStart=/usr/local/libexec/codex-box-checks watch
+Restart=on-failure
+[Install]
+WantedBy=default.target
+UNIT
+        systemctl --user daemon-reload
+        systemctl --user enable codex-box-checks.service
+        systemctl --user restart codex-box-checks.service
+        ;;
+    inbox|reply) exec /usr/local/libexec/codex-box-checks "$@" ;;
+    *)
+        cd "$HOME/.codex-box/host"
+        exec distrobox enter codex-box -- codex "$@"
+        ;;
+esac

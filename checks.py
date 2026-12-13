@@ -10,7 +10,7 @@ import sys
 import tempfile
 import time
 
-base = Path.home() / ".codexbox"
+base = Path.home() / ".codex-box"
 incoming, answers = base / "in", base / "out"
 checks = {
     "selinux": ["getenforce"],
@@ -78,4 +78,4 @@ if __name__ == "__main__":
         answer(args[1], int(args[2]), sys.stdin.buffer.read())
         request.unlink(missing_ok=True)
     else:
-        sys.exit("Usage: codexbox inbox | codexbox reply ID 0|1 < output.txt")
+        sys.exit("Usage: codex-box inbox | codex-box reply ID 0|1 < output.txt")

@@ -1,6 +1,6 @@
 # Fedora VPS bootstrap
 
-One rootless Distrobox named **codexbox** runs OpenAI Codex CLI for host
+One rootless Distrobox named **codex-box** runs OpenAI Codex CLI for host
 administration and validation. [Fedora Dev](https://github.com/oso-gato/fedora-dev)
 is a separate Podman container. The previous deployment scripts are on
 [superseded](https://github.com/oso-gato/fedora-bootstrap/tree/superseded).
@@ -28,7 +28,7 @@ If SELinux is disabled, setup schedules a full relabel in permissive mode.
 to reboot manually. Fedora may restart a second time after the relabel.
 A one-shot service switches to enforcing and sets up the box. On an already
 labelled, enabled system this happens inline. If a resumed setup fails,
-inspect `journalctl -u codexbox-setup.service` and rerun `./setup.sh` as
+inspect `journalctl -u codex-box-setup.service` and rerun `./setup.sh` as
 root after correcting the issue. This is for a fresh VPS. It does not
 uninstall services left by older deployments.
 
@@ -39,9 +39,9 @@ Log in as the operator over Tailscale, then run
 ```sh
 getenforce                         # Enforcing
 tailscale ip -4
-systemctl --user is-active codexbox-checks.service
-codexbox login --device-auth       # first login only
-codexbox
+systemctl --user is-active codex-box-checks.service
+codex-box login --device-auth       # first login only
+codex-box
 ```
 
 Host Codex uses `distrobox-host-exec` for VPS operations. The user service
@@ -49,9 +49,9 @@ answers four fixed requests from Dev without an active AI session. They
 check enforcing mode, Tailscale IPv4, rootless Podman and the desktop
 compositor. Only these commands run automatically.
 
-For custom validation, launch `codexbox "Check the inbox and validate pending requests"`.
-The agent reads `codexbox inbox` on the host, reviews the request, performs
+For custom validation, launch `codex-box "Check the inbox and validate pending requests"`.
+The agent reads `codex-box inbox` on the host, reviews the request, performs
 the necessary checks and returns selected output. To reply directly from
-the host, use `codexbox reply ID 0 < sanitized.log` for success or status
+the host, use `codex-box reply ID 0 < sanitized.log` for success or status
 `1` for a failure or refusal. The shared directories are under
-`~/.codexbox/{in,out}`. Replies remain until the operator deletes them.
+`~/.codex-box/{in,out}`. Replies remain until the operator deletes them.
