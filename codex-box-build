@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+if (( EUID == 0 )) || [[ $# != 1 || ! $1 =~ ^localhost/codex-box:[A-Za-z0-9_.-]+$ ]]; then
+    echo 'Usage (as the operator): codex-box-build localhost/codex-box:TAG' >&2
+    exit 2
+fi
+cd /usr/local/share/codex-box
+exec podman build --pull=always --no-cache --layers=false --force-rm -t "$1" -f Containerfile .

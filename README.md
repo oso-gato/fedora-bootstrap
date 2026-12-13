@@ -44,14 +44,36 @@ codex-box login --device-auth       # first login only
 codex-box
 ```
 
-Host Codex uses `distrobox-host-exec` for VPS operations. The user service
-answers four fixed requests from Dev without an active AI session. They
-check enforcing mode, Tailscale IPv4, rootless Podman and the desktop
-compositor. Only these commands run automatically.
+Host Codex uses `distrobox-host-exec` for VPS operations. The companion
+service handles four read-only checks automatically. It measures SELinux,
+Tailscale IPv4, rootless Podman and [Fedora Desktop](https://github.com/oso-gato/fedora-desktop)
+health. Custom requests enter the host inbox. Run `codex-box inbox` or
+ask the host agent to review them. A job answer automatically wakes Dev
+and starts a bounded turn on the matching revision when Dev is available.
+See [checks and recovery](CHECKS.md).
 
-For custom validation, launch `codex-box "Check the inbox and validate pending requests"`.
-The agent reads `codex-box inbox` on the host, reviews the request, performs
-the necessary checks and returns selected output. To reply directly from
-the host, use `codex-box reply ID 0 < sanitized.log` for success or status
-`1` for a failure or refusal. The shared directories are under
-`~/.codex-box/{in,out}`. Replies remain until the operator deletes them.
+## Keep the host stable
+
+The CLI lives only inside Distrobox. Both agent roles use the installed
+[image recipe](Containerfile) and the same [package policy](PACKAGE-SOURCES.md).
+Use the [disposable build runner](build-tree.md) for validation in either
+role. Fedora Dev runs its own nested Distrobox and engine. The desktop is a
+separate rootless workload.
+
+An hourly user timer attempts one successful refresh per UTC day in each
+running environment. Launch also checks freshness. `codex-box refresh`
+requests an update now. A running CLI defers replacement. The inactive
+slot is built, started and smoke-tested before switching. Failure leaves the
+previous pointer and credentials intact. The next bare interactive launch
+after a switch resumes the last session in this workspace. Use `codex-box
+resume` for the session picker. Inspect the current image with `codex-box
+image`. Back up any previous unmanaged container and its home before
+migration. Setup will refuse to replace an unlabelled slot.
+
+## Local checks
+
+Run `bash tests/codex-box.sh` for the mocked lifecycle,
+`python3 tests/trees.py` for live Bubblewrap isolation and cleanup, and
+`python3 tests/exchange.py ../fedora-dev/host-check` for the exchange with
+stand-in services. Live SELinux relabeling, enrollment, nested user namespaces
+and real model turns require a Fedora VPS.
