@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$(realpath "$0")")"
 account=${BOOTSTRAP_USER:-core}
 [[ $account =~ ^[a-z_][a-z0-9_-]{0,30}$ && $account != root ]] || exit 2
-unit=codexbox-setup.service
+unit=codex-box-setup.service
 config=/etc/selinux/config
 set_mode() {
     if grep -q '^SELINUX=' "$config"; then
@@ -37,7 +37,7 @@ case ${1:-} in
                 echo
             fi
             if [[ -n $key ]]; then
-                keyfile=$(mktemp /run/codexbox-key.XXXXXX)
+                keyfile=$(mktemp /run/codex-box-key.XXXXXX)
                 trap 'rm -f "$repo" "$keyfile"' EXIT
                 printf %s "$key" > "$keyfile"
                 tailscale up --ssh --timeout=5m --auth-key="file:$keyfile"
@@ -48,17 +48,17 @@ case ${1:-} in
         fi
         unset key
         tailscale set --ssh
-        install -Dm755 codexbox /usr/local/bin/codexbox
-        install -Dm755 setup.sh /usr/local/libexec/codexbox-setup
-        install -Dm755 checks.py /usr/local/libexec/codexbox-checks
-        install -Dm644 HOST.md /usr/local/share/codexbox/HOST.md
+        install -Dm755 codex-box /usr/local/bin/codex-box
+        install -Dm755 setup.sh /usr/local/libexec/codex-box-setup
+        install -Dm755 checks.py /usr/local/libexec/codex-box-checks
+        install -Dm644 HOST.md /usr/local/share/codex-box/HOST.md
         grubby --update-kernel=ALL --remove-args="selinux=0 enforcing=0"
         if [[ $(getenforce) == Disabled || -e /.autorelabel ]]; then
             set_mode permissive
             fixfiles -F onboot
             cat > "/etc/systemd/system/$unit" <<UNIT
 [Unit]
-Description=Finish Codex Box after Fedora relabels the filesystem
+Description=Finish codex-box after Fedora relabels the filesystem
 After=network-online.target tailscaled.service
 Wants=network-online.target tailscaled.service
 ConditionPathExists=!/.autorelabel
@@ -66,7 +66,7 @@ ConditionPathExists=!/.autorelabel
 [Service]
 Type=oneshot
 Environment=BOOTSTRAP_USER=$account
-ExecStart=/usr/local/libexec/codexbox-setup --resume
+ExecStart=/usr/local/libexec/codex-box-setup --resume
 TimeoutStartSec=30min
 
 [Install]
@@ -87,11 +87,11 @@ esac
 if [[ $(getenforce) == Permissive ]]; then setenforce 1; fi
 [[ $(getenforce) == Enforcing ]]
 set_mode enforcing
-restorecon "$config" /usr/local/bin/codexbox /usr/local/libexec/codexbox-* /usr/local/share/codexbox/HOST.md
+restorecon "$config" /usr/local/bin/codex-box /usr/local/libexec/codex-box-* /usr/local/share/codex-box/HOST.md
 uid=$(id -u "$account")
 systemctl start "user@$uid.service"
 cd /
 runuser -u "$account" -- env -u SUDO_USER XDG_RUNTIME_DIR="/run/user/$uid" \
-    DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" /usr/local/bin/codexbox setup
+    DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" /usr/local/bin/codex-box setup
 if [[ -f /etc/systemd/system/$unit ]]; then systemctl disable "$unit"; fi
-echo "Ready. Log in as $account and run: codexbox login --device-auth"
+echo "Ready. Log in as $account and run: codex-box login --device-auth"
