@@ -10,6 +10,10 @@ sed -e "s|/usr/local/libexec/|$root/bin/|g" -e "s|/usr/local/share/|$root/share/
 cat > "$root/bin/mock" <<'MOCK'
 #!/usr/bin/env bash
 set -eu
+if [[ ${0##*/} == distrobox && -e /proc/$$/fd/9 ]]; then
+    echo "Leaked a lock into Distrobox" >&2
+    exit 99
+fi
 echo "${0##*/} $* in $PWD" >> "$HOME/log"
 case "${0##*/}:$1" in
     podman:container)

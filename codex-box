@@ -44,6 +44,11 @@ refresh() {
     cd "$HOME"
     exec 9>"$state/lock"
     flock -xn 9 || { echo 'codex-box busy. Refresh deferred.' >&2; return; }
+    # Keep the lease in this shell. conmon and fuse-overlayfs outlive startup.
+    refresh_locked "$1" 9>&-
+}
+
+refresh_locked() {
     current
     if [[ $1 == due && $updated == "$today" ]] && podman container exists "$active"; then return; fi
 
@@ -53,12 +58,15 @@ refresh() {
     trap 'if (( $? != 0 )); then discard || true; fi' EXIT
     /usr/local/libexec/codex-box-build "$image"
     volumes=()
+    flags="--label io.codex-box.role=$role"
     if [[ $role == dev ]]; then
-        volumes=(--volume /checks/in:/checks/in --volume /checks/out:/checks/out:ro
+        # util-linux's new mount API can reject devpts inside nested user namespaces.
+        flags+=" --env LIBMOUNT_FORCE_MOUNT2=always"
+        volumes=(--unshare-process --volume /checks/in:/checks/in --volume /checks/out:/checks/out:ro
                  --volume /usr/local/bin/host-check:/usr/local/bin/host-check:ro)
     fi
     distrobox create --yes --no-entry --name "$slot" --image "$image" \
-        --additional-flags "--label io.codex-box.role=$role" "${volumes[@]}"
+        --additional-flags "$flags" "${volumes[@]}"
     distrobox enter --no-tty "$slot" -- codex --version
     # Exercise the actual nested namespace and writable scratch before activation.
     # shellcheck disable=SC2016 # Expand variables in the new box.
@@ -176,5 +184,5 @@ elif [[ ${1:-} != @(login|logout|exec|e|review|help|--help|-h|--version|-V) ]]; 
         dirs+=(--add-dir /checks/in --add-dir "$state/jobs")
     fi
 fi
-distrobox enter "${enter[@]}" "$active" -- codex "${dirs[@]}" "$@"
+distrobox enter "${enter[@]}" "$active" -- codex "${dirs[@]}" "$@" 9>&-
 if [[ ${1:-} == resume ]]; then rm -f "$state/resume"; fi

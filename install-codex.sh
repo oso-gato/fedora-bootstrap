@@ -2,7 +2,7 @@
 # Runs only while constructing the shared agent image.
 set -euo pipefail
 fedora=(dnf -y --repo=fedora --repo=updates --setopt=install_weak_deps=False --setopt='*.gpgcheck=True' --setopt='*.skip_if_unavailable=False')
-"${fedora[@]}" install git host-spawn python3 util-linux-core bubblewrap ripgrep jq tar gzip
+"${fedora[@]}" install git host-spawn python3 util-linux-core bubblewrap ripgrep jq tar gzip pinentry /usr/bin/script
 # A failed query is a build failure. Only a successful empty result permits fallback.
 provider=$("${fedora[@]}" -q repoquery --available --whatprovides=/usr/bin/codex --queryformat='%{name}\n')
 record=/usr/local/share/codex-source
@@ -38,3 +38,7 @@ fi
 cat "$record"
 codex --version | grep '^codex-cli '
 dnf clean all
+# Fedora Toolbox provides the remaining Distrobox dependencies. Keep the first
+# start offline instead of re-running a generic package bootstrap in each slot.
+for cmd in host-spawn bwrap pinentry script sudo curl git; do command -v "$cmd" >/dev/null; done
+touch /.containersetupdone
