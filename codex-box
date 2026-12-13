@@ -1,20 +1,96 @@
 #!/usr/bin/env bash
+# Identical launcher in two independent Podman stores and home directories.
 set -euo pipefail
-(( EUID != 0 )) || { echo 'Run as the VPS operator, not root.' >&2; exit 1; }
+(( EUID != 0 )) || { echo 'Run codex-box as a non-root user.' >&2; exit 1; }
 export DBX_CONTAINER_MANAGER=podman
-case ${1:-} in
-    setup)
-        cd "$HOME"
-        if ! podman container exists codex-box; then
-            distrobox create --yes --name codex-box --image quay.io/fedora/fedora-toolbox:44 \
-                --additional-packages "nodejs npm host-spawn"
-        fi
-        distrobox enter --no-tty codex-box -- sudo npm install -g --no-audit --no-fund @openai/codex@0.177.4
-        distrobox enter --no-tty codex-box -- codex --version
-        distrobox enter --no-tty codex-box -- distrobox-host-exec podman --version
-        install -d -m700 "$HOME/.codex-box" "$HOME/.codex-box"/{in,out,host} "$HOME/.config/systemd/user"
-        install -m644 /usr/local/share/codex-box/HOST.md "$HOME/.codex-box/host/AGENTS.md"
-        cat > "$HOME/.config/systemd/user/codex-box-checks.service" <<'UNIT'
+role=${CODEX_BOX_ROLE:-host}
+state=$HOME/.codex-box
+case $role in
+    host) work=$state/host ;;
+    dev)  work=$HOME/work ;;
+    *) echo 'Unknown CODEX_BOX_ROLE.' >&2; exit 2 ;;
+esac
+install -d -m700 "$state"
+self=$(realpath "$0")
+today=$(date -u +%F)
+
+current() {
+    active='' updated=''
+    if [[ -f $state/current ]]; then
+        read -r active updated < "$state/current"
+        [[ $active == codex-box || $active == codex-box-next ]] || exit 1
+    fi
+}
+
+# Delete only this launcher's inactive slot, never unrelated images or containers.
+discard() {
+    if podman container exists "$slot"; then
+        [[ $(podman container inspect --format '{{ index .Config.Labels "io.codex-box.role" }}' "$slot") == "$role" ]] || {
+            echo "Refusing to replace unmanaged container $slot." >&2
+            return 1
+        }
+        podman rm -f "$slot" >/dev/null || return 1
+    fi
+    if podman image exists "$image"; then
+        [[ $(podman image inspect --format '{{ index .Labels "io.codex-box.managed" }}' "$image") == true ]] || {
+            echo "Refusing to replace unmanaged image $image." >&2
+            return 1
+        }
+        podman image rm "$image" >/dev/null
+    fi
+}
+
+refresh() {
+    cd "$HOME"
+    exec 9>"$state/lock"
+    flock -xn 9 || { echo 'codex-box busy. Refresh deferred.' >&2; return; }
+    current
+    if [[ $1 == due && $updated == "$today" ]] && podman container exists "$active"; then return; fi
+
+    slot=codex-box image=localhost/codex-box:stable
+    if [[ $active == codex-box ]]; then slot=codex-box-next image=localhost/codex-box:next; fi
+    discard
+    trap 'if (( $? != 0 )); then discard || true; fi' EXIT
+    /usr/local/libexec/codex-box-build "$image"
+    volumes=()
+    if [[ $role == dev ]]; then
+        volumes=(--volume /checks/in:/checks/in --volume /checks/out:/checks/out:ro
+                 --volume /usr/local/bin/host-check:/usr/local/bin/host-check:ro)
+    fi
+    distrobox create --yes --no-entry --name "$slot" --image "$image" \
+        --additional-flags "--label io.codex-box.role=$role" "${volumes[@]}"
+    distrobox enter --no-tty "$slot" -- codex --version
+    # Exercise the actual nested namespace and writable scratch before activation.
+    # shellcheck disable=SC2016 # Expand variables in the new box.
+    distrobox enter --no-tty "$slot" -- sh -ec '
+        src=$(mktemp -d)
+        job=smoke-${src##*.}
+        cleanup() { build-tree finish "$job"; rm -rf -- "$src"; }
+        trap cleanup EXIT
+        git init -q "$src"
+        build-tree run "$job" "$src" -- touch /build/ready'
+    if [[ $role == host ]]; then
+        distrobox enter --no-tty "$slot" -- distrobox-host-exec podman --version
+    else
+        distrobox enter --no-tty "$slot" -- sh -ec \
+            'test -x /usr/local/bin/host-check && test -w /checks/in && test -r /checks/out && test ! -w /checks/out'
+    fi
+
+    # Commit only after readiness. A failed build leaves the previous pointer intact.
+    printf '%s %s\n' "$slot" "$today" > "$state/current.new"
+    mv "$state/current.new" "$state/current"
+    trap - EXIT
+    if [[ -n $active ]]; then
+        if [[ -d $HOME/.codex/sessions ]]; then touch "$state/resume"; fi
+        podman stop "$active" >/dev/null || true
+    fi
+}
+
+setup_host() {
+    local units=$HOME/.config/systemd/user
+    install -d -m700 "$state"/{in,out,host} "$units"
+    install -m644 /usr/local/share/codex-box/HOST.md "$work/AGENTS.md"
+    cat > "$units/codex-box-checks.service" <<'UNIT'
 [Unit]
 Description=Process named VPS checks for Fedora Dev
 [Service]
@@ -23,13 +99,82 @@ Restart=on-failure
 [Install]
 WantedBy=default.target
 UNIT
-        systemctl --user daemon-reload
-        systemctl --user enable codex-box-checks.service
-        systemctl --user restart codex-box-checks.service
+    cat > "$units/codex-box-refresh.service" <<'UNIT'
+[Unit]
+Description=Collect expired build trees and refresh host and dev codex-box daily
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/codex-box daily
+TimeoutStartSec=1h
+UNIT
+    cat > "$units/codex-box-refresh.timer" <<'UNIT'
+[Unit]
+Description=Retry daily codex-box refresh when idle
+[Timer]
+OnCalendar=hourly
+Persistent=true
+[Install]
+WantedBy=timers.target
+UNIT
+    systemctl --user daemon-reload
+    systemctl --user enable codex-box-checks.service
+    systemctl --user restart codex-box-checks.service
+    systemctl --user enable --now codex-box-refresh.timer
+}
+
+case ${1:-} in
+    inbox|reply) [[ $role == host ]] || exit 2; exec /usr/local/libexec/codex-box-checks "$@" ;;
+    image)
+        exec 9>"$state/lock"
+        flock -s 9
+        current
+        [[ -n $active ]] || exit 1
+        podman container inspect --format '{{.Image}}' "$active"
+        exit ;;
+    refresh|due)
+        /usr/local/share/codex-box/build-tree gc
+        refresh "$1"
+        exit ;;
+    daily)
+        [[ $role == host ]] || exit 2
+        rc=0
+        "$self" due || rc=$?
+        dev=$(podman container inspect --format '{{.State.Running}} {{ index .Config.Labels "io.codex-box.dev" }}' fedora-dev 2>/dev/null || :)
+        if [[ $dev == 'true nested-v1' ]]; then
+            podman exec -e CODEX_BOX_ROLE=dev fedora-dev codex-box due || rc=$?
+        fi
+        exit "$rc"
         ;;
-    inbox|reply) exec /usr/local/libexec/codex-box-checks "$@" ;;
-    *)
-        cd "$HOME/.codex-box/host"
-        exec distrobox enter codex-box -- codex "$@"
+    setup)
+        if [[ $role == host ]]; then setup_host; else mkdir -p "$work" "$state/jobs"; fi
         ;;
 esac
+
+current
+if [[ ${1:-} == setup || $updated != "$today" ]] || ! podman container exists "$active"; then
+    "$self" due >&2 || echo 'Refresh failed. Checking for a working previous box.' >&2
+fi
+# The parent shell holds this shared lock for the full CLI lifetime.
+exec 9>"$state/lock"
+flock -s 9
+current
+if [[ -z $active ]] || ! podman container exists "$active"; then echo "No verified codex-box available." >&2; exit 1; fi
+if [[ ${1:-} == setup ]]; then exit 0; fi
+cd "$work"
+if [[ $role == host && -t 1 ]] && [[ -n $(/usr/local/libexec/codex-box-checks inbox) ]]; then
+    echo 'Pending validation requests. Run codex-box inbox on the host to inspect them.' >&2
+fi
+# First bare interactive launch only. Codex scopes --last to this working directory.
+if [[ $# == 0 && -t 0 && -t 1 && -e $state/resume ]]; then set -- resume --last; fi
+enter=() dirs=()
+if [[ ! -t 0 || ! -t 1 ]]; then
+    enter=(--no-tty)
+elif [[ ${1:-} != @(login|logout|exec|e|review|help|--help|-h|--version|-V) ]]; then
+    dirs=(--add-dir "$state/builds")
+    if [[ $role == dev ]]; then
+        mkdir -p "$state/jobs"
+        dirs+=(--add-dir /checks/in --add-dir "$state/jobs")
+    fi
+fi
+distrobox enter "${enter[@]}" "$active" -- codex "${dirs[@]}" "$@"
+if [[ ${1:-} == resume ]]; then rm -f "$state/resume"; fi

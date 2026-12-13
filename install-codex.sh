@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Runs only while constructing the shared agent image.
+set -euo pipefail
+fedora=(dnf -y --repo=fedora --repo=updates --setopt=install_weak_deps=False --setopt='*.gpgcheck=True' --setopt='*.skip_if_unavailable=False')
+"${fedora[@]}" install git host-spawn python3 util-linux-core bubblewrap ripgrep jq tar gzip
+# A failed query is a build failure. Only a successful empty result permits fallback.
+provider=$("${fedora[@]}" -q repoquery --available --whatprovides=/usr/bin/codex --queryformat='%{name}\n')
+record=/usr/local/share/codex-source
+if [[ -n $provider ]]; then
+    "${fedora[@]}" install /usr/bin/codex
+    rpm -qf /usr/bin/codex > "$record"
+else
+    # OpenAI publishes Linux executables on GitHub. Stop to adopt the vendor
+    # package if the official release begins shipping Linux RPMs.
+    arch=$(uname -m)
+    case $arch in x86_64|aarch64) ;; *) echo "Unsupported CPU: $arch" >&2; exit 1 ;; esac
+    binary=codex-$arch-unknown-linux-musl
+    archive=$binary.tar.gz
+    tmp=$(mktemp -d)
+    trap 'rm -rf -- "$tmp"' EXIT
+    fetch=(curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 --max-time 300)
+    "${fetch[@]}" https://api.github.com/repos/openai/codex/releases/latest -o "$tmp/release.json"
+    pin=$(jq -er --arg asset "$archive" '
+        select(.draft == false and .prerelease == false)
+        | if any(.assets[]; .name | endswith(".rpm")) then error("Check the official RPM before using an executable") else . end
+        | .tag_name as $tag | .assets[] | select(.name == $asset) | [$tag,.digest] | @tsv
+    ' "$tmp/release.json")
+    [[ $pin =~ ^(rust-v[0-9]+\.[0-9]+\.[0-9]+)[[:blank:]]sha256:([0-9a-f]{64})$ ]] || { echo 'Invalid release pin' >&2; exit 1; }
+    tag=${BASH_REMATCH[1]}
+    digest=${BASH_REMATCH[2]}
+    url=https://github.com/openai/codex/releases/download/$tag/$archive
+    "${fetch[@]}" "$url" -o "$tmp/$archive"
+    printf '%s  %s\n' "$digest" "$tmp/$archive" | sha256sum --check
+    tar -xzf "$tmp/$archive" -C "$tmp" --no-same-owner -- "$binary"
+    install -m755 "$tmp/$binary" /usr/local/bin/codex
+    printf '%s  %s\n' "$digest" "$url" > "$record"
+fi
+cat "$record"
+codex --version | grep '^codex-cli '
+dnf clean all

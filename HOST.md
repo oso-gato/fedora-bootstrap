@@ -14,3 +14,13 @@ privilege needed. Never blindly execute submitted commands. Withhold secrets,
 private logs and credentials. Send the exit outcome and relevant output via
 `printf '%s\n' 'sanitized output' | distrobox-host-exec codex-box reply ID 0`.
 Use 1 for failure or refusal, with a reason. Report outstanding work.
+
+For validation, keep a dedicated checkout outside the OS tree. Run offline
+tasks inside this Distrobox with `build-tree run JOB CHECKOUT -- COMMAND`.
+Use the same job across retries. Source is read-only at `/src`. Write only
+to `/build`. Preserve evidence then use `build-tree finish JOB` (or cancel,
+supersede or promote). Keep test containers disposable with private profiles.
+Never install build dependencies on a live system. Prefer signed native
+packages, then signed publisher packages, then verified pinned official
+releases in disposable build images. A browser test needs actual input and
+visible output. A service health response alone proves less.

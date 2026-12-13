@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""Run offline builds with read-only OS and source, one writable lane per task."""
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import resource
+import shutil
+import subprocess
+import sys
+import time
+
+STATE = Path.home() / ".codex-box"
+ROOT = STATE / "builds"
+IDLE, AGE = 24 * 3600, 7 * 24 * 3600
+NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+
+
+def name(value):
+    if not NAME.fullmatch(value):
+        raise argparse.ArgumentTypeError("invalid job or lane name")
+    return value
+
+
+def directory(path):
+    path.mkdir(mode=0o700, exist_ok=True)
+    if path.is_symlink() or path.stat().st_uid != os.getuid():
+        raise ValueError(f"unsafe directory {path}")
+
+
+def lock(path, flags):
+    fd = os.open(path, os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd, flags)
+        return fd
+    except OSError:
+        os.close(fd)
+        raise
+
+
+def usage(path):
+    # A parallel compiler may unlink files during the walk. Retry once.
+    for _ in range(2):
+        result = subprocess.run(["du", "-sx", "-B1", path], capture_output=True)
+        if result.returncode == 0:
+            return int(result.stdout.split()[0])
+    raise OSError(result.stderr.decode(errors="replace").strip())
+
+
+def available():
+    fs = os.statvfs(ROOT)
+    if fs.f_files and fs.f_favail < fs.f_files // 10:
+        return 0
+    return min(limit - usage(ROOT), (fs.f_bavail - fs.f_blocks // 10) * fs.f_frsize)
+
+
+def metadata(job):
+    marker = job / ".build-tree"
+    if job.is_symlink() or marker.is_symlink() or not marker.is_file():
+        raise ValueError(f"unregistered job {job}")
+    data = json.loads(marker.read_text())
+    if data.get("job") != job.name or data.get("v") != 1:
+        raise ValueError(f"invalid marker {marker}")
+    return data, marker.stat().st_mtime
+
+
+def collect(retire=None):
+    idle = []
+    for job in ROOT.iterdir():
+        if job.is_symlink() or not job.is_dir() or not NAME.fullmatch(job.name):
+            continue
+        if not (job / ".build-tree").exists():
+            continue
+        info, last = metadata(job)
+        expired = time.time() >= min(last + IDLE, info["created"] + AGE)
+        idle.append((not expired and job != retire, last, job))
+    pressure = available() <= 0
+    for optional, _, job in sorted(idle):
+        if optional and not pressure:
+            break
+        try:
+            lease = lock(job, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if job == retire:
+                raise ValueError(f"{job.name} is running")
+            continue
+        try:
+            size = usage(job)
+            # Vendored packages can contain read-only directories. Change
+            # only opened directory descriptors in a drained job, never links.
+            for _, _, _, fd in os.fwalk(job, follow_symlinks=False):
+                if os.fstat(fd).st_mode & 0o700 != 0o700:
+                    os.fchmod(fd, 0o700)
+            shutil.rmtree(job)
+            print(f"build-tree: retired {job.name} ({size} bytes)", file=sys.stderr)
+        finally:
+            os.close(lease)
+        if pressure:
+            pressure = available() <= 0
+
+
+def execute(source, lane, command, budget, deadline):
+    cmd = ["bwrap", "--unshare-all", "--unshare-user", "--disable-userns",
+           "--die-with-parent", "--new-session",
+           "--cap-drop", "ALL", "--clearenv", "--setenv", "PATH", "/usr/bin:/bin",
+           "--setenv", "HOME", "/build", "--ro-bind", "/usr", "/usr"]
+    for path in ("bin", "sbin", "lib", "lib64"):
+        cmd += ["--symlink", f"usr/{path}", f"/{path}"]
+    for path in ("/etc/ld.so.cache", "/etc/alternatives", "/etc/passwd", "/etc/group"):
+        cmd += ["--ro-bind-try", path, path]
+    cmd += ["--proc", "/proc", "--dev", "/dev", "--size", str(64 << 20), "--tmpfs", "/dev/shm",
+            "--size", str(128 << 20), "--tmpfs", "/tmp",
+            "--ro-bind", source, "/src", "--bind", lane, "/build", "--chdir", "/build"]
+    if (source / ".git").is_dir():
+        cmd += ["--tmpfs", "/src/.git", "--remount-ro", "/src/.git"]
+    else:
+        cmd += ["--ro-bind", "/dev/null", "/src/.git"]
+    cmd += ["--remount-ro", "/", "--", *command]
+
+    def cap_file():
+        hard = resource.getrlimit(resource.RLIMIT_FSIZE)[1]
+        cap = budget if hard == resource.RLIM_INFINITY else min(hard, budget)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (cap, cap))
+
+    with subprocess.Popen(cmd, preexec_fn=cap_file) as child:
+        try:
+            while True:
+                try:
+                    child.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    pass
+                if time.time() >= deadline:
+                    raise ValueError("job age limit reached")
+                if available() <= 0:
+                    raise ValueError("scratch budget or filesystem reserve exhausted")
+                if child.returncode is not None:
+                    return child.returncode
+        finally:
+            if child.poll() is None:
+                child.kill()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--lane", type=name, default="main")
+    sub = parser.add_subparsers(dest="action", required=True)
+    sub.add_parser("gc")
+    for action in ("finish", "supersede", "promote", "cancel"):
+        part = sub.add_parser(action)
+        part.add_argument("job", type=name)
+    part = sub.add_parser("run")
+    part.add_argument("job", type=name)
+    part.add_argument("source", type=Path)
+    part.add_argument("command", nargs=argparse.REMAINDER)
+    args = parser.parse_args()
+    directory(STATE)
+    directory(ROOT)
+    registry = lock(ROOT, fcntl.LOCK_EX)
+    job = ROOT / args.job if args.action != "gc" else None
+    collect(job if args.action != "run" else None)
+    if args.action != "run":
+        if job and (job.exists() or job.is_symlink()):
+            raise ValueError(f"refusing to remove unregistered job {job}")
+        return 0
+
+    source = args.source.resolve(strict=True)
+    git = source / ".git"
+    if (not args.command or git.is_symlink() or not (git.is_file() or (git / "HEAD").is_file()) or source == ROOT
+            or ROOT in source.parents or ROOT.is_relative_to(source)):
+        parser.error("provide a dedicated Git checkout and a command")
+    budget = available()
+    if budget <= 0:
+        raise ValueError("insufficient scratch space")
+    marker = job / ".build-tree"
+    identity = [str(source), source.stat().st_dev, source.stat().st_ino]
+    if not job.exists():
+        job.mkdir(mode=0o700)
+        marker.write_text(json.dumps(dict(v=1, job=job.name, source=identity, created=time.time())))
+    info, _ = metadata(job)
+    if info["source"] != identity or time.time() >= info["created"] + AGE:
+        raise ValueError("source changed or job expired, retire it before reuse")
+    lane = job / args.lane
+    directory(lane)
+    # Keep both descriptors open until process exit. Collection skips live jobs.
+    lock(job, fcntl.LOCK_SH)
+    try:
+        lock(lane, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise ValueError(f"lane {args.job}/{args.lane} is running") from None
+    marker.touch()
+    os.close(registry)
+    try:
+        return execute(source, lane, args.command, budget, info["created"] + AGE)
+    finally:
+        marker.touch()
+
+
+if __name__ == "__main__":
+    try:
+        os.umask(0o077)
+        limit = int(os.getenv("BUILD_TREE_LIMIT_MIB", "10240")) << 20
+        if limit <= 0:
+            raise ValueError("BUILD_TREE_LIMIT_MIB must be positive")
+        sys.exit(main())
+    except (OSError, ValueError, KeyError) as error:
+        sys.exit(f"build-tree: {error}")

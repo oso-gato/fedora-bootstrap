@@ -1,0 +1,26 @@
+# Package sources
+
+Both roles build from the same Fedora 44 Toolbox recipe. Build a fresh candidate
+using the newest available stable release, then test it before switching. Use
+this order for each required capability.
+
+1. Query the signed distribution repositories. This Fedora implementation enables
+   only `fedora` and `updates` for this step. Red Hat repositories belong on
+   RHEL only. A failed lookup or signature check stops the build.
+2. If there is no native provider, use the vendor’s official signed RPM or
+   repository. For Tailscale the host pins the [vendor key](https://pkgs.tailscale.com/stable/fedora/repo.gpg),
+   checks metadata and RPM signatures, and limits that repository to `tailscale`.
+   Verify an upstream key rotation before updating the pin.
+3. If neither RPM source provides the capability, install only the official
+   executable from a verified, versioned download. The [OpenAI Codex release](https://github.com/openai/codex/releases)
+   checked at `rust-v0.177.4` supplies Linux executables and no RPM. Each build
+   checks for a native provider, then resolves the current stable GitHub
+   release once. If an RPM appears, stop to adopt the signed vendor package.
+   Otherwise pin the exact tag and archive SHA-256 from GitHub release metadata
+   before downloading. Verify the digest before extracting the one executable.
+   The digest verifies integrity against GitHub metadata. Vendor
+   signature verification is separate.
+
+Inspect `/usr/local/share/codex-source` inside the box for the installed RPM
+identity or the exact download URL and SHA-256. Do not use global language
+package managers or downloaded installer scripts as fallbacks.

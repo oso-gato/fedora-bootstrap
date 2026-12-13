@@ -19,14 +19,33 @@ case ${1:-} in
     ''|--reboot)
         key=${TS_AUTHKEY:-}
         unset TS_AUTHKEY
-        command -v curl >/dev/null || dnf -y install curl-minimal
-        repo=$(mktemp /etc/yum.repos.d/.tailscale.XXXXXX)
-        trap 'rm -f "$repo"' EXIT
-        curl -fsSL https://pkgs.tailscale.com/stable/fedora/tailscale.repo -o "$repo"
-        grep -qx '\[tailscale-stable\]' "$repo"
-        install -m644 "$repo" /etc/yum.repos.d/tailscale.repo
-        dnf -y install tailscale podman distrobox flatpak-session-helper python3 \
+        fedora=(dnf -y --repo=fedora --repo=updates --setopt='*.gpgcheck=True' --setopt='*.skip_if_unavailable=False')
+        command -v curl >/dev/null || "${fedora[@]}" install curl-minimal
+        "${fedora[@]}" install podman distrobox flatpak-session-helper python3 util-linux-core \
             git grubby policycoreutils selinux-policy-targeted
+        provider=$("${fedora[@]}" -q repoquery --available --whatprovides=/usr/bin/tailscale --queryformat='%{name}\n')
+        if [[ -n $provider ]]; then
+            "${fedora[@]}" install /usr/bin/tailscale
+        else
+            # Pin the vendor key and restrict the vendor repo to Tailscale.
+            vendor_key=$(mktemp /run/tailscale-key.XXXXXX)
+            trap 'rm -f "$vendor_key"' EXIT
+            curl --proto '=https' --proto-redir '=https' -fsSL https://pkgs.tailscale.com/stable/fedora/repo.gpg -o "$vendor_key"
+            printf '53c6f7dfbd774839d9f37e6c5022ba952108aba9a0e556a56f292a9eb605d7cf  %s\n' "$vendor_key" | sha256sum --check
+            install -m644 "$vendor_key" /etc/pki/rpm-gpg/tailscale.asc
+            cat > /etc/yum.repos.d/tailscale.repo <<'REPO'
+[tailscale-stable]
+name=Tailscale stable
+baseurl=https://pkgs.tailscale.com/stable/fedora/$basearch
+includepkgs=tailscale
+enabled=1
+repo_gpgcheck=1
+gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/tailscale.asc
+REPO
+            "${fedora[@]}" --repo=tailscale-stable install tailscale
+            rm -f "$vendor_key"
+        fi
         id "$account" &>/dev/null || useradd -m -G wheel "$account"
         [[ $(id -u "$account") -ne 0 ]] || exit 1
         loginctl enable-linger "$account"
@@ -38,7 +57,7 @@ case ${1:-} in
             fi
             if [[ -n $key ]]; then
                 keyfile=$(mktemp /run/codex-box-key.XXXXXX)
-                trap 'rm -f "$repo" "$keyfile"' EXIT
+                trap 'rm -f "$keyfile"' EXIT
                 printf %s "$key" > "$keyfile"
                 tailscale up --ssh --timeout=5m --auth-key="file:$keyfile"
                 rm -f "$keyfile"
@@ -49,6 +68,9 @@ case ${1:-} in
         unset key
         tailscale set --ssh
         install -Dm755 codex-box /usr/local/bin/codex-box
+        install -Dm755 codex-box-build /usr/local/libexec/codex-box-build
+        install -Dm644 -t /usr/local/share/codex-box Containerfile install-codex.sh
+        install -Dm755 build-tree /usr/local/share/codex-box/build-tree
         install -Dm755 setup.sh /usr/local/libexec/codex-box-setup
         install -Dm755 checks.py /usr/local/libexec/codex-box-checks
         install -Dm644 HOST.md /usr/local/share/codex-box/HOST.md
@@ -87,7 +109,7 @@ esac
 if [[ $(getenforce) == Permissive ]]; then setenforce 1; fi
 [[ $(getenforce) == Enforcing ]]
 set_mode enforcing
-restorecon "$config" /usr/local/bin/codex-box /usr/local/libexec/codex-box-* /usr/local/share/codex-box/HOST.md
+restorecon "$config" /usr/local/bin/codex-box /usr/local/libexec/codex-box-* /usr/local/share/codex-box/*
 uid=$(id -u "$account")
 systemctl start "user@$uid.service"
 cd /
