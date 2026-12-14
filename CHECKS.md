@@ -5,6 +5,24 @@ next. Two private directories carry small JSON files. There is no inbound port,
 VPS engine socket in Dev, or shared agent home. No service checks out,
 deploys or executes code supplied in a request.
 
+## How the loop closes
+
+Dev builds and validates locally until a question needs the real host.
+It submits that question once and can leave the terminal. The host checks
+for work every two seconds. Its reply wakes the original Dev conversation.
+Dev checks that the evidence still applies, then acts on it.
+
+| Host result | Next Dev action |
+|---|---|
+| Pass | Record the evidence and advance the plan. Retire the build tree only after delivery or retirement of the candidate. |
+| Fail | Use the observations to fix the candidate, rebuild in the same tree, test locally and submit the next attempt. Commit any changed sources first. |
+| Blocked | Record the exact missing capability and continue other work. Request the next attempt when the blocker is resolved. |
+
+A requirement for host access does not always require root. If a specific
+privileged operation is essential, the host reviewer identifies it and
+requests the necessary approval or reports the blocker. Dev never needs
+the host's credentials. See the [tested failure and recovery](VALIDATION.md#failure-and-recovery).
+
 ## One-time setup
 
 1. Sign in separately with `codex-box login --device-auth` and

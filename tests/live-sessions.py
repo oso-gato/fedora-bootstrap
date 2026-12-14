@@ -18,7 +18,8 @@ import termios
 import threading
 import time
 import uuid
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
+from local_model import LocalModel
 
 helper = Path(__file__).resolve().parents[1] / "sessions.py"
 requests = []
@@ -27,38 +28,11 @@ release = threading.Event()
 release.set()
 
 
-class Responder(BaseHTTPRequestHandler):
-    def log_message(self, *_):
-        pass
-
-    def do_POST(self):
-        req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        requests.append(req["input"][-1])
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.end_headers()
-
-        def send(event, **kw):
-            message = json.dumps(dict(type=event, **kw))
-            self.wfile.write(f"event: {event}\ndata: {message}\n\n".encode())
-            self.wfile.flush()
-
-        uid = "r" + uuid.uuid4().hex
-        send("response.created", response={"id": uid})
+class Responder(LocalModel):
+    def reply(self, packet):
+        requests.append(packet)
         release.wait(30)
-        if commands:
-            item = dict(type="function_call", id="fc_" + uid, call_id="call_" + uid,
-                        name="exec_command", arguments="")
-            send("response.output_item.added", item=item, output_index=0)
-            item["arguments"] = json.dumps(dict(cmd=commands.pop(), yield_time_ms=20000, login=False))
-            send("response.function_call_arguments.delta", item_id=item["id"],
-                 output_index=0, delta=item["arguments"])
-            send("response.output_item.done", item=item, output_index=0)
-        else:
-            send("response.output_item.done", item=dict(type="message", role="assistant", id=uid,
-                                                       content=[dict(type="output_text", text="BoxAnswer42")]))
-        send("response.completed", response={"id": uid, "usage": dict(input_tokens=1, output_tokens=1,
-                                                                        total_tokens=2)})
+        return commands.pop() if commands else None
 
 
 def until(test, timeout=15):
