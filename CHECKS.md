@@ -1,73 +1,159 @@
-# Host checks for Fedora Dev
+# A validation round trip
 
-The bootstrap user's `codex-box-checks.service` reads requests from
-`~/.codex-box/in` and publishes replies in `~/.codex-box/out`. Fedora Dev
-mounts these at `/checks/in` and `/checks/out` with replies read-only.
-Keep `fedora-dev` running and sign in to its nested `codex-box` before
-submitting work. A terminal can close after submission.
+The host owns the checks. Dev owns the candidate and decides what to change
+next. Two private directories carry small JSON files. There is no inbound port,
+VPS engine socket in Dev, or shared agent home. No service checks out,
+deploys or executes code supplied in a request.
 
-## Run a check from Dev
+## One-time setup
 
-For an immediate observation use `host-check selinux`, `host-check tailscale`,
-`host-check podman` or `host-check desktop`. These do not start another turn.
-The desktop probe checks the already running `fedora-desktop` container
-using its installed `/usr/local/bin/desktop-check`. Browser interaction and
-testing a new image before deployment require separate validation.
+1. Sign in separately with `codex-box login --device-auth` and
+   `./run.sh login --device-auth` from [Fedora Dev](https://github.com/oso-gato/fedora-dev).
+2. For automatic review notifications open `codex-box session reviews`
+   once on the host. This creates a dedicated validation conversation.
+   Future reviews can use the host Codex allowance even while disconnected.
+   Without it, custom requests remain in `codex-box inbox`. The four
+   built-in checks always work independently of host model availability.
+3. Keep the Dev container available for delivery. Reopen a stopped one
+   with its launcher. The host timer and check service run under the
+   bootstrap operator's lingering user manager.
 
-For an automatic follow-up, keep a clean, committed Git checkout under
-`/home/dev/work/JOB` and write the plan and next step there. Use one job
-per independently edited checkout. From the [Fedora Dev](https://github.com/oso-gato/fedora-dev)
-shell or its inner agent, for a project named `desktop`, run
+## What Dev sends
 
-```sh
-id=$(host-check submit desktop 1 podman 'Verify the VPS engine is rootless before packaging')
-host-check result "$id"
-```
-
-Use a larger attempt number for each new check. A later request supersedes
-the earlier checkpoint. For a desktop check, supply the full local image ID
-from the candidate build record. The host compares it against the running
-container and runs the probe by container ID. A different image blocks the check.
+Inside the development box keep a dedicated checkout at `~/work/JOB`.
+Commit the candidate, plan and local results first. Use one increasing
+attempt number for each host dependency in that checkout. Include the
+smallest observation needed, how to judge it and the next action. For example,
+while developing a project checked out at `~/work/desktop` run
 
 ```sh
-host-check submit desktop 2 desktop 'Verify CPU desktop startup on the VPS' "$image_id"
+id=$(host-check submit desktop 1 selinux 'Confirm real host policy before the Podman test' \
+    --expect 'Enforcing' --next 'Record the policy, then test the disposable pod')
+host-check status desktop
+host-check wait "$id" 60
 ```
 
-The service takes a private copy of the request, runs a named probe and
-publishes a JSON result with its observation, expected outcome, timestamps
-and request hash. It does not build, transfer or deploy the artifact. Dev
-verifies the active request bytes and clean Git revision before it starts
-a fresh `codex-box exec` turn in the same checkout. A new turn uses the plan
-and evidence as its checkpoint. The service continues processing checks
-during that turn. Only the host user can operate the host engine.
+The wait is optional. A submission already requests a follow-up turn. Leave
+the candidate clean. The agent can work on independent tasks while waiting.
+A new attempt supersedes the old one. For independent concurrent tasks,
+use separate jobs and checkouts.
 
-| `host-check result ID` exit | Meaning |
+| Check | Host observation | What a pass means |
+|---|---|---|
+| `selinux` | `getenforce` | The real kernel is enforcing |
+| `tailscale` | `tailscale ip -4` | A Tailscale IPv4 address exists |
+| `podman` | Host Podman security information | The operator's engine is rootless |
+| `desktop` | Installed check in the running desktop, pinned by container and image IDs | That exact running image passed its own health check |
+| `review` | Independent host review of a scoped question | The reviewer verified the stated criterion and supplied evidence |
+
+The fixed probes use their own criteria. `--expect` describes the product's
+acceptance condition and cannot change a built-in test. For desktop, append
+the full 64-digit local image ID (optional `sha256:` prefix) as the next
+positional argument. Keep its association with the source commit in the build
+record. A health check does not prove successful keyboard input or resizing.
+Use a review for a new candidate, a browser exercise or other host-only work.
+
+```sh
+id=$(host-check submit desktop 2 review 'Check the same running session through both clients' \
+    --reference 'Independent checkout of the recorded commit, isolated test home and ports' \
+    --expect 'The same Foot PID survives RDP to browser and back at changed sizes' \
+    --next 'Save the observed PID and sizes, diagnose a mismatch before release')
+```
+
+Do not send secrets, login links, tokens, scripts or arbitrary commands.
+For an observation with no automatic follow-up use `host-check podman` or
+`host-check review "description"`. The client prints a retrieval command.
+Only `submit` asks Dev Codex to continue.
+
+## How each side wakes up
+
+1. Dev saves its request, exact commit, optional artifact ID and submitting
+   conversation UUID locally. It atomically publishes only the request at
+   `/checks/in/ID`. The UUID of the conversation stays in Dev.
+2. On startup and every two seconds, `codex-box-checks.service` checks
+   `~/.codex-box/in`. It validates the request and saves a private copy
+   under `claimed`. A slow probe can run alongside other work.
+3. The service runs the named read-only probe or queues a fixed message
+   containing the request ID for the host `reviews` conversation. Requests
+   and output remain data. A review lives in the inbox until answered.
+4. A reviewer writes an answer to its own `~/.codex-box/review-replies`
+   directory. The service checks the request hash, verdict and size before
+   accepting it. The host atomically publishes the outcome, original request and SHA-256,
+   criterion, observed output and timestamps in `~/.codex-box/out/ID`.
+   Dev sees it at `/checks/out/ID`, read-only. The adjacent `.state`
+   receipt reports pickup and delivery progress.
+5. The host checks the running Dev container's label, pins its container ID
+   and invokes the installed `host-check continue ID` as Dev. Dev serializes
+   submissions and delivery for that job. It verifies the request hash,
+   active attempt, clean checkout and exact HEAD. A stale result stays
+   available for inspection without triggering work.
+6. Dev queues one message in the submitting Codex thread. If the submission
+   came from an ordinary shell, Dev opens `job-JOB` in the project directory.
+   The private server wakes an idle thread or waits for its active turn.
+   The agent reads the evidence and checks the current attempt again before
+   acting. The host drops its delivery claim only after acknowledgement.
+   Queue acceptance and successful product validation are separate events.
+
+## Operator view and replies
+
+On the VPS run `codex-box checks` for the last 20 receipts, `codex-box inbox`
+for open reviews and `codex-box inbox ID` for one request. In the host
+`reviews` conversation use `~/.codex-box/host-review inbox ID` and pipe
+the evidence to `~/.codex-box/host-review reply ID pass`, `fail` or `blocked`.
+These operations work through files with the default network restrictions.
+The review workspace is separate from the authoritative outbox. Direct
+host control through `distrobox-host-exec` may require approval for an
+individual operation. Never enable unrestricted D-Bus access for the queue.
+Independently
+verify the source and test in a dedicated throwaway tree. Use a private
+disposable target and test credentials. Never install dependencies in a
+live OS, run payloads from the queue or deploy during validation. If a
+check cannot be performed safely, describe the limitation and reply
+`blocked`. Give concrete evidence in at most 4096 bytes. For example
+
+```sh
+printf '%s\n' 'The candidate is missing from the isolated test store. No deployment performed.' |
+    codex-box reply "$id" blocked
+```
+
+Allowed outcomes are `pass`, `fail` and `blocked` (also 0, 1 and 2). A
+second reply cannot overwrite the first. The service redelivers after a
+restart or Dev downtime with increasing delays up to 60 seconds. Each
+notification uses the check ID. On a missing receipt the server checks
+queued and recorded user messages before adding a duplicate.
+
+## Dev view and recovery
+
+Use `host-check status` for all active jobs or `host-check status JOB` for
+one. The output includes the request ID, revision, latest phase, outcome
+and continuation. Unix timestamps `submitted`, `finished` and `queued` show
+when Dev submitted the request, the host answered and Dev received its Codex
+receipt. A missing step has a null timestamp. Use `host-check result ID` at any time. Use
+`host-check wait ID [SECONDS]` to block up to 300 seconds by default.
+Exit codes are 0 for pass, 1 for fail, 2 for blocked, 3 for stale and
+75 for pending. An older attempt or a dirty, missing or changed checkout
+sets `current` to false. Both `result` and `wait` return 3 in that case,
+even if the historical test passed. The JSON preserves the original outcome.
+
+| Phase or continuation | Meaning and action |
 |---|---|
-| 0 | Passed |
-| 1 | Failed |
-| 2 | Blocked |
-| 75 | Pending |
+| `submitted`, `received`, `testing` | Published, claimed or executing on the host |
+| `inbox`, `notifying-reviewer`, `review-notified` | Pending custom review. Open the host reviews conversation or reply manually |
+| `returning` | Evidence is available. The host is waiting for Dev to acknowledge delivery |
+| `retry-dev`, `retry-review` | Automatic delivery retry. Check the service journal, agent login and the available box |
+| `queued` | Codex accepted the continuation. Inspect the exact thread with `./run.sh sessions` and open it by name |
+| `changed-checkout`, `superseded`, `no-checkpoint` | No automatic continuation. Check the current attempt and revision. Submit a new attempt for a changed candidate |
 
-## Custom review
+For a restored, unchanged checkout use `host-check retry ID` in the outer
+Dev shell. If submission stopped before publication, retry republishes
+the same request ID. A queued result is not sent again. On migration,
+`already-completed` preserves a finished v1 turn. Inspect the prior log
+before retrying a `legacy-review` result interrupted under v1. Inspect evidence and delivery
+receipts under `~/.codex-box/jobs/JOB/ID.*` in Dev. Check
+`journalctl --user -u codex-box-checks.service` on the host. Keep diagnostics
+private. If a queued turn needs sign-in, an approval or manual intervention,
+open that conversation. Reconnecting never blindly repeats paid work.
 
-For a check outside the catalog use `host-check submit JOB 3 review "description"`.
-Include the reason, expected outcome and a reference the host can verify.
-Avoid secrets. The interactive host agent or operator runs `codex-box inbox`,
-reviews the request independently and returns sanitized observations with
-`codex-box reply ID 0 < observations.txt` or exit value `1` for failure or
-refusal. Delivery back to Dev is automatic. For a manual request without
-a follow-up turn use `host-check review "description"`.
-
-## Recovery
-
-The service retries delivery after restarts or Dev downtime. It serializes
-turns per job. See `~/.codex-box/jobs/JOB/ID.{json,turn,log}` inside Dev for
-evidence, state and the last 64 KiB of turn output. A changed checkout,
-failed turn or interrupted launch stays recorded. Check the log and current
-revision before using `host-check retry ID` in the Dev shell. A completed
-turn is never launched again. For a changed candidate, submit a new attempt.
-Run `journalctl --user -u codex-box-checks.service` on the VPS for service errors.
-
-Run `python3 tests/exchange.py ../fedora-dev/host-check` from this repository
-for the isolated protocol test. It uses real Git and temporary directories
-with stand-ins for the VPS probes, Podman and Codex. It makes no API calls.
+Run `python3 tests/exchange.py ../fedora-dev/host-check` for the isolated
+protocol test and see [session tests](SESSIONS.md#reproduce-the-tests) for
+the live CLI tests.

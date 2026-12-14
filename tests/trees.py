@@ -26,9 +26,15 @@ with tempfile.TemporaryDirectory() as temp:
     test "$(cat /src/edit)" = unsaved
     test ! -e /src/.git/config
     test ! -e /run/host
+    test "$(awk -F: 'NR>2 {gsub(" ","",$1);print $1}' /proc/net/dev)" = lo
+    test "$(wc -l < /proc/net/route)" -le 1
     test ! -e /home
     test -z "${SECRET_TEST:-}"
     test "$(awk '/^CapEff/ {print $2}' /proc/self/status)" = 0000000000000000
+    test "$(awk '/^Seccomp:/ {print $2}' /proc/self/status)" = 2
+    command -v unshare
+    if unshare -Ur true; then exit 9; fi
+    python3 -c 'import threading; t=threading.Thread(target=lambda:None);t.start();t.join()'
     test ! -w /usr
     test ! -w /src/edit
     ! touch /src/test && ! touch /usr/test && ! touch /new-file
@@ -84,9 +90,7 @@ with tempfile.TemporaryDirectory() as temp:
     print('PASS idle and absolute TTL, retirement actions, no external/unregistered deletion')
     env['BUILD_TREE_LIMIT_MIB']='1'
     run(*cmd('dd if=/dev/zero of=huge bs=1M count=3'),fail=True)
-    run('gc')
     assert not job.exists()
     assert 'budget' in run(*cmd('dd if=/dev/zero of=a bs=600K count=1; cp --reflink=never a b; sleep 20'),fail=True).stderr
-    run('gc')
     assert not job.exists()
     print('PASS per-file and aggregate usage guard, pressure reclamation')

@@ -19,8 +19,15 @@ case "${0##*/}:$1" in
     podman:container)
       case $2 in
         exists) [[ -f $HOME/$3 ]];;
-        inspect) if [[ ${!#} == fedora-dev ]]; then echo "true ${DEV_LABEL:-nested-v1}"; elif [[ "$4" == "{{.Image}}" ]]; then echo abc123; else cat "$HOME/${!#}"; fi ;;
+        cleanup) [[ -e "$HOME/stopped" ]];;
+        inspect)
+          if [[ ${!#} == fedora-dev ]]; then echo "true ${DEV_LABEL:-nested-v2}"
+          elif [[ $4 == "{{.Image}}" ]]; then echo abc123
+          elif [[ $4 == "{{.State.Running}}" ]]; then echo true
+          elif [[ $4 == *ExecIDs* ]]; then [[ -e $HOME/stopped ]] && echo 'exited 0' || exit 1
+          else cat "$HOME/${!#}"; fi ;;
       esac ;;
+    podman:stop) if [[ -e $HOME/stop-error ]]; then exit 125; fi ;;
     podman:rm) rm "$HOME/$3" ;;
     podman:image)
       tag=${!#}
@@ -34,6 +41,8 @@ case "${0##*/}:$1" in
     distrobox:enter)
         if [[ $* == *' codex-box-next -- codex --version' && -e $HOME/bad-check ]]; then exit 46; fi
         if [[ $* == *'build-tree run'* && -e $HOME/bad-namespace ]]; then exit 47; fi
+        if [[ $* == *' codex-box-next restore' && -e $HOME/bad-restore ]]; then exit 48; fi
+        if [[ $* == *' codex-box idle' && -e $HOME/active-turn ]]; then exit 75; fi
         if [[ $* == *' -- codex hold' ]]; then touch "$HOME/hold"; while [[ -e $HOME/hold ]]; do sleep .1; done; fi
         ;;
 esac
@@ -61,7 +70,7 @@ rm "$HOME/hold"
 wait "$pid"
 mkdir -p "$HOME/.codex/sessions"
 touch "$HOME/.codex/sessions/prior"
-for mode in bad-build bad-check bad-namespace; do
+for mode in bad-build bad-check bad-namespace bad-restore; do
     touch "$HOME/$mode"
     if codex-box refresh; then exit 46; fi
     test ! -e "$HOME/codex-box-next"
@@ -70,16 +79,29 @@ for mode in bad-build bad-check bad-namespace; do
     codex-box --version
     rm "$HOME/$mode"
 done
+test "$(grep -c 'host codex-box restore' "$HOME/log")" -ge 2
+touch "$HOME/active-turn"
+before=$(grep -c '^codex-box-build' "$HOME/log")
 codex-box refresh
+test "$before" = "$(grep -c '^codex-box-build' "$HOME/log")"
+grep '^codex-box ' "$state/current"
+rm "$HOME/active-turn"
+touch "$HOME/stop-error"
+if codex-box refresh; then exit 46; fi
+grep '^codex-box ' "$state/current"
+test ! -f "$HOME/codex-box-next"
+touch "$HOME/stopped"
+codex-box refresh
+grep -q '^podman container cleanup codex-box ' "$HOME/log"
+rm "$HOME/stopped" "$HOME/stop-error"
 grep '^codex-box-next ' "$state/current"
-test -f "$state/resume"
 script -qec 'codex-box login --device-auth' /dev/null
-test -f "$state/resume"
 script -qec 'codex-box' /dev/null
-test ! -f "$state/resume"
-grep -F "distrobox enter codex-box-next -- codex --add-dir $state/builds resume --last" "$HOME/log"
-script -qec 'codex-box' /dev/null
-test "$(grep -c 'resume --last' "$HOME/log")" = 1
+grep -F 'distrobox enter codex-box-next -- /usr/local/bin/codex-box-sessions host codex-box-next session main' "$HOME/log"
+script -qec 'codex-box session admin' /dev/null
+grep -F 'codex-box-sessions host codex-box-next session admin' "$HOME/log"
+grep -F 'codex-box-sessions host codex-box-next restore' "$HOME/log"
+grep -F 'podman exec --detach --user' "$HOME/log" | head -1 >/dev/null
 codex-box refresh
 grep '^codex-box ' "$state/current"
 codex-box resume --last
@@ -90,15 +112,19 @@ codex-box daily
 test "$(grep -c '^build-tree gc' "$HOME/log")" = "$((before+1))"
 grep 'podman exec -e CODEX_BOX_ROLE=dev fedora-dev codex-box due' "$HOME/log"
 DEV_LABEL=unrelated codex-box daily
-test "$(grep -c '^podman exec' "$HOME/log")" = 1
+test "$(grep -c '^podman exec -e CODEX_BOX_ROLE' "$HOME/log")" = 1
 export HOME=$root/dev CODEX_BOX_ROLE=dev
 mkdir -p "$HOME"
 codex-box setup
 script -qec 'codex-box' /dev/null
-grep -F -- " -- codex --add-dir $HOME/.codex-box/builds --add-dir /checks/in --add-dir $HOME/.codex-box/jobs in $HOME/work" "$HOME/log"
+grep -F -- " -- /usr/local/bin/codex-box-sessions dev codex-box session main in $HOME/work" "$HOME/log"
+codex-box deliver-result aabb example -
+grep -F -- " -- /usr/local/bin/codex-box-sessions dev codex-box deliver-result aabb example -" "$HOME/log"
 script -qec 'codex-box login --device-auth' /dev/null
 grep -F -- ' -- codex login --device-auth' "$HOME/log"
 codex-box exec -C /home/dev/work/foo
+grep -q -- "--unshare-process --unshare-devsys" "$HOME/log"
+grep -q -- 'pre-init-hooks . /run/codex-devpts.sh' "$HOME/log"
 grep -q '/checks/in:/checks/in --volume /checks/out:/checks/out:ro' "$HOME/log"
 grep 'distrobox enter --no-tty codex-box -- codex exec -C /home/dev/work/foo' "$HOME/log"
 if grep '^systemctl' "$HOME/log"; then exit 2; fi
