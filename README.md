@@ -44,13 +44,21 @@ codex-box login --device-auth       # first login only
 codex-box
 ```
 
+Use `codex-box session ops` to start or reconnect to a named conversation.
+Use `codex-box sessions` to list them. Codex runs in the box and each
+SSH connection draws its own UI. Ghostty on the Mac and Prompt 3 on iOS
+or macOS need only SSH. For a persistent ordinary shell use
+`codex-box terminal ops`. See [device switching and recovery](SESSIONS.md).
+
 Host Codex uses `distrobox-host-exec` for VPS operations. The companion
-service handles four read-only checks automatically. It measures SELinux,
-Tailscale IPv4, rootless Podman and [Fedora Desktop](https://github.com/oso-gato/fedora-desktop)
-health. Custom requests enter the host inbox. Run `codex-box inbox` or
-ask the host agent to review them. A job answer automatically wakes Dev
-and starts a bounded turn on the matching revision when Dev is available.
-See [checks and recovery](CHECKS.md).
+service handles SELinux, Tailscale IPv4, rootless Podman and
+[Fedora Desktop](https://github.com/oso-gato/fedora-desktop) health.
+Open `codex-box session reviews` once for automatic custom review
+notifications. Use `codex-box inbox` to inspect open requests and
+`codex-box checks` for recent receipts. Each Dev job result goes back
+to its original conversation after checking the active attempt and Git
+revision. Reviews and job continuations can consume Codex usage. See
+[checks and recovery](CHECKS.md).
 
 ## Keep the host stable
 
@@ -62,18 +70,23 @@ separate rootless workload.
 
 An hourly user timer attempts one successful refresh per UTC day in each
 running environment. Launch also checks freshness. `codex-box refresh`
-requests an update now. A running CLI defers replacement. The inactive
-slot is built, started and smoke-tested before switching. Failure leaves the
-previous pointer and credentials intact. The next bare interactive launch
-after a switch resumes the last session in this workspace. Use `codex-box
-resume` for the session picker. Inspect the current image with `codex-box
+requests an update now. Attached terminals and busy agents defer replacement.
+The inactive image passes smoke tests first. The launcher restores every
+registered UUID in the new server before committing the switch. On failure
+the previous image stays selected. Sign-in and saved conversations survive
+in the user's private home. Register an older chat with
+`codex-box adopt NAME UUID`. Inspect the current image with `codex-box
 image`. Back up any previous unmanaged container and its home before
 migration. Setup will refuse to replace an unlabelled slot.
 
 ## Local checks
 
-Run `bash tests/codex-box.sh` for the mocked lifecycle,
+See [integration results and limitations](VALIDATION.md). Run
+`bash tests/setup.sh` for the offline boot sequence,
+`bash tests/codex-box.sh` for the mocked lifecycle,
 `python3 tests/trees.py` for live Bubblewrap isolation and cleanup, and
 `python3 tests/exchange.py ../fedora-dev/host-check` for the exchange with
-stand-in services. Live SELinux relabeling, enrollment, nested user namespaces
-and real model turns require a Fedora VPS.
+stand-in services. [Live tests](SESSIONS.md#reproduce-the-tests) exercise the
+official CLI with an offline responder and real terminal resizing. Use a
+disposable Fedora machine for SELinux, nesting and startup validation.
+Test Tailscale enrollment separately with the intended account.

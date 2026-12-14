@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Run offline builds with read-only OS and source, one writable lane per task."""
 import argparse
+import ctypes
+import errno
 import fcntl
 import json
 import os
@@ -11,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import time
+import tempfile
 
 STATE = Path.home() / ".codex-box"
 ROOT = STATE / "builds"
@@ -101,8 +104,44 @@ def collect(retire=None):
             pressure = available() <= 0
 
 
+def namespace_filter(file):
+    """Block nested namespaces without requesting writes to a kernel sysctl.
+
+    Bubblewrap applies this filter to the build after creating its own sandbox.
+    libseccomp resolves the syscall numbers and rejects foreign architectures.
+    """
+    class Comparison(ctypes.Structure):
+        _fields_ = [("argument", ctypes.c_uint), ("operation", ctypes.c_int),
+                    ("mask", ctypes.c_uint64), ("value", ctypes.c_uint64)]
+
+    allow, deny, masked_equal = 0x7fff0000, 0x00050000, 7
+    new_user = 0x10000000
+    lib = ctypes.CDLL("libseccomp.so.2")
+    lib.seccomp_init.restype = ctypes.c_void_p
+    ctx = ctypes.c_void_p(lib.seccomp_init(allow))
+    if not ctx:
+        raise ValueError("cannot initialize build filter")
+    try:
+        for name, error, comparison in (
+            (b"unshare", errno.EPERM, None), (b"setns", errno.EPERM, None),
+            # clone3 hides its flags in user memory. ENOSYS makes libc use
+            # clone for normal threads and forks. Only block CLONE_NEWUSER.
+            (b"clone3", errno.ENOSYS, None),
+            (b"clone", errno.EPERM, Comparison(0, masked_equal, new_user, new_user)),
+        ):
+            nr = lib.seccomp_syscall_resolve_name(name)
+            ptr = ctypes.byref(comparison) if comparison is not None else None
+            if nr < 0 or lib.seccomp_rule_add_array(ctx, deny | error, nr, int(ptr is not None), ptr):
+                raise ValueError("cannot install build namespace rule")
+        if lib.seccomp_export_bpf(ctx, file.fileno()):
+            raise ValueError("cannot export build filter")
+        file.seek(0)
+    finally:
+        lib.seccomp_release(ctx)
+
+
 def execute(source, lane, command, budget, deadline):
-    cmd = ["bwrap", "--unshare-all", "--unshare-user", "--disable-userns",
+    cmd = ["bwrap", "--unshare-all", "--share-net", "--unshare-user",
            "--die-with-parent", "--new-session",
            "--cap-drop", "ALL", "--clearenv", "--setenv", "PATH", "/usr/bin:/bin",
            "--setenv", "HOME", "/build", "--ro-bind", "/usr", "/usr"]
@@ -124,7 +163,16 @@ def execute(source, lane, command, budget, deadline):
         cap = budget if hard == resource.RLIM_INFINITY else min(hard, budget)
         resource.setrlimit(resource.RLIMIT_FSIZE, (cap, cap))
 
-    with subprocess.Popen(cmd, preexec_fn=cap_file) as child:
+    with tempfile.TemporaryFile() as rules:
+        namespace_filter(rules)
+        fd = rules.fileno()
+        # Create an empty network namespace first. Bubblewrap would otherwise
+        # try to bring up loopback with a netlink socket forbidden inside
+        # Codex. --share-net refers only to this newly isolated namespace.
+        cmd[1:1] = ["--seccomp", str(fd)]
+        cmd = ["unshare", "--user", "--map-current-user", "--net", "--", *cmd]
+        process = subprocess.Popen(cmd, pass_fds=(fd,), preexec_fn=cap_file)
+    with process as child:
         try:
             while True:
                 try:
@@ -183,10 +231,10 @@ def main():
         raise ValueError("source changed or job expired, retire it before reuse")
     lane = job / args.lane
     directory(lane)
-    # Keep both descriptors open until process exit. Collection skips live jobs.
-    lock(job, fcntl.LOCK_SH)
+    # Never reclaim a job while a lane is still in use.
+    job_lease = lock(job, fcntl.LOCK_SH)
     try:
-        lock(lane, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        lane_lease = lock(lane, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         raise ValueError(f"lane {args.job}/{args.lane} is running") from None
     marker.touch()
@@ -195,6 +243,16 @@ def main():
         return execute(source, lane, args.command, budget, info["created"] + AGE)
     finally:
         marker.touch()
+        os.close(lane_lease)
+        os.close(job_lease)
+        # Once the child is gone, relieve pressure immediately. Recheck
+        # under the registry lock and skip any jobs that are still leased.
+        if time.time() >= info["created"] + AGE or available() <= 0:
+            registry = lock(ROOT, fcntl.LOCK_EX)
+            try:
+                collect()
+            finally:
+                os.close(registry)
 
 
 if __name__ == "__main__":

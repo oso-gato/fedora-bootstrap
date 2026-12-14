@@ -17,6 +17,11 @@ The current directory and home are `/build`. The command sees all checkout
 files, including local edits, under read-only `/src`, with the top-level
 `.git` hidden. Bubblewrap supplies a read-only toolchain, a fresh environment,
 private temporary storage and no network, host home or container socket.
+The runner creates a separate network namespace with loopback down before
+entering Bubblewrap. This avoids a network configuration call that Codex
+blocks inside its command sandbox. The build never shares the host network.
+A libseccomp filter prevents builds from creating further user namespaces
+without any write to a kernel setting.
 If namespace setup fails, the command fails closed. Keep machine management
 and Podman operations outside this build sandbox.
 
@@ -42,6 +47,11 @@ jobs early, oldest first.
 Each role defaults to 10 GiB for all lanes and caches combined. Set
 `BUILD_TREE_LIMIT_MIB` consistently for workers and cleanup to tune it. The
 runner reserves 10% free disk and inodes, caps individual files at the starting
-budget and checks aggregate use every two seconds and at task exit. Bursts can
-exceed the sampling limit. For a hard ceiling, place scratch on quota-controlled
-storage. Podman image layers and durable checkouts need their own capacity.
+budget and checks aggregate use every two seconds and at task exit. When a
+check sees the limit, the runner stops that command, releases its lane and
+immediately collects idle trees until space is available. A busy tree stays
+protected while another lane is running. The next check can retire it when
+the last lane exits. Writes between checks can briefly exceed 10 GiB.
+Setup sets no filesystem quota. An absolute limit on every write would
+require quota-controlled storage. Image layers and durable checkouts have
+separate storage needs.

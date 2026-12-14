@@ -4,3 +4,4 @@ LABEL io.codex-box.managed=true
 RUN --mount=type=bind,source=install-codex.sh,target=/tmp/install-codex.sh \
     /usr/bin/bash /tmp/install-codex.sh
 COPY --chmod=0755 build-tree /usr/local/bin/build-tree
+COPY --chmod=0755 sessions.py /usr/local/bin/codex-box-sessions

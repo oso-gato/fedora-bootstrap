@@ -21,7 +21,7 @@ case ${1:-} in
         unset TS_AUTHKEY
         fedora=(dnf -y --repo=fedora --repo=updates --setopt='*.gpgcheck=True' --setopt='*.skip_if_unavailable=False')
         command -v curl >/dev/null || "${fedora[@]}" install curl-minimal
-        "${fedora[@]}" install podman distrobox flatpak-session-helper python3 util-linux-core \
+        "${fedora[@]}" install podman distrobox flatpak-session-helper python3 util-linux-core tmux ncurses \
             git grubby policycoreutils selinux-policy-targeted
         provider=$("${fedora[@]}" -q repoquery --available --whatprovides=/usr/bin/tailscale --queryformat='%{name}\n')
         if [[ -n $provider ]]; then
@@ -69,7 +69,7 @@ REPO
         tailscale set --ssh
         install -Dm755 codex-box /usr/local/bin/codex-box
         install -Dm755 codex-box-build /usr/local/libexec/codex-box-build
-        install -Dm644 -t /usr/local/share/codex-box Containerfile install-codex.sh
+        install -Dm644 -t /usr/local/share/codex-box Containerfile install-codex.sh sessions.py terminal.conf
         install -Dm755 build-tree /usr/local/share/codex-box/build-tree
         install -Dm755 setup.sh /usr/local/libexec/codex-box-setup
         install -Dm755 checks.py /usr/local/libexec/codex-box-checks
