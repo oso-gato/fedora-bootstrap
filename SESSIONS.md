@@ -94,7 +94,7 @@ own redraw. Run Codex directly for a fresh view on every device.
 ## Reproduce the tests
 
 Run `python3 tests/terminals.py` with tmux installed and
-`python3 tests/live-sessions.py` with Codex, Python websockets and the
+`python3 -B tests/live-sessions.py` with Codex, Python websockets and the
 [build runner's dependencies](install-codex.sh) installed. The first
 exercises real PTYs and tmux with stand-ins for
 systemd and the Dev shell. The second runs real Codex against a loopback
@@ -103,3 +103,8 @@ repeated result, replacement of the server process, multiple UUIDs,
 reconnection, six live size changes and retirement in each role. It also
 executes the review helper and a two-step build through Codex's own
 command sandbox. Neither test signs in to an account or needs a VPS.
+
+Run `python3 -B tests/cycle.py` on x86-64 Linux with the Codex binary on
+`PATH`, unprivileged user namespaces enabled and Fedora Dev checked out
+next to Bootstrap. This exercises [failure, correction and a second host
+decision](VALIDATION.md#failure-and-recovery) with no attached terminals.

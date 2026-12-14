@@ -32,6 +32,23 @@ stand-ins for reboot, relabel, package management and Tailscale. Actual
 Tailscale enrollment, the provider's boot path and physical Apple clients
 remain unverified.
 
+## Failure and recovery
+
+In a separate [repeatable test](tests/cycle.py), two real Codex app servers
+used scripted local responses and the production watcher. No terminal was
+attached. Dev built a target manifest for `aarch64`. The host reviewer
+read the request, ran `uname -m` and returned a failure with the observed
+`x86_64`. The same Dev conversation read the evidence, reused its build
+tree, regenerated the manifest for the correct architecture and submitted
+attempt 2. The reviewer confirmed the match. Dev checked the result and
+retired the tree. The test verifies the two distinct artifact digests, one
+unchanged Git revision, two request IDs and one Dev thread UUID.
+
+This regression test substitutes the Podman and Distrobox command routing
+with local processes in an isolated network namespace. The Fedora VM
+exercise above separately checked the real container boundary. The manifest
+test does not execute a foreign binary, grant root or test model judgment.
+
 ## Repeatable checks
 
 Run these in a disposable development environment with the two repositories
@@ -44,7 +61,8 @@ python3 tests/trees.py
 python3 tests/exchange.py ../fedora-dev/host-check
 python3 ../fedora-dev/tests/namespace.py
 python3 tests/terminals.py
-python3 tests/live-sessions.py
+python3 -B tests/live-sessions.py
+python3 -B tests/cycle.py
 ```
 
 See [test dependencies](SESSIONS.md#reproduce-the-tests) and the
