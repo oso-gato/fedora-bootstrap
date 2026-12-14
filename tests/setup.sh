@@ -2,6 +2,11 @@
 # Exercise the actual setup script against stand-ins in a private root.
 set -euo pipefail
 cd "$(dirname "$(realpath "$0")")/.."
+# Keep the inspectable copy in the README identical to the executed script.
+awk '/^## Bootstrap script$/ {section=1}
+     section && /^```bash$/ {copy=1; next}
+     copy && /^```$/ {exit}
+     copy' README.md | diff -u setup.sh -
 mock=$(mktemp -d)
 trap 'rm -rf -- "$mock"' EXIT
 cat > "$mock/service" <<'MOCK'

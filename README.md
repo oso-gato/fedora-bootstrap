@@ -1,46 +1,99 @@
 # Fedora VPS bootstrap
 
-One rootless Distrobox named **codex-box** runs OpenAI Codex CLI for host
-administration and validation. [Fedora Dev](https://github.com/oso-gato/fedora-dev)
-is a separate Podman container. The previous deployment scripts are on
-[superseded](https://github.com/oso-gato/fedora-bootstrap/tree/superseded).
+Set up a fresh **Fedora 44 VPS** with SELinux enforcing, Tailscale SSH and
+OpenAI Codex CLI in a rootless Distrobox named **codex-box**. This is the
+host agent. [Fedora Dev](https://github.com/oso-gato/fedora-dev) and
+[Fedora Desktop](https://github.com/oso-gato/fedora-desktop) are separate installs.
 
-## Start on a fresh Fedora 44 VPS
+## 1. Run the bootstrap on the VPS
 
-Keep provider console access and a snapshot before changing SELinux. Run
-from a trusted clone as root. The default operating account is `core`.
-Setup creates it in wheel if absent, without a password. To use an existing
-non-root account set `BOOTSTRAP_USER` first. Check its sudo grants since
-Distrobox shares that account’s home and host access.
+Take a snapshot and keep the provider console available. **Setup can reboot
+the VPS and disconnect SSH.** Connect using your provider's SSH details or
+console. If you signed in as a sudo user, run `sudo -i` first.
 
-```sh
-./setup.sh --reboot
+Paste this block into the **root shell on the VPS**. It fetches the
+repository so [setup.sh](setup.sh) can install the agent and service files.
+Have a Tailscale auth key or a browser ready.
+[Inspect the full script below](#bootstrap-script).
+
+```bash
+(
+  set -e
+  if ! command -v git >/dev/null; then
+    dnf -y --repo=fedora --repo=updates --setopt='*.gpgcheck=True' install git
+  fi
+  git clone --depth 1 --branch main \
+    https://github.com/oso-gato/fedora-bootstrap.git /root/fedora-bootstrap
+  cd /root/fedora-bootstrap
+  ./setup.sh --reboot
+)
 ```
 
-Enter a Tailscale auth key at the hidden prompt, or leave it blank for
-browser authentication. For unattended setup supply `TS_AUTHKEY` through
-a secret manager. The join reads a temporary file in /run. Setup enables
-Tailscale SSH. Your tailnet policy must permit access as the operator.
-Existing provider SSH access is left in place.
+- **Operator account.** Setup creates `core` in `wheel` without a password if
+  it is missing. To use an existing non-root account, run
+  `export BOOTSTRAP_USER=alice` before the block and substitute that username
+  for `core` below. Review its sudo grants. Distrobox shares that user's home.
+- **Manual reboot.** Omit `--reboot` if you want to run `systemctl reboot`
+  yourself when setup reports that a reboot is required.
+- **Already have the source?** In a trusted, complete checkout or extracted
+  product bundle, enter the `fedora-bootstrap` directory as root and run
+  `./setup.sh --reboot` directly.
 
-If SELinux is disabled, setup schedules a full relabel in permissive mode.
-`--reboot` starts the reboot sequence immediately in that case. Omit it
-to reboot manually. Fedora may restart a second time after the relabel.
-A one-shot service switches to enforcing and sets up the box. On an already
-labelled, enabled system this happens inline. If a resumed setup fails,
-inspect `journalctl -u codex-box-setup.service` and rerun `./setup.sh` as
-root after correcting the issue. This is for a fresh VPS. It does not
-uninstall services left by older deployments.
+## 2. Join Tailscale and let setup finish
 
-## Use the host box
+At the hidden prompt, paste a [Tailscale auth key](https://login.tailscale.com/admin/settings/keys)
+or press **Enter** and open the printed login URL in your browser within
+five minutes. A VPS already connected to Tailscale skips this prompt.
+For unattended setup, have a secret manager supply `TS_AUTHKEY` only to
+`./setup.sh --reboot` after cloning. Keep the key out of commands and shell
+history. Setup passes it to Tailscale through a temporary file in `/run`.
 
-Log in as the operator over Tailscale, then run
+If SELinux is disabled or a relabel is pending, Fedora boots in permissive
+mode, relabels the filesystem and may reboot again. Let it finish.
+`codex-box-setup.service` resumes automatically, enables enforcing mode and
+builds the host box. Otherwise setup finishes in the original terminal.
+Look for `Ready. Log in as core` in the terminal or the
+[resume log](#check-setup-progress) after a reboot.
+
+## 3. Connect as the operator and verify
+
+On your Mac, iPad or phone, connect Tailscale to the same tailnet. Find
+the VPS's Tailscale IPv4 address in [Machines](https://login.tailscale.com/admin/machines).
+Your tailnet policy must allow Tailscale SSH as `core`. Keep provider
+access available until this works.
+
+From your local terminal, replace `100.x.y.z` with that address. In Prompt 3
+use the same address and username.
 
 ```sh
-getenforce                         # Enforcing
+ssh core@100.x.y.z
+```
+
+In that SSH session, run the following as **`core`**, without sudo.
+
+```sh
+getenforce
 tailscale ip -4
-systemctl --user is-active codex-box-checks.service
-codex-box login --device-auth       # first login only
+systemctl --user is-active codex-box-checks.service codex-box-refresh.timer
+codex-box image
+```
+
+Expect `Enforcing`, the VPS's Tailscale address, two `active` lines and
+an image ID. SSH may return while the image is still building.
+If the image is missing, [check setup progress](#check-setup-progress).
+
+## 4. Sign in and start codex-box
+
+Run this once as the operator and follow the device login instructions
+in your browser. This signs in to OpenAI separately from Tailscale.
+
+```sh
+codex-box login --device-auth
+```
+
+Start or reconnect to the main conversation with
+
+```sh
 codex-box
 ```
 
@@ -59,6 +112,23 @@ notifications. Use `codex-box inbox` to inspect open requests and
 to its original conversation after checking the active attempt and Git
 revision. Reviews and job continuations can consume Codex usage. See
 [checks and recovery](CHECKS.md).
+
+## Check setup progress
+
+After an automatic reboot, use the provider console or your original
+administrator connection. As root, read the resume log for this boot.
+
+```sh
+journalctl -b -u codex-box-setup.service --no-pager
+```
+
+An inline install writes to the terminal and may have no resume log.
+If setup failed, fix the reported issue. Once relabeling has finished,
+reuse the existing checkout as root with the same `BOOTSTRAP_USER` setting.
+
+```sh
+cd /root/fedora-bootstrap && ./setup.sh --reboot
+```
 
 ## Keep the host stable
 
@@ -90,3 +160,136 @@ stand-in services. [Live tests](SESSIONS.md#reproduce-the-tests) exercise the
 official CLI with an offline responder and real terminal resizing. Use a
 disposable Fedora machine for SELinux, nesting and startup validation.
 Test Tailscale enrollment separately with the intended account.
+
+## Bootstrap script
+
+<details>
+<summary>Read the complete setup.sh used by the launcher</summary>
+
+Run [setup.sh](setup.sh) from the repository so it can find the agent,
+image recipe and service files. The [previous deployment scripts](https://github.com/oso-gato/fedora-bootstrap/tree/superseded)
+remain archived.
+
+```bash
+#!/usr/bin/env bash
+# Fresh Fedora VPS. Only the initial invocation needs a terminal or auth key.
+set -euo pipefail
+[[ $EUID == 0 && -f /etc/fedora-release ]] || { echo "Run as root on Fedora." >&2; exit 1; }
+cd "$(dirname "$(realpath "$0")")"
+account=${BOOTSTRAP_USER:-core}
+[[ $account =~ ^[a-z_][a-z0-9_-]{0,30}$ && $account != root ]] || exit 2
+unit=codex-box-setup.service
+config=/etc/selinux/config
+set_mode() {
+    if grep -q '^SELINUX=' "$config"; then
+        sed -i "s/^SELINUX=.*/SELINUX=$1/" "$config"
+    else
+        printf 'SELINUX=%s\n' "$1" >> "$config"
+    fi
+}
+
+case ${1:-} in
+    ''|--reboot)
+        key=${TS_AUTHKEY:-}
+        unset TS_AUTHKEY
+        fedora=(dnf -y --repo=fedora --repo=updates --setopt='*.gpgcheck=True' --setopt='*.skip_if_unavailable=False')
+        command -v curl >/dev/null || "${fedora[@]}" install curl-minimal
+        "${fedora[@]}" install podman distrobox flatpak-session-helper python3 util-linux-core tmux ncurses \
+            git grubby policycoreutils selinux-policy-targeted
+        provider=$("${fedora[@]}" -q repoquery --available --whatprovides=/usr/bin/tailscale --queryformat='%{name}\n')
+        if [[ -n $provider ]]; then
+            "${fedora[@]}" install /usr/bin/tailscale
+        else
+            # Pin the vendor key and restrict the vendor repo to Tailscale.
+            vendor_key=$(mktemp /run/tailscale-key.XXXXXX)
+            trap 'rm -f "$vendor_key"' EXIT
+            curl --proto '=https' --proto-redir '=https' -fsSL https://pkgs.tailscale.com/stable/fedora/repo.gpg -o "$vendor_key"
+            printf '53c6f7dfbd774839d9f37e6c5022ba952108aba9a0e556a56f292a9eb605d7cf  %s\n' "$vendor_key" | sha256sum --check
+            install -m644 "$vendor_key" /etc/pki/rpm-gpg/tailscale.asc
+            cat > /etc/yum.repos.d/tailscale.repo <<'REPO'
+[tailscale-stable]
+name=Tailscale stable
+baseurl=https://pkgs.tailscale.com/stable/fedora/$basearch
+includepkgs=tailscale
+enabled=1
+repo_gpgcheck=1
+gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/tailscale.asc
+REPO
+            "${fedora[@]}" --repo=tailscale-stable install tailscale
+            rm -f "$vendor_key"
+        fi
+        id "$account" &>/dev/null || useradd -m -G wheel "$account"
+        [[ $(id -u "$account") -ne 0 ]] || exit 1
+        loginctl enable-linger "$account"
+        systemctl enable --now tailscaled
+        if ! tailscale status >/dev/null 2>&1; then
+            if [[ -z $key && -t 0 ]]; then
+                read -rs -p 'Tailscale auth key (blank for browser login): ' key
+                echo
+            fi
+            if [[ -n $key ]]; then
+                keyfile=$(mktemp /run/codex-box-key.XXXXXX)
+                trap 'rm -f "$keyfile"' EXIT
+                printf %s "$key" > "$keyfile"
+                tailscale up --ssh --timeout=5m --auth-key="file:$keyfile"
+                rm -f "$keyfile"
+            else
+                tailscale up --ssh --timeout=5m
+            fi
+        fi
+        unset key
+        tailscale set --ssh
+        install -Dm755 codex-box /usr/local/bin/codex-box
+        install -Dm755 codex-box-build /usr/local/libexec/codex-box-build
+        install -Dm644 -t /usr/local/share/codex-box Containerfile install-codex.sh sessions.py terminal.conf
+        install -Dm755 build-tree /usr/local/share/codex-box/build-tree
+        install -Dm755 setup.sh /usr/local/libexec/codex-box-setup
+        install -Dm755 checks.py /usr/local/libexec/codex-box-checks
+        install -Dm644 HOST.md /usr/local/share/codex-box/HOST.md
+        grubby --update-kernel=ALL --remove-args="selinux=0 enforcing=0"
+        if [[ $(getenforce) == Disabled || -e /.autorelabel ]]; then
+            set_mode permissive
+            fixfiles -F onboot
+            cat > "/etc/systemd/system/$unit" <<UNIT
+[Unit]
+Description=Finish codex-box after Fedora relabels the filesystem
+After=network-online.target tailscaled.service
+Wants=network-online.target tailscaled.service
+ConditionPathExists=!/.autorelabel
+
+[Service]
+Type=oneshot
+Environment=BOOTSTRAP_USER=$account
+ExecStart=/usr/local/libexec/codex-box-setup --resume
+TimeoutStartSec=30min
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+            systemctl daemon-reload
+            systemctl enable "$unit"
+            echo "Reboot required. Fedora will relabel, reboot again and finish setup."
+            if [[ ${1:-} == --reboot ]]; then systemctl reboot; fi
+            exit 0
+        fi
+        ;;
+    --resume) ;;
+    *) echo "Usage: ./setup.sh [--reboot]" >&2; exit 2 ;;
+esac
+
+[[ ! -e /.autorelabel && $(getenforce) != Disabled ]] || { echo "Relabel incomplete" >&2; exit 1; }
+if [[ $(getenforce) == Permissive ]]; then setenforce 1; fi
+[[ $(getenforce) == Enforcing ]]
+set_mode enforcing
+restorecon "$config" /usr/local/bin/codex-box /usr/local/libexec/codex-box-* /usr/local/share/codex-box/*
+uid=$(id -u "$account")
+systemctl start "user@$uid.service"
+cd /
+runuser -u "$account" -- env -u SUDO_USER XDG_RUNTIME_DIR="/run/user/$uid" \
+    DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" /usr/local/bin/codex-box setup
+if [[ -f /etc/systemd/system/$unit ]]; then systemctl disable "$unit"; fi
+echo "Ready. Log in as $account and run: codex-box login --device-auth"
+```
+
+</details>
