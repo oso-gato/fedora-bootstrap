@@ -1,24 +1,39 @@
 # Fedora VPS bootstrap
 
-Set up a fresh **Fedora 44 VPS** with SELinux enforcing, Tailscale SSH and
-OpenAI Codex CLI in a rootless Distrobox named **codex-box**. This is the
-host agent. [Fedora Dev](https://github.com/oso-gato/fedora-dev) and
-[Fedora Desktop](https://github.com/oso-gato/fedora-desktop) are separate installs.
+Start with **stock Fedora Cloud 44** on the VPS. Bootstrap sets up the
+`core` operator, enforcing SELinux, Tailscale SSH, rootless Podman and the
+host **codex-box** in Distrobox. It also starts the validation service
+and the daily agent refresh timer. Choose x86-64 if you plan to run
+Fedora Desktop.
+
+| Step | Where to run it | What you get |
+|---|---|---|
+| 1. [Bootstrap](#1-run-the-bootstrap-on-the-vps) | VPS root shell | The host and its management agent |
+| 2. [Fedora Dev](https://github.com/oso-gato/fedora-dev#start) | VPS operator shell | An optional development container with a second, nested `codex-box` |
+| 3. [Fedora Desktop](https://github.com/oso-gato/fedora-desktop#try-it-privately) | VPS operator shell | An optional CPU-only Omarchy desktop for RDP and browser access |
+
+Run Bootstrap first. Dev and Desktop can then run independently on that host.
 
 ## 1. Run the bootstrap on the VPS
 
 Take a snapshot and keep the provider console available. **Setup can reboot
 the VPS and disconnect SSH.** Connect using your provider's SSH details or
-console. If you signed in as a sudo user, run `sudo -i` first.
+console. If you signed in as the Cloud image's `fedora` user or another
+sudo user, run `sudo -i` first.
 
-Paste this block into the **root shell on the VPS**. It fetches the
-repository so [setup.sh](setup.sh) can install the agent and service files.
-Have a Tailscale auth key or a browser ready.
+**Copy this entire block into Bash as root on the VPS.** It installs Git
+if needed, downloads the public `main` branch and runs [setup.sh](setup.sh).
+Have a Tailscale auth key or a browser ready. Wait for the hidden prompt
+before entering a key. No GitHub login or preinstalled Podman is required.
 [Inspect the full script below](#bootstrap-script).
 
 ```bash
 (
   set -e
+  if (( EUID != 0 )) || [[ ! -f /etc/fedora-release ]]; then
+    echo 'Run this in a root Bash shell on Fedora Cloud.' >&2
+    exit 1
+  fi
   if ! command -v git >/dev/null; then
     dnf -y --repo=fedora --repo=updates --setopt='*.gpgcheck=True' install git
   fi
@@ -29,8 +44,12 @@ Have a Tailscale auth key or a browser ready.
 )
 ```
 
-- **Operator account.** Setup creates `core` in `wheel` without a password if
-  it is missing. To use an existing non-root account, run
+- **Returning after a disconnect?** [Check progress](#check-setup-progress)
+  before trying again. The block stops if the checkout already exists.
+  Use the recovery command below to reuse it.
+- **Operator account.** Setup creates `core` in `wheel` if it is missing.
+  It does not set a password or grant passwordless sudo. Keep your initial
+  administrator account available. To use an existing non-root account, run
   `export BOOTSTRAP_USER=alice` before the block and substitute that username
   for `core` below. Review its sudo grants. Distrobox shares that user's home.
 - **Manual reboot.** Omit `--reboot` if you want to run `systemctl reboot`
@@ -79,11 +98,12 @@ In that SSH session, run the following as **`core`**, without sudo.
 ```sh
 getenforce
 tailscale ip -4
+podman info --format '{{.Host.Security.Rootless}}'
 systemctl --user is-active codex-box-checks.service codex-box-refresh.timer
 codex-box image
 ```
 
-Expect `Enforcing`, the VPS's Tailscale address, two `active` lines and
+Expect `Enforcing`, the VPS's Tailscale address, `true`, two `active` lines and
 an image ID. SSH may return while the image is still building.
 If the image is missing, [check setup progress](#check-setup-progress).
 
@@ -111,11 +131,18 @@ or macOS need only SSH. For a persistent ordinary shell use
 Host Codex uses `distrobox-host-exec` for VPS operations. The companion
 service handles SELinux, Tailscale IPv4, rootless Podman and
 [Fedora Desktop](https://github.com/oso-gato/fedora-desktop) health.
-Open `codex-box session reviews` once for automatic custom review
-notifications. Use `codex-box inbox` to inspect open requests and
-`codex-box checks` for recent receipts. Each Dev job result goes back
-to its original conversation after checking the active attempt and Git
-revision. Reviews and job continuations can consume Codex usage. See
+If you plan to use Dev, run this once in a second operator SSH session
+to enable automatic notifications for custom host checks.
+
+```sh
+codex-box session reviews
+```
+
+You can disconnect after the session opens. Use `codex-box inbox` to
+inspect open requests and `codex-box checks` for recent receipts. Dev
+checks the active attempt and Git revision before routing each result
+back to its original conversation. Reviews and continuations can consume
+Codex usage. See
 [checks and recovery](CHECKS.md).
 
 ## Check setup progress
@@ -168,7 +195,8 @@ for a moved checkout, interrupted command or missing conversation.
 ## Local checks
 
 See [integration results and limitations](VALIDATION.md). Run
-`bash tests/setup.sh` for the offline boot sequence and README consistency,
+`bash tests/setup.sh` for the root paste block, offline boot sequence and
+README consistency (requires Bubblewrap, Git and util-linux `script`),
 `bash tests/packages.sh` for package selection and release verification
 with offline fixtures (requires Bubblewrap, jq, tar and gzip),
 `bash tests/codex-box.sh` for the mocked lifecycle,
@@ -184,9 +212,9 @@ Test Tailscale enrollment separately with the intended account.
 <details>
 <summary>Read the complete setup.sh used by the launcher</summary>
 
-Run [setup.sh](setup.sh) from the repository so it can find the agent,
-image recipe and service files. The [previous deployment scripts](https://github.com/oso-gato/fedora-bootstrap/tree/superseded)
-remain archived.
+This copy is for inspection. Use the [short block at the top](#1-run-the-bootstrap-on-the-vps)
+to install from a new VPS. The full script needs the other repository
+files alongside it.
 
 ```bash
 #!/usr/bin/env bash
