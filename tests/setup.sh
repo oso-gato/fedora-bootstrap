@@ -9,6 +9,10 @@ awk '/^## Bootstrap script$/ {section=1}
      copy' README.md | diff -u setup.sh -
 mock=$(mktemp -d)
 trap 'rm -rf -- "$mock"' EXIT
+awk '/^```bash$/ {copy=1; next}
+     copy && /^```$/ {exit}
+     copy' README.md > "$mock/first-run"
+bash -n "$mock/first-run"
 cat > "$mock/service" <<'MOCK'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -63,9 +67,12 @@ done
 bwrap --unshare-all --uid 0 --gid 0 --clearenv --cap-drop ALL \
     --ro-bind /usr /usr --symlink usr/bin bin --symlink usr/lib lib \
     --symlink usr/lib64 lib64 --tmpfs /usr/local --tmpfs /run --dev /dev \
-    --proc /proc --dir /etc/selinux --dir /etc/systemd/system \
+    --proc /proc --dir /etc/selinux --dir /etc/systemd/system --dir /tmp --dir /root \
     --ro-bind "$mock" /mock --ro-bind "$PWD" /src --chdir /src \
-    --setenv PATH /mock:/usr/bin -- /bin/bash -eu <<'INNER'
+    --setenv PATH /mock:/usr/bin --setenv HOME /root -- /bin/bash -eu <<'INNER'
+if bash /mock/first-run >/run/output 2>&1; then exit 1; fi
+grep -q 'root Bash shell on Fedora Cloud' /run/output
+test ! -e /run/events
 touch /etc/fedora-release
 echo SELINUX=disabled >/etc/selinux/config
 echo Disabled >/run/mode
@@ -85,7 +92,25 @@ touch /run/reject
 if TS_AUTHKEY=test-only-value ./setup.sh --reboot; then exit 1; fi
 if compgen -G '/run/codex-box-key.*' || grep -q '^grubby ' /run/events; then exit 1; fi
 rm /run/reject
-TS_AUTHKEY=test-only-value ./setup.sh --reboot >/run/output
+# Run the paste block in a terminal with a real offline Git clone.
+# Simulate initially missing Git and let setup read the key from the PTY.
+git init -qb main /run/upstream
+for file in /src/*; do
+    if [[ -f $file ]]; then cp "$file" /run/upstream/; fi
+done
+git -C /run/upstream add .
+git -C /run/upstream -c user.name=Lab -c user.email=lab@example.invalid commit -qm main
+git config --global url.file:///run/upstream.insteadOf https://github.com/oso-gato/fedora-bootstrap.git
+printf '%s\n' test-only-value | SHELL=/bin/bash script -q -e -E never -c '
+    cd /root || exit 1
+    command() { [[ $* != "-v git" ]] && builtin command "$@"; }
+    source /mock/first-run
+' /dev/null >/run/output
+grep -q 'Tailscale auth key' /run/output
+if grep -q test-only-value /run/output; then exit 1; fi
+grep -q '^dnf .* install git$' /run/events
+git -C /root/fedora-bootstrap diff --exit-code HEAD
+cmp /src/setup.sh /root/fedora-bootstrap/setup.sh
 grep -q 'ssh core@100.64.1.2' /run/output
 test -e /.autorelabel
 test -x /usr/local/libexec/codex-box-setup
@@ -118,11 +143,22 @@ test "$(grep -c 'tailscale up ' /run/events)" = 2
 test "$(grep -c 'systemctl reboot' /run/events)" = 1
 test "$(grep -c '/usr/local/bin/codex-box setup$' /run/events)" = 3
 test "$(grep -c '^useradd ' /run/events)" = 1
+# Re-pasting must never run a previous checkout. With Git installed and
+# enforcing mode active, a fresh clone should finish without a reboot.
+if bash /mock/first-run >/run/output 2>&1; then exit 1; fi
+test "$(grep -c '/usr/local/bin/codex-box setup$' /run/events)" = 3
+mv /root/fedora-bootstrap /root/previous
+cd /root
+bash /mock/first-run </dev/null >/run/output
+grep -q '^Ready. Log in as core' /run/output
+test "$(grep -c '^dnf .* install git$' /run/events)" = 1
+test "$(grep -c '^systemctl reboot' /run/events)" = 1
+cd /src
 rm /run/connected
 touch /run/browser
 BOOTSTRAP_USER=operator ./setup.sh </dev/null >/run/output
 grep -q 'ssh operator@100.64.1.2' /run/output
 grep -q '^Ready. Log in as operator' /run/output
 grep -q '^runuser -u operator ' /run/events
-echo 'Bootstrap source, key, browser, readiness, relabel, resume and repeat checks passed'
+echo 'Bootstrap paste, clone, key, browser, readiness, relabel, resume and repeat checks passed'
 INNER
