@@ -10,21 +10,30 @@ sed -e "s|/usr/local/libexec/|$root/bin/|g" -e "s|/usr/local/share/|$root/share/
 cat > "$root/bin/mock" <<'MOCK'
 #!/usr/bin/env bash
 set -eu
-if [[ ${0##*/} == distrobox && -e /proc/$$/fd/9 ]]; then
-    echo "Leaked a lock into Distrobox" >&2
+if [[ ${0##*/} == @(podman|distrobox) && ( -e /proc/$$/fd/9 || -e /proc/$$/fd/8 ) ]]; then
+    echo "Leaked a lock into ${0##*/}" >&2
     exit 99
 fi
 echo "${0##*/} $* in $PWD" >> "$HOME/log"
 case "${0##*/}:$1" in
+    podman:exec)
+      if [[ $2 == --detach && " $* " == *' --env HOME='* ]]; then
+          echo "The server must share Distrobox's HOME with the session client" >&2
+          exit 99
+      fi ;;
     podman:container)
       case $2 in
         exists) [[ -f $HOME/$3 ]];;
-        cleanup) [[ -e "$HOME/stopped" ]];;
+        cleanup)
+          if [[ -e $HOME/reaping ]]; then rm "$HOME/reaping"; exit 125; fi
+          [[ -e "$HOME/stopped" ]];;
         inspect)
           if [[ ${!#} == fedora-dev ]]; then echo "true ${DEV_LABEL:-nested-v2}"
           elif [[ $4 == "{{.Image}}" ]]; then echo abc123
           elif [[ $4 == "{{.State.Running}}" ]]; then echo true
-          elif [[ $4 == *ExecIDs* ]]; then [[ -e $HOME/stopped ]] && echo 'exited 0' || exit 1
+          elif [[ $4 == *State.Status* ]]; then
+            [[ $4 == '{{.State.Status}} {{.State.Running}} {{.State.Pid}}' && -e $HOME/stopped ]] || exit 1
+            echo 'exited false 0'
           else cat "$HOME/${!#}"; fi ;;
       esac ;;
     podman:stop) if [[ -e $HOME/stop-error ]]; then exit 125; fi ;;
@@ -53,7 +62,18 @@ for cmd in podman distrobox systemctl codex-box-build codex-box-checks; do ln -s
 state=$HOME/.codex-box
 codex-box setup
 [[ -f "$state/host/AGENTS.md" && -f "$HOME/.config/systemd/user/codex-box-refresh.timer" ]]
+grep -qx 'ExecStart=/usr/bin/systemd-run --user --scope --quiet /usr/local/bin/codex-box restore' "$HOME/.config/systemd/user/codex-box-restore.service"
+grep -qx 'ExecStart=/usr/bin/systemd-run --user --scope --quiet /usr/local/bin/codex-box daily' "$HOME/.config/systemd/user/codex-box-refresh.service"
+grep -q '^systemctl --user enable .*codex-box-restore.service' "$HOME/log"
+cp "$state/current" "$state/snapshot"
+sed -i 's/ .*/ 1999-01-01 2/' "$state/current"
+codex-box restore
+grep -q '^codex-box 1999-01-01 2$' "$state/current"
+mv "$state/snapshot" "$state/current"
+echo 'personal operating notes' >> "$state/host/AGENTS.md"
 codex-box setup
+grep -qx 'personal operating notes' "$state/host/AGENTS.md"
+grep -q '/HOST.md:/run/codex-box-host.md:ro' "$HOME/log"
 test "$(grep -c '^codex-box-build' "$HOME/log")" = 1
 test "$(grep -c '^build-tree gc' "$HOME/log")" = 2
 test "$(codex-box image)" = abc123
@@ -64,10 +84,15 @@ codex-box hold &
 pid=$!
 for _ in {1..100}; do if [[ -f "$HOME/hold" ]]; then break; fi; sleep .05; done
 test -f "$HOME/hold"
+if codex-box idle; then exit 1; else test "$?" = 75; fi
 codex-box refresh
 test "$(grep -c '^codex-box-build' "$HOME/log")" = 1
 rm "$HOME/hold"
 wait "$pid"
+codex-box idle
+starts=$(grep -c '^podman exec --detach' "$HOME/log")
+flock --fcntl -xo "$state/codex-box.server.lock" codex-box idle
+test "$starts" = "$(grep -c '^podman exec --detach' "$HOME/log")"
 mkdir -p "$HOME/.codex/sessions"
 touch "$HOME/.codex/sessions/prior"
 for mode in bad-build bad-check bad-namespace bad-restore; do
@@ -81,18 +106,21 @@ for mode in bad-build bad-check bad-namespace bad-restore; do
 done
 test "$(grep -c 'host codex-box restore' "$HOME/log")" -ge 2
 touch "$HOME/active-turn"
+if codex-box idle; then exit 1; else test "$?" = 75; fi
 before=$(grep -c '^codex-box-build' "$HOME/log")
 codex-box refresh
 test "$before" = "$(grep -c '^codex-box-build' "$HOME/log")"
 grep '^codex-box ' "$state/current"
 rm "$HOME/active-turn"
 touch "$HOME/stop-error"
+restores=$(grep -c ' host codex-box restore' "$HOME/log")
 if codex-box refresh; then exit 46; fi
 grep '^codex-box ' "$state/current"
 test ! -f "$HOME/codex-box-next"
-touch "$HOME/stopped"
+test "$(grep -c ' host codex-box restore' "$HOME/log")" = "$((restores+1))"
+touch "$HOME/stopped" "$HOME/reaping"
 codex-box refresh
-grep -q '^podman container cleanup codex-box ' "$HOME/log"
+test "$(grep -c '^podman container cleanup codex-box ' "$HOME/log")" = 2
 rm "$HOME/stopped" "$HOME/stop-error"
 grep '^codex-box-next ' "$state/current"
 script -qec 'codex-box login --device-auth' /dev/null
@@ -112,7 +140,14 @@ codex-box daily
 test "$(grep -c '^build-tree gc' "$HOME/log")" = "$((before+1))"
 grep 'podman exec -e CODEX_BOX_ROLE=dev fedora-dev codex-box due' "$HOME/log"
 DEV_LABEL=unrelated codex-box daily
+flock -x "$state/dev-launch.lock" codex-box daily
 test "$(grep -c '^podman exec -e CODEX_BOX_ROLE' "$HOME/log")" = 1
+# The pointer alone cannot authorize entry into a name reused by another box.
+echo dev > "$HOME/codex-box"
+before=$(grep -c '^distrobox enter' "$HOME/log")
+if codex-box login --device-auth || codex-box refresh || codex-box image; then exit 1; fi
+test "$(grep -c '^distrobox enter' "$HOME/log")" = "$before"
+echo host > "$HOME/codex-box"
 export HOME=$root/dev CODEX_BOX_ROLE=dev
 mkdir -p "$HOME"
 codex-box setup
@@ -124,11 +159,24 @@ script -qec 'codex-box login --device-auth' /dev/null
 grep -F -- ' -- codex login --device-auth' "$HOME/log"
 codex-box exec -C /home/dev/work/foo
 grep -q -- "--unshare-process --unshare-devsys" "$HOME/log"
+grep -q '/DEV.md:/run/codex-box-dev.md:ro' "$HOME/log"
 grep -q -- 'pre-init-hooks . /run/codex-devpts.sh' "$HOME/log"
 grep -q '/checks/in:/checks/in --volume /checks/out:/checks/out:ro' "$HOME/log"
 grep 'distrobox enter --no-tty codex-box -- codex exec -C /home/dev/work/foo' "$HOME/log"
 if grep '^systemctl' "$HOME/log"; then exit 2; fi
 test ! -e "$HOME/.config/systemd/user"
+touch "$HOME/active-turn"
+if codex-box setup --refresh; then exit 1; else test "$?" = 75; fi
+rm "$HOME/active-turn"
+if flock -s "$HOME/.codex-box/lock" codex-box setup --refresh; then exit 1; else test "$?" = 75; fi
+touch "$HOME/bad-build"
+if codex-box setup --refresh; then exit 1; fi
+rm "$HOME/bad-build"
+grep -q '^codex-box ' "$HOME/.codex-box/current"
+codex-box setup --refresh
+grep -q '^codex-box-next ' "$HOME/.codex-box/current"
+codex-box setup --refresh
+grep -q '^codex-box ' "$HOME/.codex-box/current"
 sed -i 's/ .*/ 1999-01-01/' "$HOME/.codex-box/current"
 codex-box setup
 grep '^codex-box-next ' "$HOME/.codex-box/current"

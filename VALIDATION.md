@@ -1,10 +1,217 @@
 # Integration evidence
 
-Tested 14 December 2026 using an isolated Fedora 44 VM under QEMU. This
-describes local verification. No customer server, tailnet, account or
-production data was used.
+These tests use disposable local systems and scripted model responses.
+No customer server, tailnet, account or production data was used.
 
-## Observed results
+On 16 December we matched **44 requests to 44 host answers**. We checked
+that each of the 43 current answers reached a completed turn in its
+intended Dev conversation. The remaining answer concerned a changed
+checkout. Dev saved the evidence and correctly declined to act on it.
+
+| Exercise | Host answers | What we verified |
+|---|---:|---|
+| Four [nested VM runs](#two-corrections-in-the-real-nested-environment) | 16 | Two failures, two corrections, acceptance, host SELinux check, saved artifact |
+| [Different commits](#a-passing-result-for-an-old-commit) | 2 | Only the current revision triggered a turn |
+| [Parallel work](#four-projects-with-one-reviewer) in two batches | 18 | Separate conversations, independent routine checks and correct resubmission |
+| [Desktop checks](#checking-the-submitted-desktop) in four jobs | 8 | Wrong images blocked, disposable trial results returned, matching image checked |
+
+Some early runs required recovery as described below. The final nested
+run and the final parallel batch each needed only one starting prompt
+per project. A host operator ran the two private Desktop trials.
+
+## Two corrections in the real nested environment
+
+On 16 December 2026 a disconnected Fedora 44 VM ran the host box and
+the read-only Dev container under rootless Podman 5.8.11. Dev ran its own
+rootless Podman engine and Distrobox. Both boxes ran Codex CLI 0.177.4.
+The VM used SELinux enforcing, user services and a local image builder
+with cached dependencies. The real launchers, check service, commands,
+Codex servers and sandboxes ran in the guest. The two model endpoints
+were local scripts. There was no network card.
+
+One initial Dev message started the following sequence. Each host review
+ran a known verifier in its own offline build tree. Dev compiled, ran and
+hashed a small Python program in a separate tree. It corrected one field
+per failure using the actual host observation. No one relayed the results.
+
+| Attempt | Candidate or check | Host evidence | Verdict | Dev action |
+|---|---|---|---|---|
+| 1 | `aarch64`, kernel 0 | `x86_64`, kernel 7 | Fail | Fix the architecture, rebuild and submit |
+| 2 | `x86_64`, kernel 0 | `x86_64`, kernel 7 | Fail | Fix the kernel major version, rebuild and submit |
+| 3 | `x86_64`, kernel 7 | Both fields and the program digest matched | Pass | Request the host policy check |
+| 4 | SELinux | `Enforcing` from the host service | Pass | Recheck the accepted hash, save the release and retire scratch |
+
+The host thread `01a27b26-07a3-75f2-9c24-8a523913c3ec` completed three
+review turns. Dev thread `01a27b26-61e4-7533-933f-ab67a8668d51` completed
+five turns including the initial prompt. Both queues drained. We matched
+all four request hashes, their receipts and recorded message IDs. Both
+checkouts stayed clean at their original commits. Both build trees were
+gone. The saved file matched the third submission's SHA-256
+`1dfc8e9b939b2e25d8f655c78318d5fc082cc8f49ba432eaba4f8e3dea5da8cb`.
+
+The first test observer held an unread socket while the agents worked.
+It timed out on the emulated CPU. We checked the completed histories and
+artifacts through fresh connections. The [paired test](tests/paired.py)
+now disconnects during work and reconnects only to verify the result.
+
+### Interrupted delivery
+
+We repeated the run using a second project and paused the entire Dev
+container after the host claimed attempt 2. The reviewer produced a
+failure. The service recorded `retry-dev` for request
+`71f9621e7d42408a87cc088e058cf2af`. We restarted the service, resumed
+the container and observed the original receipt without resubmitting.
+Dev thread `01a27b2a-f049-7361-9c5d-67e0a97427c7` retrieved the failure,
+fixed the kernel field, resubmitted and passed. During the fourth request
+we attempted an outer upgrade. The launcher refused to replace busy Dev.
+Delivery retried when the lease was released. Both sides passed their
+checks for duplicate turns, pending work, clean sources and retired scratch.
+The accepted program had the same SHA-256 as the first run.
+
+### Replacement and cold start
+
+We replaced the host Distrobox, then upgraded the outer Dev container and
+its inner Distrobox using their existing homes. The replacement servers
+reopened the same three conversations. Running the daily service again
+on the same day left the selected slots intact. The Dev smoke test
+reached the host and reused its scratch directory across two commands.
+
+Our first reboot exposed two problems. A successful startup helper could
+leave a server that systemd subsequently terminated. Also, the implicit
+temporary mounts in read-only Dev could return as mode `1755`. The
+launchers now start long-lived work in separate user scopes, set explicit
+sticky temporary mounts and check them before accepting a replacement.
+
+We powered off and started the disconnected VM again. Both user restore
+services exited successfully. Both Codex servers remained running and
+Dev had mode `1777` on `/tmp` and `/var/tmp`. Before invoking either
+launcher we queried the private servers directly. The loaded UUIDs,
+completed turns and message IDs matched the records taken before power-off.
+
+| Conversation | Completed turns before and after boot | Queued after boot |
+|---|---:|---:|
+| Host `reviews` | 6 | 0 |
+| Dev `pairone` | 5 | 0 |
+| Dev `pairtwo` | 5 | 0 |
+
+This verifies automatic restoration of registered conversations without
+replaying input. A power loss can still interrupt a process or an active
+turn. The VM used a direct kernel boot without EFI. Its bootloader updater
+could not run. The test exercised Fedora user services and container
+startup, leaving provider bootloader installation outside its scope.
+
+### Completing a request after a reviewer interruption
+
+We started a third project after the cold boot. The reviewer opened its
+conversation but could not create scratch. In this Fedora VM the host login
+used `/home/devops` and the user manager used `/var/home/devops`. The
+container had both paths mounted separately. The sandbox allowed writes
+through the path chosen by Distrobox while the server used the other.
+
+The server now inherits Distrobox's home. The Dev launcher accepts the
+two names for the same operator home while checking the private mount
+names and read/write flags. We restarted the idle host server and gave
+the same reviewer one explicit prompt to resume pending request
+`ebd1a4dc12b048bea3a42927bb2bc3d6`. No one resubmitted from Dev. The host
+answered the original ID. Dev processed all four answers, made the two
+corrections, saved the same release and finished both trees. This run
+required a host-side recovery prompt after the test responder exited.
+
+### Unattended run on the final launchers
+
+An idle, running Dev upgraded successfully. We powered the VM off and
+started it again. Direct server queries matched all four conversations
+by UUID and every prior message ID, with 15 completed Dev turns and
+10 host turns including the recovery prompt. The host watcher and
+refresh timer were active. Both temporary mounts had mode `1777`.
+
+We then started `pairfour` with one message to Dev. The same reviewer
+and new Dev thread `01a27b5b-2446-7a50-afa4-5d303d302c79` completed
+the full fail, fail, pass, pass sequence above. Each notification
+corresponded to exactly one completed turn. No one had to resume the
+reviewer. The read-only verifier confirmed the saved release and cleanup.
+
+### A passing result for an old commit
+
+We stopped the watcher in the lab, submitted a real SELinux check from
+the Dev shell and committed a change before restarting the watcher. Both
+checkouts were clean at submission time. The host observed `Enforcing`
+for the original request. Dev returned exit code 3 and `current: false`.
+The stale pass triggered **zero turns**. Submitting the new revision
+created the dedicated `job-pairstale` conversation. Its single completed
+turn verified the current commit, read revision 2 in a disposable build
+tree, retired scratch and left a clean checkout.
+
+| Attempt | Dev commit | Host result | Dev receipt |
+|---|---|---|---|
+| 1 | `a7cbcb18a36d` | Pass | `changed-checkout` |
+| 2 | `89a8ca8e565a` | Pass | `queued` followed by one completed turn |
+
+## Four projects with one reviewer
+
+We used a second, rootless Podman lab with a compact Dev container.
+It ran the Codex servers directly through test launchers. The tests
+above cover actual nested Distrobox startup. Both labs used the same
+session code, handoff service and Dev client.
+
+Three independent Dev conversations built small programs and requested
+host review of their target architectures. We held the first review
+open. A fourth project started later, obtained a real Podman observation
+and saved its release while all three reviews were pending.
+
+In the first batch the test responder rejected the trailing newline in
+the host's output. We corrected the responder and prompted the original
+three conversations to reread their saved answers. In a fresh batch
+all nine answers led to exactly one completed Dev turn each. Two
+projects corrected their targets in their own warm build trees before
+resubmission. All four saved the correct program and retired scratch.
+
+After both batches and the Desktop exercises we restarted the two
+servers, including a forced stop of the Dev container. Explicit restore
+reopened one reviewer and 12 Dev conversations. We compared every
+thread UUID and client message ID, 13 completed host turns and 41
+completed Dev turns. All matched and no queue had outstanding input.
+
+## Checking the submitted Desktop
+
+In two jobs the first running-image request deliberately specified an
+incorrect digest. The service returned `blocked`. Dev supplied the right
+digest and the service reported the expected container, image and
+software renderer. One job ran while a browser was connected.
+
+In two more jobs Dev ran the Desktop tests and fingerprinted the build
+inputs. The reviewer compared an independent checkout's commit, tree
+and recipe before the lab operator ran the approved `./run.sh trial`.
+The first review exposed a temporary file outside the permitted scratch
+directory. The runner now creates it in the build lane. We resumed the
+pending review once. The next job required no recovery prompt.
+
+Both trials preserved one terminal across three sizes, received input
+after resizing and captured a nonuniform frame. The reviewer sent
+the measured results back. Dev used the returned image ID in a new
+automatic health check, verified the answer, saved the evidence and
+retired its tree. The standing lab desktop and its stored file survived.
+These exercises used a prebuilt lab image with cached dependencies.
+See the [Desktop test scope](https://github.com/oso-gato/fedora-desktop#readme).
+
+## Package and bootstrap checks
+
+The Fedora registry returned the pinned Fedora 44 Toolbox index by
+digest. Its amd64 and arm64 manifests matched the corresponding Fedora
+copies on Quay. We checked the Tailscale signing key against the hash in
+`setup.sh` and verified the signature on the repository metadata. In an
+isolated Fedora environment DNF checked the vendor package and rejected
+a modified copy. Tailscale 1.106.6 reached `NeedsLogin` using in-memory
+state in a disconnected namespace. No device joined a tailnet.
+
+The installer tests exercise the signed distribution and official release
+paths, wrong versions, changed digests and missing CLI capabilities. The
+setup tests exercise the key prompt, browser login, readiness, relabel,
+resume and repeat logic using isolated stand-ins. They also check the
+README against the shipped script. Mirror restrictions prevented an
+online build from empty package caches.
+
+## Fedora 44 VM on 14 December 2026
 
 | Exercise | Result |
 |---|---|
@@ -40,7 +247,10 @@ attached. Dev built a target manifest for `aarch64`. The host reviewer
 read the request, ran `uname -m` and returned a failure with the observed
 `x86_64`. The same Dev conversation read the evidence, reused its build
 tree, regenerated the manifest for the correct architecture and submitted
-attempt 2. The reviewer confirmed the match. Dev checked the result and
+attempt 2. In the current version of the test, Dev becomes unreachable
+before the first reply. Both Codex servers and the watcher restart with
+the failure still pending. The reviewer confirmed the match on retry.
+Dev checked the result and
 retired the tree. The test verifies the two distinct artifact digests, one
 unchanged Git revision, two request IDs and one Dev thread UUID.
 
@@ -49,6 +259,88 @@ with local processes in an isolated network namespace. The Fedora VM
 exercise above separately checked the real container boundary. The manifest
 test does not execute a foreign binary, grant root or test model judgment.
 
+On 16 December we repeated the failure with real rootless Podman 6.2.1.
+The host-side worker used the normal inspect, ID check and exec path into
+a read-only Fedora 44 container. We stopped Dev before the first verdict.
+The host recorded `retry-dev`. After restarting Dev, the worker and both
+Codex servers, thread `01a27af3-176a-7ad1-aa01-1c99fd9aa6e8` retrieved
+both replies and verified the corrected file. The failure reached the
+queue seven seconds after publication, including the outage. The second
+reply took two seconds. These are observations from this run. The
+container used a direct adapter to the session helper instead of a
+second engine for this transport test.
+
+## Repeat the paired test in an isolated VM
+
+[paired.py](tests/paired.py) uses real Codex tool calls, two local model
+responders, both installed Distroboxes and the running check service.
+Use a disposable, offline x86-64 Fedora lab with SELinux enforcing and
+local images available. Use empty homes without credentials. The test
+creates conversations, a test repository, receipts and an accepted
+artifact. Do not run it on a personal or production account.
+
+Before starting the agents, generate the two loopback profiles. Put each
+in the corresponding empty home at `~/.codex/config.toml`. The second
+home is `/home/dev` inside Dev. Check that the host and Dev CLI report
+the expected versions and that both private servers are running. Never
+overwrite a real configuration or enable a live provider for this test.
+
+```sh
+python3 -B tests/paired.py host --profile
+python3 -B tests/paired.py dev --profile
+```
+
+In two operator shells at the Bootstrap checkout, run the first command.
+After `Ready host`, run the second in the other shell. Choose the same
+unused job name for both. The host test listens on loopback, waiting for
+the service to start the registered review thread. Dev sends one initial
+message. The two responders then handle the remaining turns independently.
+
+```sh
+bash tests/paired.sh host pairone
+bash tests/paired.sh dev pairone
+```
+
+The host uses its own trusted verifier in a separate build tree. It checks
+the candidate digest against the expected program and compares two fields
+with `uname -m` and `uname -r`. Dev corrects one field at a time, recompiles
+and runs the program in the same lane, then submits each new hash. These
+two fields are visible to both boxes. The fourth request checks the real
+host's SELinux configuration using the service. Look for
+`PASS host 3 notifications` and `PASS dev 4 notifications`, each with
+its own stable UUID. In Dev inspect `~/.codex-box/jobs/pairone/release.py`.
+Each side verifies its original commit, clean checkout, removed scratch,
+empty queue and exactly one recorded turn for each notification ID. Dev
+also checks the original request hash, returning evidence and accepted
+release digest. The two Git checkouts remain available for inspection.
+This exercises orchestration. The model's prescribed edits and verdicts
+do not measure how well a live model would diagnose an unfamiliar defect.
+
+After both sides finish and the host has recorded delivery, check the
+saved evidence from the operator account. This read-only check also works
+after a reboot and never starts an agent.
+
+```sh
+python3 -B tests/paired.py verify pairone
+```
+
+It checks the original request hashes, host and Dev copies of the replies,
+conversation UUIDs, receipt IDs, verdict order, final artifact digest and
+retired trees. The live test separately checks that the turns completed.
+We modified copies of the release, receipt, originating UUID, request and
+each copy of the reply in turn. We also simulated an outstanding delivery
+claim. The verifier rejected all seven changes and accepted the intact
+copy again. It checks internal consistency, without a signing key.
+
+To repeat the two-step running-image test in the disposable lab, keep
+the Dev test responder configuration above and a healthy lab Desktop.
+Use a new project name. The host service runs this fixed probe directly.
+
+```sh
+bash tests/paired.sh desktop pairdisplay
+python3 -B tests/paired.py verify pairdisplay
+```
+
 ## Repeatable checks
 
 Run these in a disposable development environment with the two repositories
@@ -56,9 +348,11 @@ next to each other. Bubblewrap needs unprivileged user namespaces.
 
 ```sh
 bash tests/setup.sh
+bash tests/packages.sh
 bash tests/codex-box.sh
 python3 tests/trees.py
 python3 tests/exchange.py ../fedora-dev/host-check
+bash ../fedora-dev/tests/launcher.sh
 python3 ../fedora-dev/tests/namespace.py
 python3 tests/terminals.py
 python3 -B tests/live-sessions.py
@@ -66,7 +360,7 @@ python3 -B tests/cycle.py
 ```
 
 See [test dependencies](SESSIONS.md#reproduce-the-tests) and the
-[Dev smoke test](https://github.com/oso-gato/fedora-dev#smoke-test).
+[Dev smoke test](https://github.com/oso-gato/fedora-dev#start).
 For an end-to-end run with authenticated agents, use the
 [round trip](CHECKS.md). Record both job and attempt, the source revision,
 observed result, delivery state and resulting Dev action. A queue receipt

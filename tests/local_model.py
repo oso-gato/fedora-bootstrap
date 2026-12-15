@@ -10,6 +10,7 @@ class LocalModel(BaseHTTPRequestHandler):
 
     def do_POST(self):
         req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.context = req["input"]
         packet = req["input"][-1]
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
