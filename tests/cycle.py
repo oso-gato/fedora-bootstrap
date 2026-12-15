@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 
 import websockets
 from local_model import LocalModel
@@ -20,6 +21,7 @@ project = dev / "work/proj"
 outbox = host / ".codex-box/out"
 requests, replies, errors = [], [], []
 finished = threading.Event()
+offline = host / "dev-offline"
 
 
 def checked(packet, code=0):
@@ -34,6 +36,9 @@ def reviewer():
         notification = yield
         uid = re.search(r"Host review ([a-f0-9]{32}) is pending", json.dumps(notification))[1]
         requests.append(uid)
+        if len(requests) == 1:
+            # Dev may be offline by the time the host publishes the result.
+            offline.touch()
         inbox = checked((yield f"~/.codex-box/host-review inbox {uid}"))
         assert uid in inbox
         target = re.search(r'"acceptance": "(aarch64|x86_64)"', inbox)[1]
@@ -86,6 +91,14 @@ build-tree finish proj"""))
 class Model(LocalModel):
     def reply(self, packet):
         try:
+            if not self.server.checked:
+                context = json.dumps(self.context)
+                if self.server.role == "dev":
+                    assert "Development codex-box" in context, "Missing Dev brief"
+                    assert "PROJECT_CHARTER_725" in context, "Missing project instructions"
+                else:
+                    assert "Host codex-box" in context, "Missing host brief"
+                self.server.checked = True
             return self.server.steps.send(packet)
         except StopIteration:
             return None
@@ -103,16 +116,46 @@ def git(*args):
     return subprocess.check_output(["git", *args], env=env(dev), cwd=project, text=True).strip()
 
 
+def wait_for(test, description):
+    deadline = time.monotonic() + 45
+    while time.monotonic() < deadline:
+        if errors:
+            raise errors[0]
+        if test():
+            return
+        time.sleep(.1)
+    raise AssertionError(f"Timed out waiting for {description}")
+
+
+def phase(uid):
+    path = outbox / (uid + ".state")
+    return json.loads(path.read_bytes())["phase"] if path.is_file() else None
+
+
+def ready(home):
+    return subprocess.run(["codex-box", "idle"], cwd=home, env=env(home),
+                          stderr=subprocess.DEVNULL, timeout=20).returncode == 0
+
+
+def stop(workers):
+    while workers:
+        process = workers.pop()
+        process.terminate()
+        process.wait(timeout=15)
+
+
 def exercise():
     # This function runs only inside the network-isolated test filesystem.
     git("init", "-q")
+    (project / "AGENTS.md").write_text("Project requirement PROJECT_CHARTER_725\n")
     (project / "build.sh").write_text('echo "target=$1" > /build/candidate\ngrep -Fxq "target=$1" /build/candidate\n')
-    git("add", "build.sh")
+    git("add", "build.sh", "AGENTS.md")
     git("-c", "user.name=Lab", "-c", "user.email=lab@example.org", "commit", "-qm", "Target manifest")
     workers = []
     try:
         for home, steps in [(host, reviewer()), (dev, developer())]:
             server = ThreadingHTTPServer(("127.0.0.1", 0), Model)
+            server.role, server.checked = home.name, False
             server.steps = steps
             next(steps)
             threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -141,16 +184,31 @@ else:
     s.deliver(tid, 'candidate-1', 'Build a candidate and verify its target architecture on the host.')
 s.ws.close()
 """], env=env(home), cwd=home, check=True)
-        assert finished.wait(100), "Timed out waiting for the second response"
+        # Force a real restart at the handoff boundary. No UI calls, new
+        # prompt or helper resubmission may cause the conversation to continue.
+        wait_for(lambda: requests and phase(requests[0]) == "retry-dev", "offline Dev")
+        wait_for(lambda: ready(dev) and ready(host), "both conversations idle")
+        receipt = outbox / requests[0]
+        first = receipt.read_bytes()
+        assert not replies and json.loads(first)["status"] == "fail"
+        stop(workers)
+        for home in (host, dev):
+            (home / "replacement").touch()
+            workers.append(subprocess.Popen(["codex-box", "serve"], env=env(home), cwd=home))
+            subprocess.run(["codex-box", "restore"], env=env(home), cwd=home, check=True)
+        print("Restored both servers and restarted the watcher with Dev's answer pending", flush=True)
+        offline.unlink()
+        workers.append(subprocess.Popen(["/bootstrap/checks.py", "watch"], env=env(host), cwd=host))
+        assert finished.wait(80), "Timed out waiting for the second response"
         if errors:
             raise errors[0]
         assert requests == replies and len(set(requests)) == 2
+        wait_for(lambda: all(phase(uid) == "queued" for uid in replies), "both acknowledgements")
+        assert first == receipt.read_bytes()
         assert not git("status", "--porcelain")
         print("PASS corrected manifest, reused and retired the build tree, clean source")
     finally:
-        for process in reversed(workers):
-            process.terminate()
-            process.wait(timeout=15)
+        stop(workers)
 
 
 def launch(root):
@@ -171,12 +229,14 @@ def launch(root):
     tools.mkdir()
     # Substitute only the transitions between the OS, Podman and Distrobox.
     (tools / "codex-box").write_text('''#!/bin/sh
-exec python3 /bootstrap/sessions.py "${HOME##*/}" codex-box "$@"
+slot=codex-box
+if test -f "$HOME/replacement"; then slot=codex-box-next; fi
+exec python3 /bootstrap/sessions.py "${HOME##*/}" "$slot" "$@"
 ''')
     (tools / "podman").write_text('''#!/bin/bash
 set -eu
 case "$1" in
- container) printf '%064d true nested-v2\\n' 123 ;;
+ container) test ! -f /home/host/dev-offline; printf '%064d true nested-v2\\n' 123 ;;
  exec)
   [[ $2 == --user=dev && $6 == "$(printf '%064d' 123)" ]] || exit 2
   export HOME=/home/dev XDG_RUNTIME_DIR=/home/dev CODEX_HOME=/home/dev/.codex
@@ -193,6 +253,8 @@ esac
         "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64", "--symlink", "usr/bin", "/bin",
         "--tmpfs", "/tmp", "--ro-bind", tools, "/tools", "--ro-bind", Path(codex).resolve(), "/test/codex",
         "--ro-bind", bootstrap, "/bootstrap", "--ro-bind", client, "/test/host-check",
+        "--ro-bind", bootstrap / "HOST.md", "/run/codex-box-host.md",
+        "--ro-bind", client.parent / "DEV.md", "/run/codex-box-dev.md",
         "--ro-bind", Path(websockets.__file__).resolve().parent, "/test/websockets",
         "--bind", root / "host", host, "--bind", root / "dev", dev,
         "--bind", state / "in", "/checks/in", "--ro-bind", state / "out", "/checks/out",

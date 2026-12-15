@@ -1,4 +1,4 @@
-FROM quay.io/fedora/fedora-toolbox:44@sha256:303f988db9b313c75e51c5440e812f93dc7e9ebe08bfd76d5641080e52bc248b
+FROM registry.fedoraproject.org/fedora-toolbox:44@sha256:18b638c6e380134d8e8cd1c756776221582e374af16caf4e3d3dde199989e242
 LABEL io.codex-box.managed=true
 # Resolve the source and install into a fresh image, never a running box.
 RUN --mount=type=bind,source=install-codex.sh,target=/tmp/install-codex.sh \

@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import pty
+import runpy
 import select
 import shlex
 import shutil
@@ -45,7 +46,7 @@ def until(test, timeout=15):
 
 
 def command(*args):
-    return [sys.executable, helper, role, slot, *args]
+    return [sys.executable, test_helper, role, slot, *args]
 
 
 def call(*args, success=True):
@@ -55,10 +56,10 @@ def call(*args, success=True):
 
 
 @contextlib.contextmanager
-def serve(cold=False):
+def serve(cold=False, complete=True):
     p = subprocess.Popen(command("serve"), env=env, cwd=cwd)
     try:
-        call("sessions" if cold else "restore")
+        call("sessions" if cold else "restore", success=complete)
         assert p.poll() is None
         call("serve")  # An extra start must not replace the first process.
         yield
@@ -190,6 +191,12 @@ exec sleep 60
 assert shutil.which("codex"), "Install the same Codex CLI as the agent image on the test PATH"
 with tempfile.TemporaryDirectory(dir=Path.home()) as tmp, ThreadingHTTPServer(("127.0.0.1", 0), Responder) as http:
     orphan_test(Path(tmp))
+    # The real launcher bind-mounts these files in the box's /run.
+    test_helper = Path(tmp) / "sessions.py"
+    test_helper.write_text(helper.read_text().replace('role_dir = Path("/run")',
+                                                      'role_dir = Path(__file__).parent'))
+    shutil.copy(helper.parent / "HOST.md", Path(tmp) / "codex-box-host.md")
+    (Path(tmp) / "codex-box-dev.md").write_text("Use the isolated build tree in this project.")
     threading.Thread(target=http.serve_forever, daemon=True).start()
     for role in ("dev", "host"):
         home = Path(tmp) / role
@@ -250,6 +257,21 @@ trust_level="trusted"
             assert original[0] not in call("sessions")
             call("adopt", "main", original[0])
             assert record("main") == original[0]
+        if role == "dev":
+            # "editor" sorts before "main". A missing checkout must fail
+            # the switch, yet give the other conversation a chance to load.
+            (cwd / "proj").rename(cwd / "moved")
+            with serve(complete=False):
+                server = runpy.run_path(str(test_helper))["Server"](state / (slot + ".sock"))
+                try:
+                    assert set(server.pages("thread/loaded/list")) == {original[0]}
+                    (cwd / "moved").rename(cwd / "proj")
+                    call("restore")
+                    assert set(server.pages("thread/loaded/list")) == set(original)
+                finally:
+                    server.ws.close()
+                assert len(requests) == count + 1
+                print("Dev reopened other conversations while one project was moved")
         with serve(cold=True):
             listing = call("sessions")
             assert all(f"{i} idle" in listing for i in original), listing

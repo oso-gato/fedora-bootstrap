@@ -1,8 +1,13 @@
 # Package sources
 
-Both roles build from the same Fedora 44 Toolbox recipe. Build a fresh candidate
-using the newest available stable release, then test it before switching. Use
-this order for each required capability.
+Both roles build from the same [Fedora 44 Toolbox recipe](Containerfile).
+Pin the multi-architecture index from `registry.fedoraproject.org/fedora-toolbox`.
+Keep the same digest in Fedora Dev's outer image. A retired digest requires
+an explicit update after checking the index and platform layers. Never
+silently fall back to a moving tag.
+
+Build a fresh candidate using the newest available stable release, then
+test it before switching. Use this order for each required capability.
 
 1. Query the signed distribution repositories. This Fedora implementation enables
    only `fedora` and `updates` for this step. Red Hat repositories belong on
@@ -18,6 +23,9 @@ this order for each required capability.
    release once. If an RPM appears, stop to adopt the signed vendor package.
    Otherwise pin the exact tag and archive SHA-256 from GitHub release metadata
    before downloading. Verify the digest before extracting the one executable.
+   Check the executable's version against the release tag and verify device
+   login, remote sessions and queue support. Discard the installer’s temporary
+   Codex home after the checks.
    The digest verifies integrity against GitHub metadata. Vendor
    signature verification is separate.
 

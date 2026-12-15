@@ -116,6 +116,13 @@ with tempfile.TemporaryDirectory() as tmp:
             keytest(tablet, 74)
             os.write(tablet[0], b"\x02d")
             detached(tablet)
+            # A disconnected Dev shell must still prevent outer replacement.
+            with (root / ".codex-box/dev-launch.lock").open("a") as lease:
+                try:
+                    fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    assert role == "terminal"
+                except BlockingIOError:
+                    assert role == "dev-terminal"
             print(role, "passed size changes, client takeover, reconnect and redraw")
     finally:
         subprocess.run(["tmux", "-L", "codex-box", "kill-server"], env=env, check=False)

@@ -5,11 +5,13 @@ import ctypes
 import errno
 import fcntl
 import json
+import math
 import os
 from pathlib import Path
 import re
 import resource
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -18,6 +20,7 @@ import tempfile
 STATE = Path.home() / ".codex-box"
 ROOT = STATE / "builds"
 IDLE, AGE = 24 * 3600, 7 * 24 * 3600
+POLL, RESERVE = 2, 10
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 
 
@@ -27,9 +30,10 @@ def name(value):
     return value
 
 
-def directory(path):
-    path.mkdir(mode=0o700, exist_ok=True)
-    if path.is_symlink() or path.stat().st_uid != os.getuid():
+def directory(path, *, create=True):
+    if create:
+        path.mkdir(mode=0o700, exist_ok=True)
+    if path.is_symlink() or not path.is_dir() or path.stat().st_uid != os.getuid():
         raise ValueError(f"unsafe directory {path}")
 
 
@@ -43,44 +47,163 @@ def lock(path, flags):
         raise
 
 
-def usage(path):
-    # A parallel compiler may unlink files during the walk. Retry once.
-    for _ in range(2):
-        result = subprocess.run(["du", "-sx", "-B1", path], capture_output=True)
+def check_mounts():
+    # A bind mount can have the same device number as the job. Find it
+    # before measuring, changing permissions or removing any output. Allow
+    # ROOT itself to be a separate volume. mountinfo escapes these bytes.
+    prefix = re.sub(rb"[\\ \t\n]", lambda m: b"\\%03o" % m[0][0],
+                    os.fsencode(ROOT.resolve())) + b"/"
+    with open("/proc/self/mountinfo", "rb") as table:
+        for entry in table:
+            mount, options = entry.split(b" ", 6)[4:6]
+            # Codex shields .git, .agents and similar entries directly
+            # inside each writable root. These cannot be valid job names.
+            if (mount.startswith(prefix + b".") and b"/" not in mount[len(prefix):]
+                    and b"ro" in options.split(b",")):
+                continue
+            if mount.startswith(prefix):
+                raise ValueError(f"detach nested mounts under {ROOT} before using build-tree")
+
+
+def usage(path, *, grant=0):
+    # du is fast on stable trees. Compilers can unlink an entry between its
+    # listing and stat. Only tolerate that race, never a partial size report.
+    if not grant:
+        result = subprocess.run(["du", "-sx", "-B1", path], stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL)
         if result.returncode == 0:
             return int(result.stdout.split()[0])
-    raise OSError(result.stderr.decode(errors="replace").strip())
+
+    def vanished(error):
+        if not isinstance(error, FileNotFoundError):
+            raise error
+
+    dev = path.stat().st_dev
+    blocks = 0
+    links = set()
+    for parent, dirs, files, fd in os.fwalk(path, onerror=vanished, follow_symlinks=False):
+        blocks += os.fstat(fd).st_blocks
+        for entry in dirs + files:
+            try:
+                node = os.stat(entry, dir_fd=fd, follow_symlinks=False)
+            except FileNotFoundError:
+                continue
+            if node.st_dev != dev:
+                if parent == str(ROOT) and entry.startswith("."):
+                    if entry in dirs:
+                        dirs.remove(entry)
+                    continue
+                raise ValueError(f"unexpected filesystem inside {path}")
+            if stat.S_ISDIR(node.st_mode):
+                # Only repair a drained tree. A test can leave directories
+                # unreadable. Grant access before descending, never via links.
+                if node.st_mode & grant != grant:
+                    os.chmod(entry, stat.S_IMODE(node.st_mode) | grant,
+                             dir_fd=fd, follow_symlinks=False)
+                continue  # directories are counted once when entered
+            if node.st_nlink > 1:
+                if node.st_ino in links:
+                    continue
+                links.add(node.st_ino)
+            blocks += node.st_blocks
+    return blocks * 512
 
 
 def available():
     fs = os.statvfs(ROOT)
-    if fs.f_files and fs.f_favail < fs.f_files // 10:
+    if fs.f_files and fs.f_favail < fs.f_files * RESERVE // 100:
         return 0
-    return min(limit - usage(ROOT), (fs.f_bavail - fs.f_blocks // 10) * fs.f_frsize)
+    return min(limit - usage(ROOT), (fs.f_bavail - fs.f_blocks * RESERVE // 100) * fs.f_frsize)
 
 
-def metadata(job):
-    marker = job / ".build-tree"
-    if job.is_symlink() or marker.is_symlink() or not marker.is_file():
+def metadata(job, marker):
+    if (job.is_symlink() or marker.is_symlink() or not marker.is_file()
+            or marker.stat().st_size > 65536):
         raise ValueError(f"unregistered job {job}")
     data = json.loads(marker.read_text())
-    if data.get("job") != job.name or data.get("v") != 1:
+    source = data.get("source") if isinstance(data, dict) else None
+    if (not isinstance(source, list) or len(source) != 3
+            or not isinstance(source[0], str) or not os.path.isabs(source[0])
+            or not all(type(i) is int and i >= 0 for i in source[1:])
+            or data.get("job") != job.name or data.get("v") != 1
+            or type(data.get("created")) not in (int, float) or not 0 < data["created"] < math.inf):
         raise ValueError(f"invalid marker {marker}")
     return data, marker.stat().st_mtime
 
 
-def collect(retire=None):
-    idle = []
+def records():
     for job in ROOT.iterdir():
         if job.is_symlink() or not job.is_dir() or not NAME.fullmatch(job.name):
             continue
-        if not (job / ".build-tree").exists():
+        marker = job / ".build-tree"
+        pending = job / ".retiring"
+        if pending.exists():
+            marker = pending
+        elif not marker.exists():
             continue
-        info, last = metadata(job)
-        expired = time.time() >= min(last + IDLE, info["created"] + AGE)
-        idle.append((not expired and job != retire, last, job))
-    pressure = available() <= 0
-    for optional, _, job in sorted(idle):
+        try:
+            info, last = metadata(job, marker)
+        except (ValueError, OSError, RecursionError):
+            print(f"build-tree: skipped invalid marker {marker}", file=sys.stderr)
+            continue
+        yield job, marker, last, min(last + IDLE, info["created"] + AGE)
+
+
+def status():
+    # This path never creates directories, repairs permissions or runs GC.
+    data = dict(enforcement="monitored", used_bytes=0, limit_bytes=limit,
+                poll_seconds=POLL, reserve_percent=RESERVE,
+                idle_seconds=IDLE, max_age_seconds=AGE, jobs={})
+    if ROOT.exists():
+        directory(STATE, create=False)
+        directory(ROOT, create=False)
+        registry = lock(ROOT, fcntl.LOCK_EX)
+        try:
+            check_mounts()
+            data["used_bytes"] = usage(ROOT)
+            for job, marker, _, expires in sorted(records()):
+                try:
+                    os.close(lock(job, fcntl.LOCK_EX | fcntl.LOCK_NB))
+                except BlockingIOError:
+                    state = "running"
+                else:
+                    state = "expired" if time.time() >= expires else "idle"
+                    if marker.name == ".retiring":
+                        state = "retiring"
+                data["jobs"][job.name] = dict(state=state, used_bytes=usage(job),
+                                              expires_at=int(expires))
+        finally:
+            os.close(registry)
+    print(json.dumps(data, indent=2))
+
+
+def collect(retire=None, finished=None):
+    check_mounts()
+    jobs = []
+    for job, marker, last, expires in records():
+        optional = marker.name != ".retiring" and time.time() < expires and job != retire
+        jobs.append((optional, last, job, marker))
+    try:
+        pressure = available() <= 0
+    except PermissionError:
+        # Recover unmeasurable output from a previous interrupted build.
+        for _, _, job, _ in jobs:
+            try:
+                lease = lock(job, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                # Another lane is busy. The registry lock still excludes new
+                # writers from the lane whose child has just exited.
+                if finished is not None and finished.parent == job:
+                    usage(finished, grant=0o500)
+                continue
+            try:
+                usage(job, grant=0o500)
+            finally:
+                os.close(lease)
+        pressure = available() <= 0
+    exhausted = pressure
+
+    for optional, _, job, marker in sorted(jobs):
         if optional and not pressure:
             break
         try:
@@ -90,18 +213,26 @@ def collect(retire=None):
                 raise ValueError(f"{job.name} is running")
             continue
         try:
-            size = usage(job)
-            # Vendored packages can contain read-only directories. Change
-            # only opened directory descriptors in a drained job, never links.
-            for _, _, _, fd in os.fwalk(job, follow_symlinks=False):
-                if os.fstat(fd).st_mode & 0o700 != 0o700:
-                    os.fchmod(fd, 0o700)
-            shutil.rmtree(job)
+            # Keep proof of registration until every lane is gone. If cleanup
+            # is interrupted the next invocation must finish it, never resume it.
+            pending = job / ".retiring"
+            marker.rename(pending)
+            size = usage(job, grant=0o700)
+            for node in job.iterdir():
+                if node == pending:
+                    continue
+                if node.is_symlink() or not node.is_dir():
+                    node.unlink()
+                else:
+                    shutil.rmtree(node)
+            pending.unlink()
+            job.rmdir()
             print(f"build-tree: retired {job.name} ({size} bytes)", file=sys.stderr)
         finally:
             os.close(lease)
         if pressure:
             pressure = available() <= 0
+    return exhausted
 
 
 def namespace_filter(file):
@@ -163,7 +294,8 @@ def execute(source, lane, command, budget, deadline):
         cap = budget if hard == resource.RLIM_INFINITY else min(hard, budget)
         resource.setrlimit(resource.RLIMIT_FSIZE, (cap, cap))
 
-    with tempfile.TemporaryFile() as rules:
+    # The reviewer may have only this job's scratch space open for writes.
+    with tempfile.TemporaryFile(dir=lane) as rules:
         namespace_filter(rules)
         fd = rules.fileno()
         # Create an empty network namespace first. Bubblewrap would otherwise
@@ -173,18 +305,24 @@ def execute(source, lane, command, budget, deadline):
         cmd = ["unshare", "--user", "--map-current-user", "--net", "--", *cmd]
         process = subprocess.Popen(cmd, pass_fds=(fd,), preexec_fn=cap_file)
     with process as child:
+        # On an abrupt restart, count inactivity from recent work even if
+        # the final marker update never happened.
+        heartbeat = time.monotonic() + 300
         try:
             while True:
                 try:
-                    child.wait(timeout=2)
+                    child.wait(timeout=POLL)
                 except subprocess.TimeoutExpired:
                     pass
                 if time.time() >= deadline:
                     raise ValueError("job age limit reached")
-                if available() <= 0:
-                    raise ValueError("scratch budget or filesystem reserve exhausted")
                 if child.returncode is not None:
                     return child.returncode
+                if available() <= 0:
+                    raise ValueError("scratch budget or filesystem reserve exhausted")
+                if time.monotonic() >= heartbeat:
+                    (lane.parent / ".build-tree").touch()
+                    heartbeat = time.monotonic() + 300
         finally:
             if child.poll() is None:
                 child.kill()
@@ -195,6 +333,7 @@ def main():
     parser.add_argument("--lane", type=name, default="main")
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("gc")
+    sub.add_parser("status", help="show role usage, cleanup policy and jobs without collecting")
     for action in ("finish", "supersede", "promote", "cancel"):
         part = sub.add_parser(action)
         part.add_argument("job", type=name)
@@ -203,6 +342,8 @@ def main():
     part.add_argument("source", type=Path)
     part.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
+    if args.action == "status":
+        return status()
     directory(STATE)
     directory(ROOT)
     registry = lock(ROOT, fcntl.LOCK_EX)
@@ -224,9 +365,12 @@ def main():
     marker = job / ".build-tree"
     identity = [str(source), source.stat().st_dev, source.stat().st_ino]
     if not job.exists():
-        job.mkdir(mode=0o700)
-        marker.write_text(json.dumps(dict(v=1, job=job.name, source=identity, created=time.time())))
-    info, _ = metadata(job)
+        # Publish only complete jobs. A failed write must leave the name free.
+        with tempfile.TemporaryDirectory(dir=ROOT, prefix=".new-") as staging:
+            data = dict(v=1, job=job.name, source=identity, created=time.time())
+            (Path(staging) / marker.name).write_text(json.dumps(data))
+            os.rename(staging, job)
+    info, _ = metadata(job, marker)
     if info["source"] != identity or time.time() >= info["created"] + AGE:
         raise ValueError("source changed or job expired, retire it before reuse")
     lane = job / args.lane
@@ -237,22 +381,26 @@ def main():
         lane_lease = lock(lane, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
         raise ValueError(f"lane {args.job}/{args.lane} is running") from None
+    os.fchmod(lane_lease, 0o700)
     marker.touch()
     os.close(registry)
     try:
-        return execute(source, lane, args.command, budget, info["created"] + AGE)
+        result = execute(source, lane, args.command, budget, info["created"] + AGE)
     finally:
-        marker.touch()
-        os.close(lane_lease)
-        os.close(job_lease)
-        # Once the child is gone, relieve pressure immediately. Recheck
-        # under the registry lock and skip any jobs that are still leased.
-        if time.time() >= info["created"] + AGE or available() <= 0:
-            registry = lock(ROOT, fcntl.LOCK_EX)
-            try:
-                collect()
-            finally:
-                os.close(registry)
+        # Serialize the final sample with GC and job reuse. Once the child
+        # has exited, only the other lanes can keep this job leased.
+        registry = lock(ROOT, fcntl.LOCK_EX)
+        try:
+            marker.touch()
+            os.fchmod(lane_lease, 0o700)
+            os.close(lane_lease)
+            os.close(job_lease)
+            exhausted = collect(finished=lane)
+        finally:
+            os.close(registry)
+    if exhausted:
+        raise ValueError("scratch budget or filesystem reserve exhausted")
+    return result
 
 
 if __name__ == "__main__":
@@ -262,5 +410,5 @@ if __name__ == "__main__":
         if limit <= 0:
             raise ValueError("BUILD_TREE_LIMIT_MIB must be positive")
         sys.exit(main())
-    except (OSError, ValueError, KeyError) as error:
+    except (OSError, ValueError, KeyError, RecursionError) as error:
         sys.exit(f"build-tree: {error}")

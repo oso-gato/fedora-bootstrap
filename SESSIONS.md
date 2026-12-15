@@ -53,6 +53,12 @@ and its experimental queue. A fresh server resumes all registered threads
 by UUID during an image refresh. Reconnecting does not resubmit an old
 prompt or consume a new model turn.
 
+An idle conversation can later show `notLoaded` in the sessions list.
+Codex has released it from memory. Its registration and history remain.
+Opening that name or delivering a new validation message resumes the
+same UUID. Use `codex-box restore` on the host or `./run.sh restore`
+from the Dev checkout to reopen all registered conversations explicitly.
+
 * Refresh takes an exclusive lease. Connected clients, active background
   turns, pending approvals and queued work defer the switch. Disconnect
   idle views to allow the hourly retry, or run `codex-box refresh` or
@@ -62,13 +68,19 @@ prompt or consume a new model turn.
   remains selected until restoration succeeds. If restoration fails, the
   launcher stops the replacement and tries to reopen the previous conversations
   immediately. Inspect errors before retrying.
-* On an unexpected process or machine failure, saved histories remain.
-  On the next managed connection an empty server reopens registered
-  conversations without sending a prompt. Reopen Dev with its launcher.
-  Reconnect to the named conversation and
-  inspect in-flight work before retrying. A process killed by a reboot
-  cannot resume at its former instruction. No service replays your last
-  shell command.
+* On a reboot the lingering user manager starts `codex-box-restore.service`
+  when the host has registered threads. The Dev launcher installs
+  `fedora-dev-restore.service` to reopen its exact container and nested
+  agent. Both use the last verified slot and skip network updates during
+  recovery. The regular timer still handles refreshes. A lost server can
+  also reopen saved histories on the next managed connection.
+* If a project was moved, restoration reports it and still attempts every
+  other conversation. Restore the checkout to its original location and
+  run `codex-box restore` or `./run.sh restore` for the affected role.
+  Inspect `journalctl --user -b -u codex-box-restore -u fedora-dev-restore`
+  on the VPS for errors. Reconnect and inspect in-flight work before
+  retrying. A process killed by a reboot cannot resume at its former
+  instruction. No service replays your last shell command.
 * For an existing standalone Codex chat, find its UUID with `codex-box resume`
   and register it once with `codex-box adopt NAME UUID`. In Dev use
   `./run.sh adopt NAME UUID [JOB]` in the correct workspace. Release a name
