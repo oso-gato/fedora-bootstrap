@@ -93,7 +93,10 @@ from the Dev checkout to reopen all registered conversations explicitly.
 
 If you need a long-running interactive shell, use `codex-box terminal ops`
 or `./run.sh terminal build`. This optional path uses one private tmux
-server on the VPS. The Dev shell runs through `podman exec` in the outer
+server on the VPS. On CoreOS, tmux runs in the rootless `codex-box-terminal`
+container with no network access. It starts the actual shell through
+the operator's host session. Normal SSH is sufficient and no Mosh port
+is needed. The Dev shell runs through `podman exec` in the outer
 container. There is no second multiplexer. Leave with Ctrl+B then D.
 Reconnect with the same name. The previous client detaches and the latest
 client sets the window size, including during rotation or a live resize.

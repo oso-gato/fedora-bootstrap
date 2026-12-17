@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Run support processes rootlessly. Distrobox itself must drive Podman on the host.
+set -euo pipefail
+(( EUID != 0 )) || { echo 'Use the core account.' >&2; exit 1; }
+image=localhost/codex-tools:1
+state=$HOME/.codex-box
+tools=$HOME/.local/share/codex-tools
+bus=${XDG_RUNTIME_DIR:-/run/user/$UID}/bus
+action=${1:-}
+shift
+common=(--pull=never --userns=keep-id --read-only --cap-drop=all --security-opt=no-new-privileges
+        --env "HOME=$HOME" --workdir /)
+# Only the trusted management helpers need the operator's session bus.
+# host-spawn calls the real host commands, with the unprivileged user's identity.
+management=(--security-opt=label=disable -v "$bus:/run/operator-bus:ro"
+            -e DBUS_SESSION_BUS_ADDRESS=unix:path=/run/operator-bus)
+case $action in
+    prepare)
+        cd /usr/local/share/codex-coreos
+        if ! podman image exists "$image"; then
+            podman build --pull=missing --force-rm --layers=false -t "$image" -f Tools.Containerfile .
+        fi
+        [[ $(podman image inspect --format '{{ index .Labels "io.codex-box.tools" }}' "$image") == 1 ]]
+        install -d -m700 "$state" "$tools"
+        # Keep the signed Fedora Distrobox front end private to this launcher.
+        # No files are extracted into the OS or onto the login PATH.
+        previous=$(readlink "$tools/bin" || :)
+        tmp=$(mktemp -d "$tools/bin.XXXXXXXX")
+        trap 'rm -rf -- "$tmp"; rm -f -- "$tools/new-$$"' EXIT
+        podman run --rm --pull=never --network=none --read-only --cap-drop=all "$image" \
+            bash -ec 'cd /usr/bin; tar chf - distrobox distrobox-*' |
+            tar xf - --no-same-owner --no-same-permissions -C "$tmp"
+        PATH="$tmp:$PATH" distrobox --version
+        podman run --rm "${common[@]}" --network=none "${management[@]}" "$image" \
+            bash -ec 'python3 --version; tmux -V; test "$(getenforce)" = Enforcing; podman --version'
+        ln -s "${tmp##*/}" "$tools/new-$$"
+        mv -fT "$tools/new-$$" "$tools/bin"
+        trap - EXIT
+        if [[ $previous =~ ^bin\.[a-zA-Z0-9]{8}$ && $previous != "${tmp##*/}" ]]; then
+            rm -rf -- "${tools:?}/${previous:?}"
+        fi
+        ;;
+    python)
+        opts=(--network=none)
+        # Dev's JSON transforms have no reason to reach the user bus. exec
+        # closes any outer Dev leases before starting container helpers.
+        case ${1:-} in
+            -c) ;;
+            nested-seccomp.py|trial.py|/usr/local/libexec/codex-box-checks|/usr/local/share/codex-box/build-tree)
+                case $1 in
+                    nested-seccomp.py) opts+=(--security-opt=label=disable) ;;
+                    trial.py) opts=(--network=host "${management[@]}") ;;
+                    */codex-box-checks) opts+=("${management[@]}" -v "$state:$state") ;;
+                    */build-tree)
+                        [[ $* == '/usr/local/share/codex-box/build-tree gc' ]] || exit 2
+                        opts+=(--security-opt=label=disable -v "$state:$state")
+                        ;;
+                esac
+                opts+=(-v "$(realpath "$1"):/run/entry.py:ro")
+                shift
+                set -- /run/entry.py "$@" ;;
+            *) echo 'Unsupported host helper.' >&2; exit 2 ;;
+        esac
+        exec podman run --rm -i "${common[@]}" "${opts[@]}" "$image" python3 -IB "$@" 8>&- 9>&-
+        ;;
+    terminal)
+        # Leave the tmux server alive across disconnects and codex-box replacements.
+        name=codex-box-terminal
+        exec 7>"$state/terminal.lock"
+        flock 7
+        if ! podman container exists "$name" 7>&-; then
+            podman create "${common[@]}" "${management[@]}" --network=none --name "$name" \
+                --label io.codex-box.terminal=1 -v "$state:$state" \
+                -v /usr/local/share/codex-box/terminal.conf:/etc/terminal.conf:ro \
+                "$image" sleep infinity 7>&- >/dev/null
+        fi
+        [[ $(podman inspect --type container --format '{{ index .Config.Labels "io.codex-box.terminal" }}' "$name" 7>&-) == 1 ]]
+        podman start "$name" 7>&- >/dev/null
+        exec 7>&-
+        session=$1
+        shift
+        exec podman exec -it -e "TERM=${TERM:-xterm-256color}" "$name" tmux -u -L codex-box \
+            -f /etc/terminal.conf new-session -A -D -s "$session" -c "$HOME" host-spawn --pty -- "$@" ;;
+    *) echo 'Expected prepare, python or terminal.' >&2; exit 2 ;;
+esac

@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+[[ $EUID == 0 && -f /run/ostree-booted && ! -e /run/ostree-live && $(getenforce) == Enforcing ]] ||
+    { echo 'Expected installed CoreOS with SELinux enforcing.' >&2; exit 1; }
+uid=$(id -u core)
+[[ $uid != 0 ]]
+for map in /etc/subuid /etc/subgid; do
+    awk -F: -v uid="$uid" '($1 == "core" || $1 == uid) && $3 >= 65536 {ok=1} END {exit !ok}' "$map" ||
+        { echo "Check subordinate IDs for core in $map." >&2; exit 1; }
+done
+loginctl enable-linger core
+systemctl start "user@$uid.service"
+operator=(runuser -u core -- env -u SUDO_USER XDG_RUNTIME_DIR="/run/user/$uid"
+    DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" CODEX_BOX_ROLE=host)
+"${operator[@]}" systemd-run --user --scope --quiet /usr/local/libexec/codex-tools prepare
+"${operator[@]}" systemd-run --user --scope --quiet /usr/local/bin/codex-box setup
+for unit in codex-box-checks.service codex-box-refresh.timer; do
+    "${operator[@]}" systemctl --user is-active "$unit"
+done
+touch /var/lib/codex-coreos/ready
+echo 'Host box ready. Run codex-box login --device-auth as core.'

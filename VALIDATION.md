@@ -3,6 +3,53 @@
 These tests use disposable local systems and scripted model responses.
 No customer server, tailnet, account or production data was used.
 
+## CoreOS transition
+
+On 17 December 2026 we exercised the [CoreOS bootstrap](COREOS.md)
+with x86-64 QEMU guests on an isolated network. The two boot tests
+used different disks. Neither was a Hostinger instance.
+
+| Test | Observed result |
+|---|---|
+| Cloud root block | An isolated command harness ran the actual README block and scripts with simulated Cloud 44 hardware, downloads and reboot. Disabled and enforcing SELinux, unavailable kexec, interrupted staging, bad signatures, cancellation and unload on failure were covered. |
+| Ignition and network | Fedora's validator accepted both configurations. The PXE Ignition archive unwrapped byte-for-byte. NetworkManager read the MAC-bound static profile. |
+| Kernel handover | A minimal test kernel started with `selinux=0 enforcing=0`. File-based kexec loaded the complete live system from a test partition. Ignition created `core`. SSH authenticated with the test key and `getenforce` returned `Enforcing`. The original partition was unmounted and intact. |
+| Live installer | An independent guest accepted the generated `/32` address and off-subnet gateway. Missing route and cancelled confirmation stopped before a write. A real offline install completed on a 22 GiB virtual disk even after we killed the initiating SSH client. A second session read progress and the completion record. |
+| Installed disk | The BIOS guest booted from disk with a new SSH host key, enforcing SELinux, active Zincati and a grown XFS root. [Host checks](tests/coreos-host.sh) reported no layered RPMs, overrides or unlocks. |
+| Private SSH | Two Tailscale nodes used an isolated upstream test control server. A userspace peer connected from `100.64.0.2` through the container's kernel tunnel to host OpenSSH at `100.64.0.1:22`. Host key verification and the host checks passed twice. Restarting the VPN Quadlet preserved the node ID and address with no new login. |
+| Terminal | A real SSH terminal detached and reattached to the same shell process in tests at 127×38, 61×23 and 136×47 columns and rows. tmux ran in the separate rootless tools container. |
+| Nested development | Fedora Dev launched a second Podman engine and its own Distrobox. Its smoke test ran the CLI, reused a build tree, retired it and received live host checks. |
+| Paired handoff | Using Codex CLI 0.178.0 and scripted loopback model responses, Dev submitted an incorrect architecture and kernel. The host measured both with `uname`. Two failures led to two corrections and a pass. A fourth automatic check returned `Enforcing`. All four replies reached the original Dev conversation. The verifier matched the accepted artifact hash, saved receipts and scratch cleanup. |
+| Refresh and cold boot | Both launchers switched from `codex-box` to `codex-box-next` with the cached CLI image. The host reviewer and Dev project retained their respective conversation IDs. After a full guest reboot both systemd restore jobs exited successfully and both IDs still matched. The VPN test node had been logged out deliberately before shutdown. |
+| Derived OS and recovery | A local OCI fixture added the VPS update units, SSH settings and a test marker. `bootc switch` reused 304 base layers. After reboot the selected digest matched, SELinux enforced, the custom timer ran and both other update services were masked. `bootc rollback` and reboot restored the exact Fedora digest and active Zincati. Both conversation IDs survived each change. |
+| Private Cockpit transport | The official `quay.io/cockpit/ws` Fedora 45 web service ran separately, bound only to `127.0.0.1:9090` in the test VM. The SSH forward returned the Cockpit health response and HTTP 200 for the login page. The derived test image omitted the unavailable RPMs. This transport check did not validate a local PAM login, the complete management pages or a signed GHCR deployment. |
+
+We used the official Fedora CoreOS Stable OCI deployment
+`45.20261118.3.1`, x86-64 manifest
+`sha256:312896c76d61fedc24840f1bbc94a1887bce61e223c6c22f9fed85e8303e52d1`.
+The lab assembled a local EROFS live root and an offline metal image
+with `coreos-installer pack osmet`. Reconstruction passed its checksum.
+The first lab image kept a disk-only read-only flag that blocked live
+user creation. We corrected the fixture. Its GRUB configuration also
+lacked the console rewrite marker. The initial install failed after the
+write and correctly withheld success. The repeated test used the
+kernel-only console arguments now in the installer.
+
+The public Fedora PXE download host and distribution package mirrors
+were unavailable here. For runtime tests we preloaded offline images
+and substituted cached dependencies for online package builds. We
+used the signed Tailscale 1.106.6 RPM, its [test control server](https://github.com/tailscale/tailscale/tree/v1.106.6/cmd/testcontrol)
+and isolated peers in the guest. We exercised the actual SSH, Podman,
+systemd, Distrobox and Codex processes. The test did not measure WAN
+performance, exercise a customer tailnet or evaluate model reasoning.
+A production run requires Fedora's signed PXE files and working package
+repositories. This test cannot establish
+Hostinger's template layout, kernel lockdown, recovery console,
+address assignment or support for a replacement OS. There was no
+commercial Tailscale enrollment or OpenAI sign-in.
+
+## Fedora Cloud and nested development
+
 On 16 December we matched **44 requests to 44 host answers**. We checked
 that each of the 43 current answers reached a completed turn in its
 intended Dev conversation. The remaining answer concerned a changed

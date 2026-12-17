@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""Pure preflight, Ignition and deployment contract tests. No privileges or network."""
+import base64
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "coreos"))
+import plan
+import ignition
+
+
+class PlanTests(unittest.TestCase):
+    def setUp(self):
+        self.root = {"name": "vda4", "type": "part", "mountpoints": ["/"],
+                     "partuuid": "4565c816-fd2c-455c-b45f-ed9480db6578"}
+        self.disk = {"name": "vda", "type": "disk", "size": 200 * 1024**3,
+                     "ro": False, "rm": False, "log-sec": 512, "children": [self.root]}
+
+    def test_binds_whole_disk_to_its_root_partition(self):
+        decision = plan.disk_plan([self.disk, {"type": "rom"}], "/dev/vda4")
+        self.assertEqual(decision, {"device": "/dev/vda", "bytes": self.disk["size"],
+                                    "root_partuuid": self.root["partuuid"], "parts": 1})
+
+    def test_rejects_uncertain_or_busy_storage(self):
+        for changes in [{"size": 1}, {"name": "../vda"}, {"rm": True}, {"ro": True},
+                        {"log-sec": 4096}, {"type": "raid"}, {"children": []},
+                        *[{"children": [{**self.root, **p}]} for p in
+                          ({"partuuid": ""}, {"type": "lvm"}, {"children": [{"type": "crypt"}]},
+                           {"mountpoints": ["/srv/database"]})]]:
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                plan.disk_plan([{**self.disk, **changes}], "/dev/vda4")
+        with self.assertRaises(ValueError):
+            plan.disk_plan([self.disk, self.disk], "/dev/vda4")
+        with self.assertRaises(ValueError):
+            plan.disk_plan([self.disk], "/dev/sda3")
+
+    def test_dhcp_is_not_a_lease_copy(self):
+        self.assertEqual(plan.family(4, "auto", ["192.0.2.44/24"], ["192.0.2.1"], []),
+                         "[ipv4]\nmethod=auto\n")
+
+    def test_manual(self):
+        fixed = plan.family(4, "manual", ["192.0.2.44/24"], ["192.0.2.1"], ["192.0.2.2"])
+        self.assertIn("gateway=192.0.2.1\n", fixed)
+        self.assertIn("dns=192.0.2.2;\n", fixed)
+        narrow = plan.family(4, "manual", ["192.0.2.44/32"], ["198.51.100.1"], ["198.51.100.2"])
+        self.assertIn("route1=0.0.0.0/0,198.51.100.1\nroute1_options=onlink=true", narrow)
+        self.assertIn("gateway=fe80::1", plan.family(6, "manual", ["2001:db8::4/64"], ["fe80::1"], []))
+
+    def test_refuses_incomplete_or_injected_network(self):
+        for mode, addresses, gateways, servers in (
+                ("shared", [], [], []), ("manual", ["192.0.2.44/24"], [], ["192.0.2.2"]),
+                ("manual", ["192.0.2.44/24"], ["192.0.2.1"], ["127.0.0.53"]),
+                ("manual", ["192.0.2.44/24"], ["192.0.2.1"], []),
+                ("manual", ["192.0.2.44/24"], ["192.0.2.1\n[proxy]"], ["192.0.2.2"])):
+            with self.assertRaises(ValueError):
+                plan.family(4, mode, addresses, gateways, servers)
+
+    def test_key_and_configs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            subprocess.run(["ssh-keygen", "-t", "ed25519", "-N", "", "-C", "drop-this-comment",
+                            "-q", "-f", str(folder / "test")], check=True)
+            public = (folder / "test.pub").read_text()
+            key = plan.public_key(public)
+            self.assertNotIn("drop-this-comment", key)
+            for bad in [public * 2, (folder / "test").read_text(), "command=bad " + public,
+                        "ssh-rsa bad", ""]:
+                with self.assertRaises(ValueError):
+                    plan.public_key(bad)
+            network = "[ipv4]\nmethod=auto\n"
+            ignition.render(folder, key, network, plan.disk_plan([self.disk], "/dev/vda4"))
+            hostdata, livedata = ((folder / (role + ".ign")).read_bytes() for role in ("host", "live"))
+            host, live = map(json.loads, (hostdata, livedata))
+            for cfg in (host, live):
+                self.assertEqual(cfg["passwd"]["users"], [{"name": "core", "sshAuthorizedKeys": [key]}])
+                self.assertEqual(set(cfg["ignition"]), {"version"})
+                self.assertEqual(set(cfg["storage"]), {"files"})
+                names = [entry["path"] for entry in cfg["storage"]["files"]]
+                self.assertEqual(len(names), len(set(names)))
+                self.assertTrue(all(p.startswith(("/etc/", "/var/usrlocal/")) for p in names))
+            def files(cfg):
+                return {f["path"]: base64.b64decode(f["contents"]["source"].split(",", 1)[1],
+                                                    validate=True) for f in cfg["storage"]["files"]}
+            dest, ram = files(host), files(live)
+            self.assertEqual(ram["/etc/vps/host.ign"], hostdata)
+            self.assertEqual(json.loads(ram["/etc/vps/identity.json"])["sha256"],
+                             hashlib.sha256(hostdata).hexdigest())
+            self.assertEqual(dest["/var/usrlocal/bin/codex-box"], (ROOT / "codex-box").read_bytes())
+            self.assertEqual(dest["/etc/NetworkManager/system-connections/vps.nmconnection"], network.encode())
+            self.assertNotIn("/var/usrlocal/bin/install-coreos", dest)
+            self.assertNotIn("install-coreos", json.dumps(live["systemd"]))
+            self.assertNotIn(b"PRIVATE KEY", b"".join([*ram.values(), *dest.values()]))
+            self.assertNotIn(b"rpm-ostree install", b"".join(dest.values()))
+            self.assertNotIn(b"dnf ", dest["/var/usrlocal/libexec/codex-firstboot"])
+            self.assertNotIn(b"/var/run/docker.sock", b"".join(dest.values()))
+            self.assertNotIn(b"podman.sock", b"".join(dest.values()))
+            self.assertNotIn(b"--privileged", b"".join(dest.values()))
+
+
+if __name__ == "__main__":
+    unittest.main()

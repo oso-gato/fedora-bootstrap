@@ -1,0 +1,231 @@
+#!/usr/bin/env bash
+# Run the real entry points with synthetic Cloud and live hardware in a private root.
+# There is no block device, network, system bus, or access to the real kexec interface.
+set -euo pipefail
+cd "$(dirname "$(realpath "$0")")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+ssh-keygen -q -t ed25519 -N '' -C throwaway -f "$tmp/key"
+awk '/^```bash$/ {copy=1; next}
+     copy && /^```$/ {exit}
+     copy' README.md > "$tmp/first-run"
+bash -n "$tmp/first-run"
+# Use the same isolated command directory for the root VPN helper.
+sed 's|^export PATH=.*|export PATH=/usr/sbin:/usr/bin|' coreos/tailscale > "$tmp/vpn"
+chmod +x "$tmp/vpn"
+mkdir "$tmp/bin"
+cat > "$tmp/bin/mock" <<'MOCK'
+#!/usr/bin/bash
+set -eu
+cmd=${0##*/}
+echo "$cmd $*" >> /run/calls
+case $cmd in
+    dnf)
+        [[ $* == *'--repo=fedora --repo=updates --setopt=*.gpgcheck=True'* &&
+           $* == *'kexec-tools podman NetworkManager iproute util-linux'* ]] ;;
+    git)
+        case $1 in
+            clone)
+                [[ $* == 'clone --depth 1 --branch main https://github.com/oso-gato/fedora-bootstrap.git /root/fedora-bootstrap' ]]
+                ln -s /repo /root/fedora-bootstrap ;;
+            rev-parse) echo test-checkout ;;
+            *) exit 1 ;;
+        esac ;;
+    systemd-detect-virt) echo kvm ;;
+    swapon) ;;
+    df) echo 'vda 10000000 0 10000000 0% /' ;;
+    findmnt) echo /dev/vda4 ;;
+    lsblk)
+        if [[ $1 != --json ]]; then echo 'vda 200G'; exit; fi
+        cat /run/blocks
+        if [[ -e /run/change-disk ]]; then
+            sed -i 's/12345678-04/00000000-04/g' /run/blocks
+        fi ;;
+    ip)
+        case "$*" in
+            *'route show default') echo '[{"dev":"ens3","gateway":"192.0.2.1","dst":"default"}]' ;;
+            *'address show'*) cat /run/addresses ;;
+            *) exit 1 ;;
+        esac ;;
+    nmcli)
+        case "$4" in
+            GENERAL.TYPE) echo ethernet ;;
+            GENERAL.CON-UUID) echo '63987382-2927-43db-8e91-f271cdf4876f' ;;
+            ipv4.method|ipv6.method) echo auto ;;
+            IP4.DNS) echo 192.0.2.2 ;;
+            IP6.DNS) ;;
+            *) exit 1 ;;
+        esac ;;
+    podman)
+        [[ -z ${TS_AUTHKEY+x} && -z ${TS_AUTH_KEY+x} && -z ${key+x} &&
+           $* != *'--insecure'* && $* != *'test-vpn-key'* ]]
+        case "$*" in
+            'exec vps-tailscale /usr/bin/tailscale wait '*) test -e /run/enrolled ;;
+            'exec -i vps-tailscale /usr/bin/tailscale up --accept-dns=false --timeout=5m --auth-key=file:/dev/stdin')
+                [[ $(cat) == test-vpn-key && ! -e /run/reject ]]
+                touch /run/enrolled ;;
+            'exec vps-tailscale /usr/bin/tailscale up --accept-dns=false --timeout=5m')
+                touch /run/enrolled ;;
+            'exec vps-tailscale /usr/bin/tailscale ip -4') echo 100.100.1.2 ;;
+            *ignition-validate*) jq -e '.ignition.version=="3.5.0"' "$(basename "${!#}")" >/dev/null ;;
+            *'pxe network wrap'*) cp vps.nmconnection net.img ;;
+            *'pxe ignition wrap'*) cp live.ign site.img; cp host.ign live.ign /run/ ;;
+            *'download --stream stable'*)
+                [[ ! -e /run/bad-signature ]]
+                echo kernel > fedora-coreos-test-live-kernel.x86_64
+                echo initramfs > fedora-coreos-test-live-initramfs.x86_64.img
+                [[ -e /run/no-rootfs ]] || echo rootfs > fedora-coreos-test-live-rootfs.x86_64.img ;;
+            *) exit 1 ;;
+        esac ;;
+    kexec)
+        if [[ $2 == --unload ]]; then echo 0 > /sys/kernel/kexec_loaded; exit; fi
+        [[ $* != *'selinux=0'* && $* != *'enforcing=0'* && $* != *'reuse-cmdline'* && $* != *'root='* ]]
+        [[ $* == *'ignition.firstboot ignition.platform.id=metal enforcing=1'* ]]
+        cat fedora-coreos-test-live-{initramfs,rootfs}.x86_64.img net.img site.img | cmp - live.img
+        echo 1 > /sys/kernel/kexec_loaded ;;
+    systemctl)
+        if [[ $* == 'show --property=ActiveState --value vps-write-coreos.service' ]]; then
+            if [[ -e /run/in-progress ]]; then echo activating; else echo inactive; fi
+        else
+            [[ $* == 'start vps-tailscale.service' || ( $* == kexec && ! -e /run/reboot-fail ) ]]
+        fi ;;
+    journalctl) echo 'installer journal' ;;
+    getenforce) cat /run/mode ;;
+    ss) [[ -e /run/connected ]] && echo '0 0 192.0.2.44:22 198.51.100.5:12345' ;;
+    systemd-run)
+        [[ $* == *'/usr/bin/coreos-installer install --offline --ignition-file /etc/vps/host.ign'* && ${!#} == /dev/vda ]]
+        [[ $* == *'--append-karg console=tty0 --append-karg console=ttyS0,115200n8'* && $* != *'--console '* ]]
+        touch /run/wrote
+        [[ ! -e /run/write-failed ]]
+        [[ $* == *'ExecStartPost=/usr/bin/touch /run/vps-coreos-installed'* ]]
+        if [[ ! -e /run/no-receipt ]]; then touch /run/vps-coreos-installed; fi ;;
+    *) exit 1 ;;
+esac
+MOCK
+chmod +x "$tmp/bin/mock"
+for name in dnf git systemd-detect-virt swapon df findmnt lsblk ip nmcli podman kexec systemctl getenforce ss systemd-run journalctl; do
+    ln -s mock "$tmp/bin/$name"
+done
+bwrap --unshare-all --uid 0 --gid 0 --cap-drop ALL --clearenv \
+    --ro-bind /usr/bin /usr/bin --ro-bind /usr/lib /usr/lib --ro-bind /usr/lib64 /usr/lib64 \
+    --ro-bind /usr/share /usr/share --symlink usr/bin bin --symlink usr/lib lib --symlink usr/lib64 lib64 \
+    --ro-bind "$(realpath "$(command -v awk)")" /etc/alternatives/awk \
+    --ro-bind "$tmp/bin" /usr/sbin --ro-bind "$PWD" /repo --ro-bind "$tmp/key.pub" /operator.pub \
+    --ro-bind "$tmp/first-run" /first-run --ro-bind "$tmp/vpn" /vpn \
+    --dev /dev --tmpfs /run --tmpfs /tmp --tmpfs /sys --tmpfs /proc --tmpfs /var \
+    --setenv PATH /usr/sbin:/usr/bin --setenv HOME /root --setenv SHELL /usr/bin/bash \
+    --chdir /repo -- /usr/bin/bash -eu <<'SANDBOX'
+mkdir -p /var/tmp /root /etc /sys/class/net/ens3/device /sys/kernel /proc/sys/kernel
+echo 'root:x:0:0:root:/root:/bin/bash' > /etc/passwd
+printf 'ID=fedora\nVARIANT_ID=cloud\nVERSION_ID=44\n' > /etc/os-release
+echo 'MemAvailable: 14900000 kB' > /proc/meminfo
+echo 'root=/dev/vda4 selinux=0 enforcing=0' > /proc/cmdline
+echo 0 > /proc/sys/kernel/kexec_load_disabled
+echo 0 > /sys/kernel/kexec_loaded
+echo '[{"address":"52:54:00:12:ab:10","mtu":1500,"addr_info":[{"family":"inet","local":"192.0.2.44","prefixlen":24,"scope":"global"}]}]' > /run/addresses
+echo '{"blockdevices":[{"name":"vda","type":"disk","size":214748364800,"ro":false,"rm":false,"log-sec":512,"mountpoints":[null],"children":[{"name":"vda4","partuuid":"12345678-04","type":"part","mountpoints":["/"]}]}]}' > /run/blocks
+export TS_AUTHKEY=test-never-embedded TS_AUTH_KEY=no-secret
+touch /run/ostree-booted
+if bash /first-run >/dev/null 2>&1 || [[ -f /run/calls ]]; then exit 1; fi
+rm /run/ostree-booted
+./coreos.sh plan /operator.pub > /run/plan
+grep -q 'Cloud SELinux: Disabled' /run/plan
+! grep -Eq '(^kexec |^systemctl |:rw,Z|:ro,Z)' /run/calls || exit 1
+test ! -e /run/wrote
+echo 1 > /proc/sys/kernel/kexec_load_disabled
+if ./coreos.sh plan /operator.pub >/dev/null 2>&1; then exit 1; fi
+echo 0 > /proc/sys/kernel/kexec_load_disabled
+mkdir -p /sys/fs/selinux
+echo 1 > /sys/fs/selinux/enforce
+./coreos.sh plan /operator.pub >/dev/null
+grep -q '/data:rw,Z' /run/calls
+rm /sys/fs/selinux/enforce
+run_live() { printf '%s\n' "$1" | script -qec './coreos.sh live /operator.pub' /dev/null > /run/result; }
+for bad in bad-signature no-rootfs; do
+    touch /run/"$bad"
+    if run_live 'BOOT LIVE'; then exit 1; fi
+    rm /run/"$bad"
+done
+if run_live 'no'; then exit 1; fi
+! grep -q '^kexec ' /run/calls || exit 1
+touch /run/reboot-fail
+if run_live 'BOOT LIVE'; then exit 1; fi
+grep -q '^kexec -s --unload' /run/calls
+rm /run/reboot-fail
+{ cat /operator.pub; echo 'BOOT LIVE'; } | script -qec 'bash /first-run' /dev/null > /run/result ||
+    { cat /run/result; exit 1; }
+grep -q '^dnf ' /run/calls
+grep -q '^git clone' /run/calls
+test ! -e /run/wrote
+test "$(cat /sys/kernel/kexec_loaded)" = 1
+test -z "$(ls -A /var/tmp)"
+echo 'Cloud preflight, SELinux modes, failed downloads, cancellation and RAM handover passed.'
+mkdir -p /etc/vps /run/coreos-installer/osmet
+touch /run/coreos-installer/osmet/test.osmet
+cp /run/host.ign /etc/vps/
+jq -r '.storage.files[]|select(.path=="/etc/vps/identity.json")|.contents.source|split(",")[1]' /run/live.ign | base64 -d >/etc/vps/identity.json
+test "$(jq -r .root_partuuid /etc/vps/identity.json)" = 12345678-04
+install_live() { printf '%s\n' "$1" | script -qec './coreos/install-coreos' /dev/null > /run/result; }
+phrase='ERASE /dev/vda 12345678-04'
+refuse() {
+    if install_live "${1:-$phrase}" || [[ -e /run/wrote ]]; then cat /run/result; exit 1; fi
+}
+refuse
+touch /run/ostree-live
+echo Disabled > /run/mode
+refuse
+echo Permissive > /run/mode
+refuse
+echo Enforcing > /run/mode
+refuse
+touch /run/connected
+refuse
+sed -i 's|\["/"\]|[null]|g' /run/blocks
+refuse 'yes'
+echo changed >> /etc/vps/host.ign
+refuse
+cp /run/host.ign /etc/vps/
+touch /run/change-disk
+refuse
+rm /run/change-disk
+sed -i 's/00000000-04/12345678-04/g' /run/blocks
+touch /run/in-progress
+./coreos/install-coreos status | grep 'Install in progress'
+install_live "$phrase"
+grep -q 'Install in progress' /run/result
+test ! -e /run/wrote
+rm /run/in-progress
+touch /run/write-failed
+if install_live "$phrase"; then exit 1; fi
+test -e /run/wrote || { cat /run/result; exit 1; }
+grep -q 'Install unconfirmed' /run/result
+rm /run/write-failed /run/wrote
+touch /run/no-receipt
+if install_live "$phrase"; then exit 1; fi
+grep -q 'Missing completion record' /run/result
+rm /run/no-receipt /run/wrote
+install_live "$phrase" || { cat /run/result; exit 1; }
+test -e /run/wrote
+grep -q 'Installation complete' /run/result
+rm /run/wrote
+./coreos/install-coreos status | grep 'Installation complete'
+install_live "$phrase"
+test ! -e /run/wrote
+! grep -q '^systemctl reboot' /run/calls || exit 1
+echo 'Live guard, wrong host, mount, SELinux, changed disk, failure and installer arguments passed.'
+unset TS_AUTHKEY TS_AUTH_KEY
+join() { printf '%s\n' "$1" | script -qec '/vpn join' /dev/null > /run/result; }
+touch /run/reject
+if join test-vpn-key || [[ -e /run/enrolled ]]; then exit 1; fi
+rm /run/reject
+join test-vpn-key
+test -e /run/enrolled
+grep -q 'ssh core@100.100.1.2' /run/result
+join unused
+rm /run/enrolled
+join ''
+test -e /run/enrolled
+test "$(grep -c 'tailscale up ' /run/calls)" = 3
+! grep -qE 'test-vpn-key|--ssh' /run/calls || exit 1
+echo 'VPN key over stdin, rejection, existing enrollment and browser login passed.'
+SANDBOX

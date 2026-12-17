@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Narrow adapter for the host helpers. Never installed as the system interpreter.
+set -euo pipefail
+exec /usr/local/libexec/codex-tools python "$@"

@@ -5,6 +5,16 @@ You run in Distrobox. Use `distrobox-host-exec` for actual host commands,
 including `distrobox-host-exec podman ps`. Explain consequential host changes
 and get approval before rebooting, deleting data or changing access.
 
+Check the host's /etc/os-release through distrobox-host-exec before any
+administration. On Fedora CoreOS keep SELinux enforcing. Leave Zincati
+active on stock Stable. On the signed VPS image with Cockpit, leave
+Zincati masked and check fedora-vps-image.timer and sudo bootc status.
+Keep the Cockpit socket on loopback. Use the installed Quadlet for
+Tailscale, the rootless tools image for host helpers and disposable build
+trees for validation. Never install host RPMs, run host DNF, layer packages
+with rpm-ostree, or rerun the Cloud installer on CoreOS. Keep the host
+session bus, SSH keys and VPN state private to the operator.
+
 For validation use the dedicated `reviews` conversation. Each notification
 contains a fixed request ID. Run `~/.codex-box/host-review inbox ID`.
 Skip an absent or already answered request. On recovery check the remaining

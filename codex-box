@@ -4,6 +4,9 @@ set -euo pipefail
 (( EUID != 0 )) || { echo 'Run codex-box as a non-root user.' >&2; exit 1; }
 export DBX_CONTAINER_MANAGER=podman
 role=${CODEX_BOX_ROLE:-host}
+if [[ $role == host && -x /usr/local/libexec/codex-tools ]]; then
+    export PATH="$HOME/.local/share/codex-tools/bin:/usr/local/libexec/codex-coreos:$PATH"
+fi
 state=$HOME/.codex-box
 case $role in
     host) work=$state/host ;;
@@ -249,6 +252,10 @@ case ${1:-} in
             command=(flock -osn "$state/dev-launch.lock" podman exec -it --user dev -w /home/dev/work fedora-dev /bin/bash -l)
         fi
         # Keep the server in the lingering user manager, outside login scopes.
+        if [[ -x /usr/local/libexec/codex-tools ]]; then
+            exec systemd-run --user --quiet --scope /usr/local/libexec/codex-tools \
+                terminal "$1-$name" "${command[@]}"
+        fi
         exec systemd-run --user --quiet --scope tmux -u -L codex-box \
             -f /usr/local/share/codex-box/terminal.conf \
             new-session -A -D -s "$1-$name" -c "$HOME" "${command[@]}" ;;

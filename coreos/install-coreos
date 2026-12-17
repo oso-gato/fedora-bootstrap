@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Runs only in a live FCOS boot. No systemd unit invokes this command.
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin
+stop() { echo "$*" >&2; exit 1; }
+[[ $EUID == 0 ]] || stop 'Use sudo install-coreos.'
+[[ -f /run/ostree-live && -f /etc/vps/identity.json && -f /etc/vps/host.ign ]] ||
+    stop 'This is not the prepared live boot.'
+if [[ -f /run/vps-coreos-installed ]]; then
+    echo 'Installation complete. Run sudo systemctl reboot, then reconnect as core with the new host fingerprint.'
+    exit 0
+fi
+state=$(systemctl show --property=ActiveState --value vps-write-coreos.service)
+if [[ $state == activating || $state == active || $state == deactivating ]]; then
+    echo 'Install in progress. Stay connected or reconnect and run sudo install-coreos status. Do not reboot.'
+    exec journalctl -b -u vps-write-coreos --no-pager -n 5
+fi
+if [[ $* == status ]]; then
+    echo 'No successful install recorded in this live boot. Stay in RAM until verified.'
+    exec journalctl -b -u vps-write-coreos --no-pager -n 20
+fi
+[[ $# == 0 && -t 0 && -t 1 ]] || stop 'Use an interactive SSH login. For logs, use sudo install-coreos status.'
+exec 9>/run/install-coreos.lock
+flock -n 9 || stop 'An install is already active.'
+compgen -G '/run/coreos-installer/osmet/*.osmet' >/dev/null || stop 'The offline metal image is absent.'
+identity=/etc/vps/identity.json
+disk=$(jq -er .device "$identity")
+address=$(jq -er .ipv4 "$identity")
+mac=$(jq -er .mac "$identity")
+part=$(jq -er .root_partuuid "$identity")
+[[ $disk =~ ^/dev/(vd[a-z]|sd[a-z]|nvme[0-9]+n[0-9]+)$ ]] || stop 'Unexpected disk name.'
+check() {
+    [[ $(getenforce) == Enforcing ]] || stop 'SELinux must be enforcing.'
+    printf '%s  /etc/vps/host.ign\n' "$(jq -er .sha256 "$identity")" | sha256sum --check
+    ip -j address show | jq -e --arg ip "$address" --arg mac "$mac" '
+        any(.[]; .address == $mac and any(.addr_info[]?; .local == $ip))' >/dev/null ||
+        stop 'The live MAC or IPv4 address differs from the Cloud VPS.'
+    ip -j -4 route show default | jq -e 'length == 1' >/dev/null || stop 'Check the live default route.'
+    ss -Htn state established '( sport = :22 )' | grep -q . || stop 'Reconnect to the live environment via SSH first.'
+    lsblk --json --bytes --output NAME,TYPE,SIZE,LOG-SEC,RO,RM,PARTUUID,MOUNTPOINTS |
+        jq -e --slurpfile expected "$identity" '
+        $expected[0] as $e | [.blockdevices[] | select(.type=="disk")] |
+        length == 1 and (.[0] |
+          ("/dev/" + .name) == $e.device and .size == $e.bytes and ."log-sec" == 512
+          and (.ro|not) and (.rm|not) and (.children|length) == $e.parts
+          and any(.children[]; (.partuuid // "" | ascii_downcase) == $e.root_partuuid)
+          and all(.children[]; .type == "part" and (.children|length) == 0)
+          and all((.,.children[]); all(.mountpoints[]; . == null)))' >/dev/null ||
+        stop 'Disk identity, layout or mount state changed. Refusing to install.'
+}
+
+check
+lsblk -o NAME,SIZE,FSTYPE,PARTUUID,MOUNTPOINTS "$disk"
+printf '\nThis will ERASE %s on %s, including Fedora Cloud and every partition.\n' "$disk" "$address"
+echo 'Verify your independent backup and provider recovery access. To cancel press Enter.'
+expected="ERASE $disk $part"
+read -r -p "Type '$expected' to install Fedora CoreOS: " answer
+[[ $answer == "$expected" ]] || stop 'Cancelled before writing. Reboot to return to Cloud.'
+check
+# A transient system unit lets the installer finish even if the SSH connection drops.
+# Keep the stock GRUB config. Enable both kernel consoles for SSH key verification.
+echo 'Writing CoreOS. In another SSH session, run sudo install-coreos status to check progress.'
+systemd-run --unit=vps-write-coreos --service-type=oneshot --wait --collect --quiet \
+    --property=TimeoutStartSec=infinity --property='ExecStartPost=/usr/bin/touch /run/vps-coreos-installed' \
+    /usr/bin/coreos-installer install --offline --ignition-file /etc/vps/host.ign \
+    --append-karg console=tty0 --append-karg console=ttyS0,115200n8 "$disk" || {
+        echo 'Install unconfirmed. Stay in RAM. Run sudo install-coreos status.' >&2
+        exit 1
+    }
+[[ -f /run/vps-coreos-installed ]] || stop 'Missing completion record. Stay in RAM and check sudo install-coreos status.'
+echo 'Installation complete. Run sudo systemctl reboot, then reconnect as core with the new host fingerprint.'
