@@ -2,6 +2,10 @@
 # Fresh Fedora VPS. Only the initial invocation needs a terminal or auth key.
 set -euo pipefail
 [[ $EUID == 0 && -f /etc/fedora-release ]] || { echo "Run as root on Fedora." >&2; exit 1; }
+[[ ! -e /run/ostree-booted && ! -e /run/ostree-live ]] || {
+    echo 'This installer is for mutable Fedora Cloud only. On CoreOS use codex-firstboot.service.' >&2
+    exit 1
+}
 # Keep even the first path and package helpers out of the secret's scope.
 declare +x key=${TS_AUTHKEY:-}
 unset TS_AUTHKEY

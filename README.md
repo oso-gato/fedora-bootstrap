@@ -1,20 +1,151 @@
 # Fedora VPS bootstrap
 
-Start with **stock Fedora Cloud 44** on the VPS. Bootstrap sets up the
-`core` operator, enforcing SELinux, Tailscale SSH, rootless Podman and the
-host **codex-box** in Distrobox. It also starts the validation service
-and the daily agent refresh timer. Choose x86-64 if you plan to run
-Fedora Desktop.
+Start from the **Fedora Cloud 44** template with root access. Choose one path.
 
-| Step | Where to run it | What you get |
+| Host you want | Start here | What happens to the Cloud installation |
 |---|---|---|
-| 1. [Bootstrap](#1-run-the-bootstrap-on-the-vps) | VPS root shell | The host and its management agent |
-| 2. [Fedora Dev](https://github.com/oso-gato/fedora-dev#start) | VPS operator shell | An optional development container with a second, nested `codex-box` |
-| 3. [Fedora Desktop](https://github.com/oso-gato/fedora-desktop#try-it-privately) | VPS operator shell | An optional CPU-only Omarchy desktop for RDP and browser access |
+| **Fedora CoreOS Stable** | [Boot the installer in memory](#install-fedora-coreos) | A separate, confirmed whole-disk install replaces it |
+| Mutable Fedora Cloud | [Keep Fedora Cloud](#keep-fedora-cloud) | Setup installs host packages and repairs SELinux in place |
 
-Run Bootstrap first. Dev and Desktop can then run independently on that host.
+Both provide a host **codex-box** in rootless Distrobox, the Dev validation
+service, resumable conversations and daily agent refresh. After Bootstrap,
+[Fedora Dev](https://github.com/oso-gato/fedora-dev#start) and
+[Fedora Desktop](https://github.com/oso-gato/fedora-desktop#try-it-privately)
+are independent optional Podman workloads.
 
-## 1. Run the bootstrap on the VPS
+## Install Fedora CoreOS
+
+Use a **fresh, disposable x86-64 KVM VPS**. This is a self-managed route.
+[Read the provider limitations, recovery steps and test scope](COREOS.md)
+before using it. A real Hostinger installation remains unverified.
+
+**The final install erases every partition on the VPS disk.** Have a verified
+backup outside Hostinger, working recovery access, a way to check SSH host
+fingerprints independently, and your SSH key pair. Restrict SSH port 22 to
+your trusted client IP in the provider firewall. Keep that access through
+both reboots and until the private SSH connection works. If any prerequisite
+is missing, stop at the plan.
+
+### 1. Start from the Cloud root shell
+
+Paste this block in Bash as root. It prepares only the disposable Cloud
+template, prints the detected disk and network, verifies Fedora's boot
+artifacts and asks before switching kernels. Paste the single line of
+your **public** key when prompted. Keep the private key on your device.
+
+```bash
+(
+  set -euo pipefail
+  [[ $EUID == 0 && -r /etc/os-release && ! -e /run/ostree-booted && ! -e /run/ostree-live ]] ||
+    { echo 'Use a fresh Fedora Cloud VPS as root.' >&2; exit 1; }
+  . /etc/os-release
+  [[ $ID == fedora && ${VARIANT_ID:-} == cloud && $(uname -m) == x86_64 ]] ||
+    { echo 'Expected x86-64 Fedora Cloud.' >&2; exit 1; }
+  unset TS_AUTHKEY TS_AUTH_KEY
+  dnf -y --repo=fedora --repo=updates --setopt='*.gpgcheck=True' \
+    --setopt='*.skip_if_unavailable=False' install git-core python3 openssh-clients \
+    kexec-tools podman NetworkManager iproute util-linux
+  git clone --depth 1 --branch main https://github.com/oso-gato/fedora-bootstrap.git /root/fedora-bootstrap
+  cd /root/fedora-bootstrap
+  git rev-parse HEAD
+  ./coreos.sh live
+)
+```
+
+For a **plan only**, change the final command to `./coreos.sh plan`.
+It validates the disk, SSH key, network and both Ignition files without
+loading a kernel or rebooting. To continue from that checkout use
+`cd /root/fedora-bootstrap && ./coreos.sh live`. Either command accepts
+an optional public key file path as its last argument.
+
+Cloud can start with SELinux **disabled**. Leave it that way. This path
+uses a fresh kernel command line. The live system and the installed system
+must both report `Enforcing`. No Cloud relabel or Cloud upgrade is needed.
+All DNF commands above run on the disposable Cloud OS.
+
+Enter `BOOT LIVE` only after reviewing the plan. SSH disconnects.
+The live system runs in RAM and has no automatic disk installer. A power
+cycle **before starting the install** returns to the original Cloud disk.
+
+### 2. Verify the live boot, then install
+
+From your device, replace `VPS_IP` with your public address. Compare the
+new fingerprint with the CoreOS console before accepting it. Use a unique
+alias per VPS and boot so your prior SSH records stay intact.
+
+```sh
+ssh -o HostKeyAlias=VPS_IP-coreos-live core@VPS_IP
+```
+
+In that live SSH session, verify the network and disk. The last command
+prints the exact erase phrase. Press Enter without typing it to cancel.
+
+```sh
+getenforce
+ip -br address
+lsblk -o NAME,SIZE,FSTYPE,PARTUUID,MOUNTPOINTS
+sudo install-coreos
+```
+
+Wait for **Installation complete**. If the session drops, reconnect to
+the same live system and run `sudo install-coreos status`. **After a write
+has started, do not reboot on an error or assume Cloud is recoverable.**
+On confirmed success, run `sudo systemctl reboot`.
+
+### 3. Join the tailnet and verify the installed host
+
+From your device, verify the installed system's new fingerprint too.
+
+```sh
+ssh -o HostKeyAlias=VPS_IP-coreos-installed core@VPS_IP
+```
+
+In the installed VPS shell run the following. Enter a Tailscale auth key
+at the hidden prompt or press Enter for browser login. Approve the node
+in your tailnet if required. The initial agent image build can take time.
+
+```sh
+grep PRETTY_NAME /etc/os-release
+getenforce
+sudo tailscale join
+sudo systemctl start codex-firstboot.service
+systemctl is-active zincati.service vps-tailscale.service
+systemctl --user is-active codex-box-checks.service codex-box-refresh.timer
+podman info --format '{{.Host.Security.Rootless}}'
+codex-box image
+```
+
+Expect Fedora CoreOS, `Enforcing`, a tailnet address, four active services,
+`true` and an image ID. [Troubleshooting and updates](COREOS.md#recovery).
+From another terminal use `ssh core@100.x.y.z` with the printed address
+and the same installed host fingerprint. OpenSSH authenticates your key
+over the tailnet. Keep Tailscale SSH off in the VPN container. After you
+verify private access, restrict public SSH at the provider firewall.
+
+For an independent check from a trusted Bootstrap checkout on your
+computer, use the installed host alias and public address from above.
+The [host test](tests/coreos-host.sh) checks the booted deployment for
+layered RPMs and overrides, verifies the VPN and inspects agent services.
+`PENDING` means the VPN still needs enrollment.
+
+```sh
+ssh -o HostKeyAlias=VPS_IP-coreos-installed core@VPS_IP 'bash -s' < tests/coreos-host.sh
+```
+
+Continue with [Codex sign-in](#4-sign-in-and-start-codex-box).
+**Skip the Cloud-only instructions below.** CoreOS uses stock Podman,
+Ignition, Quadlet and Zincati. The host receives no layered RPMs.
+For the web console, first verify this stock installation. The separate
+[Cockpit image](COREOS.md#when-to-use-the-cockpit-image) requires a
+signed release and a second boot. It keeps the agent boxes and VPN intact.
+
+## Keep Fedora Cloud
+
+Use this alternative only to stay on the mutable Cloud template.
+Run [setup.sh](setup.sh) for this path. Never run it in either CoreOS boot.
+
+### 1. Run the bootstrap on the VPS
+
 
 Take a snapshot and keep the provider console available. **Setup can reboot
 the VPS and disconnect SSH.** Connect using your provider's SSH details or
@@ -58,7 +189,7 @@ before entering a key. No GitHub login or preinstalled Podman is required.
   product bundle, enter the `fedora-bootstrap` directory as root and run
   `./setup.sh --reboot` directly.
 
-## 2. Join Tailscale and let setup finish
+### 2. Join Tailscale and let setup finish
 
 At the hidden prompt, paste a [Tailscale auth key](https://login.tailscale.com/admin/settings/keys)
 or press **Enter** and open the printed login URL in your browser within
@@ -79,7 +210,7 @@ builds the host box. Otherwise setup finishes in the original terminal.
 Look for `Ready. Log in as core` in the terminal or the
 [resume log](#check-setup-progress) after a reboot.
 
-## 3. Connect as the operator and verify
+### 3. Connect as the operator and verify
 
 On your Mac, iPad or phone, connect Tailscale to the same tailnet. Find
 the VPS's Tailscale IPv4 address in the setup output or [Machines](https://login.tailscale.com/admin/machines).
@@ -147,6 +278,8 @@ Codex usage. See
 
 ## Check setup progress
 
+These logs and commands apply to the mutable Cloud path. See [CoreOS recovery](COREOS.md#recovery) for the immutable host.
+
 After an automatic reboot, use the provider console or your original
 administrator connection. As root, read the resume log for this boot.
 
@@ -195,7 +328,9 @@ for a moved checkout, interrupted command or missing conversation.
 ## Local checks
 
 See [integration results and limitations](VALIDATION.md). Run
-`bash tests/setup.sh` for the root paste block, offline boot sequence and
+`python3 -B tests/coreos.py` for the CoreOS plans and bundled assets,
+`bash tests/coreos.sh` for the isolated Cloud and live command tests,
+`bash tests/setup.sh` for the Cloud-only paste block, offline boot sequence and
 README consistency (requires Bubblewrap, Git and util-linux `script`),
 `bash tests/packages.sh` for package selection and release verification
 with offline fixtures (requires Bubblewrap, jq, tar and gzip),
@@ -212,7 +347,7 @@ Test Tailscale enrollment separately with the intended account.
 <details>
 <summary>Read the complete setup.sh used by the launcher</summary>
 
-This copy is for inspection. Use the [short block at the top](#1-run-the-bootstrap-on-the-vps)
+This copy is for mutable Cloud. Use the [Cloud-only block](#1-run-the-bootstrap-on-the-vps)
 to install from a new VPS. The full script needs the other repository
 files alongside it.
 
@@ -221,6 +356,10 @@ files alongside it.
 # Fresh Fedora VPS. Only the initial invocation needs a terminal or auth key.
 set -euo pipefail
 [[ $EUID == 0 && -f /etc/fedora-release ]] || { echo "Run as root on Fedora." >&2; exit 1; }
+[[ ! -e /run/ostree-booted && ! -e /run/ostree-live ]] || {
+    echo 'This installer is for mutable Fedora Cloud only. On CoreOS use codex-firstboot.service.' >&2
+    exit 1
+}
 # Keep even the first path and package helpers out of the secret's scope.
 declare +x key=${TS_AUTHKEY:-}
 unset TS_AUTHKEY

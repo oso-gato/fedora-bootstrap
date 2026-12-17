@@ -9,7 +9,8 @@ awk '/^## Bootstrap script$/ {section=1}
      copy' README.md | diff -u setup.sh -
 mock=$(mktemp -d)
 trap 'rm -rf -- "$mock"' EXIT
-awk '/^```bash$/ {copy=1; next}
+awk '/^## Keep Fedora Cloud$/ {cloud=1}
+     cloud && /^```bash$/ {copy=1; next}
      copy && /^```$/ {exit}
      copy' README.md > "$mock/first-run"
 bash -n "$mock/first-run"

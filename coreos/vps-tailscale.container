@@ -1,0 +1,27 @@
+[Unit]
+Description=Tailscale for host OpenSSH and private desktop access
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+Image=localhost/vps-tailscale:1
+Pull=never
+ContainerName=vps-tailscale
+Network=host
+PodmanArgs=--uts=host
+AddDevice=/dev/net/tun
+DropCapability=all
+AddCapability=NET_ADMIN NET_RAW
+NoNewPrivileges=true
+ReadOnly=true
+Volume=vps-tailscale-state:/var/lib/tailscale:Z
+
+[Service]
+ExecStartPre=/usr/bin/modprobe tun
+ExecStartPre=/usr/local/bin/tailscale prepare-image
+TimeoutStartSec=30min
+Restart=on-failure
+RestartSec=60s
+
+[Install]
+WantedBy=multi-user.target

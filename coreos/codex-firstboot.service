@@ -1,0 +1,15 @@
+[Unit]
+Description=Provision rootless codex-box on stock Fedora CoreOS
+Wants=network-online.target
+After=network-online.target systemd-user-sessions.service
+ConditionPathExists=!/run/ostree-live
+ConditionPathExists=!/var/lib/codex-coreos/ready
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/codex-firstboot
+StateDirectory=codex-coreos
+TimeoutStartSec=1h
+
+[Install]
+WantedBy=multi-user.target

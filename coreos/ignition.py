@@ -1,0 +1,70 @@
+"""Build self-contained live and installed configurations on the disposable Cloud OS."""
+import base64
+import hashlib
+import json
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent
+LOCAL = "/var/usrlocal"
+SHARE = f"{LOCAL}/share/codex-box"
+SUPPORT = f"{LOCAL}/share/codex-coreos"
+
+
+def config(key):
+    return {
+        "ignition": {"version": "3.5.0"},
+        "passwd": {"users": [{"name": "core", "sshAuthorizedKeys": [key]}]},
+        "storage": {"files": []},
+        "systemd": {"units": [{"name": "console-login-helper-messages-gensnippet-ssh-keys.service",
+                               "enabled": True}]},
+    }
+
+
+def add(cfg, path, data, mode=0o644):
+    source = base64.b64encode(data).decode("ascii")
+    cfg["storage"]["files"].append({"path": path, "mode": mode,
+                                    "contents": {"source": "data:;base64," + source}})
+
+
+def encode(obj):
+    return (json.dumps(obj, separators=(",", ":"), sort_keys=True) + "\n").encode()
+
+
+def installed(key, keyfile, hostname):
+    host = config(key)
+    add(host, "/etc/hostname", (hostname + "\n").encode())
+    add(host, "/etc/NetworkManager/system-connections/vps.nmconnection", keyfile.encode(), 0o600)
+    for source, target in (
+        ("codex-box", "bin/codex-box"), ("codex-box-build", "libexec/codex-box-build"),
+        ("checks.py", "libexec/codex-box-checks"),
+    ):
+        add(host, f"{LOCAL}/{target}", (REPO / source).read_bytes(), 0o755)
+    for name in ("Containerfile", "install-codex.sh", "build-tree", "sessions.py", "terminal.conf", "HOST.md"):
+        add(host, f"{SHARE}/{name}", (REPO / name).read_bytes(), 0o755 if name == "build-tree" else 0o644)
+    for name in ("Tools.Containerfile", "Tailscale.Containerfile", "install-vpn.sh"):
+        add(host, f"{SUPPORT}/{name}", (HERE / name).read_bytes())
+    for filename, target in (
+        ("firstboot", "libexec/codex-firstboot"), ("tools", "libexec/codex-tools"),
+        ("python3", "libexec/codex-coreos/python3"), ("tailscale", "bin/tailscale"),
+    ):
+        add(host, f"{LOCAL}/{target}", (HERE / filename).read_bytes(), 0o755)
+    add(host, "/etc/containers/systemd/vps-tailscale.container", (HERE / "vps-tailscale.container").read_bytes())
+    add(host, "/etc/systemd/user/codex-box-checks.service.d/coreos.conf",
+        b"[Service]\nEnvironment=PATH=/usr/local/libexec/codex-coreos:/usr/local/bin:/usr/bin\n")
+    host["systemd"]["units"].append({"name": "codex-firstboot.service", "enabled": True,
+                                      "contents": (HERE / "codex-firstboot.service").read_text()})
+    return host
+
+
+def render(folder, key, keyfile, identity, hostname="fedora-vps"):
+    # No passwords, auth keys, copied SSH host keys, git credentials or remote includes.
+    host = encode(installed(key, keyfile, hostname))
+    live = config(key)
+    identity = {**identity, "sha256": hashlib.sha256(host).hexdigest()}
+    add(live, "/etc/vps/identity.json", encode(identity), 0o600)
+    add(live, "/etc/vps/host.ign", host, 0o600)
+    add(live, f"{LOCAL}/bin/install-coreos", (HERE / "install-coreos").read_bytes(), 0o755)
+    (folder / "vps.nmconnection").write_text(keyfile)
+    (folder / "host.ign").write_bytes(host)
+    (folder / "live.ign").write_bytes(encode(live))
