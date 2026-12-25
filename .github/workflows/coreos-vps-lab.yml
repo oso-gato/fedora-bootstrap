@@ -5,8 +5,23 @@ on:
 permissions:
   contents: read
 jobs:
+  install-test:
+    if: github.repository == 'oso-gato/fedora-bootstrap' && contains(github.event.head_commit.message, '[cloud]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Boot a disposable Fedora Cloud guest and test RAM recovery and installation
+        env:
+          VPS_CI_ENVIRONMENT: ${{ runner.environment }}
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y acl cloud-image-utils qemu-system-x86 qemu-utils
+          host-image/ci/boot-cloud
   build:
-    if: github.repository == 'oso-gato/fedora-bootstrap'
+    if: github.repository == 'oso-gato/fedora-bootstrap' && !contains(github.event.head_commit.message, '[cloud]')
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:

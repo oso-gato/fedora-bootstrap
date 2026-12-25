@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# End-to-end installer lab. This script accepts NO machine, address, disk,
+# key or credentials from its caller. It owns only a fresh QEMU overlay.
+# Command substitutions inside remote quotes must run in the guest.
+# shellcheck disable=SC2016
+set -euo pipefail
+[[ $# == 0 && $EUID != 0 && ${VPS_CI_ENVIRONMENT:-} == github-hosted && -c /dev/kvm ]] || exit 2
+ci=$(dirname "$(realpath "$0")")
+repo=$(realpath "$ci/../..")
+[[ -f $repo/coreos.sh && -f $repo/coreos/install-coreos ]]
+umask 077
+lab=$(mktemp -d)
+pid=''
+cleanup() {
+    status=$?
+    if [[ $status != 0 && -f $lab/console ]]; then tail -30 "$lab/console"; fi
+    if [[ -n $pid ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
+    if [[ -f $lab/kvm.acl ]]; then sudo setfacl --restore="$lab/kvm.acl"; fi
+    rm -r -- "$lab"
+}
+trap cleanup EXIT
+trap 'echo "Cloud installer test failed on line $LINENO" >&2' ERR
+cd "$lab"
+export GNUPGHOME="$lab/gnupg"
+mkdir "$GNUPGHOME"
+gpg --batch --import "$ci/keys/RPM-GPG-KEY-fedora-44-primary"
+[[ $(gpg --batch --with-colons --list-keys | awk -F: '$1=="fpr"{print $10; exit}') == 36F612DCF27F7D1A48A835E4DBFCF71C6D9F90A6 ]]
+base=https://dl.fedoraproject.org/pub/fedora/linux/releases/44/Cloud/x86_64/images
+get() { curl -fsSL --proto '=https' --proto-redir '=https' --retry 4 --max-time 420 "$base/$1" -o "$2"; }
+get '' index
+signed=$(grep -Eo 'Fedora-Cloud-[a-zA-Z0-9_.-]+-CHECKSUM' index | sort -u)
+[[ $signed =~ ^Fedora-Cloud-[a-zA-Z0-9_.-]+-CHECKSUM$ ]]
+get "$signed" CHECKSUM
+gpg --no-auto-key-retrieve --batch --decrypt CHECKSUM > sums
+grep -E '^SHA256 \(Fedora-Cloud-Base-Generic-44-[0-9.]+\.x86_64\.qcow2\) = [0-9a-f]{64}$' sums > check
+[[ $(wc -l <check) == 1 ]]
+cloud=$(cut -d '(' -f2 check | cut -d ')' -f1)
+get "$cloud" "$cloud"
+sha256sum --check check
+qemu-img create -q -f qcow2 -F qcow2 -b "$lab/$cloud" instance.qcow2 28G
+ssh-keygen -q -t ed25519 -N '' -f operator
+cat >user-data <<EOF
+#cloud-config
+hostname: bootstrap-test
+ssh_pwauth: false
+ssh_authorized_keys:
+  - $(cat operator.pub)
+EOF
+cloud-localds seed.iso user-data
+port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
+if [[ ! -w /dev/kvm || ! -r /dev/kvm ]]; then
+    getfacl -p /dev/kvm > kvm.acl
+    sudo setfacl -m "u:$(id -u):rw" /dev/kvm
+fi
+# This disposable VM needs outbound access for signed Fedora packages and
+# official PXE artifacts. Its sole forwarded listener is host loopback.
+qemu-system-x86_64 -machine q35 -accel kvm -cpu host -smp 3 -m 9216 -display none -serial file:console \
+    -drive file=instance.qcow2,format=qcow2,if=none,id=disk -device virtio-blk-pci,drive=disk,serial=FCOS_CI_ONLY \
+    -drive file=seed.iso,media=cdrom,readonly=on,format=raw \
+    -netdev "user,id=n,hostfwd=tcp:127.0.0.1:$port-:22" -device virtio-net-pci,netdev=n &
+pid=$!
+account=fedora alias=cloud
+remote() {
+    local tty=-T
+    if [[ ${1:-} == tty ]]; then tty=-tt; shift; fi
+    ssh "$tty" -F /dev/null -i operator -p "$port" -o IdentitiesOnly=yes -o BatchMode=yes \
+        -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new -o "HostKeyAlias=$alias" \
+        -o "UserKnownHostsFile=$lab/known" "$account@127.0.0.1" "$@"
+}
+wait_boot() {
+    local current
+    for attempt in {1..85}; do
+        kill -0 "$pid"
+        current=$(remote cat /proc/sys/kernel/random/boot_id </dev/null 2>ssh.err || :)
+        if [[ $current =~ ^[a-f0-9-]{36}$ && $current != "${last:-}" ]]; then
+            last=$current
+            remote 'grep ^PRETTY_NAME /etc/os-release; getenforce; test "$(cat /sys/block/vda/serial)" = FCOS_CI_ONLY'
+            return
+        fi
+        if (( attempt % 15 == 0 )); then tail -n 2 ssh.err; tail -n 4 console; fi
+        sleep 3
+    done
+    echo 'Guest did not reach authenticated SSH.'
+    return 1
+}
+wait_boot
+remote 'sudo cloud-init status --wait && sudo grubby --update-kernel=ALL --args="selinux=0 enforcing=0"'
+remote 'sudo systemd-run --on-active=3s systemctl reboot'
+wait_boot
+remote 'test "$(getenforce)" = Disabled && test ! -e /run/ostree-booted'
+# Execute the README package selection verbatim. Supply the exact CI commit
+# from checkout in place of downloading an unrelated revision of main.
+awk '/^  dnf -y --repo=fedora / {copy=1} copy {print} /^    kexec-tools podman / {exit}' "$repo/README.md" > deps
+grep -q 'kexec-tools podman NetworkManager iproute util-linux' deps
+remote 'sudo bash -seu' <deps
+remote 'sudo mkdir /root/fedora-bootstrap'
+git -C "$repo" archive HEAD | remote 'sudo tar -xf - -C /root/fedora-bootstrap'
+remote 'sudo tee /root/operator.pub >/dev/null' <operator.pub
+remote 'sudo /root/fedora-bootstrap/coreos.sh plan /root/operator.pub'
+uuid=$(remote 'sudo lsblk -nro PARTUUID "$(findmnt --nofsroot -no SOURCE /)"')
+[[ $uuid =~ ^[0-9a-f-]{10,36}$ ]]
+boot_live() {
+    local rc=0
+    printf 'BOOT LIVE\n' | remote tty 'sudo /root/fedora-bootstrap/coreos.sh live /root/operator.pub' || rc=$?
+    [[ $rc == 0 || $rc == 255 ]]
+    account=core
+    alias=live-$1
+    wait_boot
+    remote 'test -e /run/ostree-live && test "$(getenforce)" = Enforcing && test -x /usr/local/bin/install-coreos'
+}
+boot_live first
+# Prove cancellation and booting the original unmodified partition again.
+if printf '\n' | remote tty 'sudo install-coreos' > cancelled 2>&1; then exit 1; fi
+grep -q 'Cancelled before writing' cancelled || { tail -20 cancelled; exit 1; }
+remote 'sudo systemd-run --on-active=3s systemctl reboot'
+account=fedora alias=cloud
+wait_boot
+remote 'test "$(getenforce)" = Disabled && test ! -e /run/ostree-live && sudo test -s /root/operator.pub'
+echo 'PASS live SELinux enforcing, cancelled, original Cloud boot and original SSH key recovered'
+boot_live second
+# Only the 28 GiB QEMU test disk with our unique virtual serial can pass.
+remote 'test "$(cat /sys/block/vda/serial)" = FCOS_CI_ONLY && test "$(sudo blockdev --getsize64 /dev/vda)" = 30064771072 && test -e /run/ostree-live'
+printf 'ERASE /dev/vda %s\n' "$uuid" | remote tty 'sudo install-coreos'
+remote 'sudo test -f /run/vps-coreos-installed && sudo systemd-run --on-active=3s systemctl reboot'
+alias=installed
+wait_boot
+remote 'set -eu
+test -e /run/ostree-booted && test ! -e /run/ostree-live
+test "$(getenforce)" = Enforcing
+sudo bootc status
+test -x /usr/local/bin/vps-image
+test -x /usr/local/libexec/fedora-vps-image
+systemctl is-active zincati.service
+sudo systemctl start vps-tailscale.service
+sudo /usr/local/bin/tailscale status --json | jq -r .BackendState
+if ! sudo systemctl start codex-firstboot.service; then
+    sudo journalctl -b -u codex-firstboot --no-pager -n 40
+    exit 1
+fi'
+remote 'bash -s' <"$repo/tests/coreos-host.sh"
+echo 'PASS signed Cloud to signed CoreOS, no local layering, VPN and rootless host agent'
