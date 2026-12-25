@@ -160,7 +160,10 @@ for _ in {1..180}; do [[ ! -x $VPS_TESTCONTROL ]] || break; sleep 1; done
 sudo podman build --pull=missing --layers=false --force-rm -t localhost/vps-tailscale:1 \
     -f "$repo/coreos/Tailscale.Containerfile" "$repo/coreos"
 ssh_lab 'sudo sha256sum --check --quiet -' <native-files.sha256
-ssh_lab bash -seu <<'AGENT'
+# Parse the entire block first. A container CLI must never consume the
+# remaining assertions from the SSH input stream.
+ssh_lab bash -seu <<'AGENT' | tee agent-check.log
+{
 set -o pipefail
 trap 'echo "Agent check failed at guest line $LINENO"; systemctl status --no-pager -n 8 codex-firstboot.service' ERR
 systemctl is-enabled codex-firstboot.service
@@ -174,13 +177,15 @@ for _ in {1..270}; do
     sleep 4
 done
 [[ -e /var/lib/codex-coreos/ready && $(podman info --format '{{.Host.Security.Rootless}}') == true ]]
-/usr/local/bin/codex-box --version | grep -E '^codex(-cli)? [0-9]+[.]'
+/usr/local/bin/codex-box --version </dev/null | grep -E '^codex(-cli)? [0-9]+[.]'
 systemctl --user is-active --quiet codex-box-checks.service
 systemctl --user is-active --quiet codex-box-refresh.timer
 volumes=$(sudo podman volume ls --format '{{.Name}}')
 [[ $volumes != *vps-tailscale-state* ]]
 echo 'PASS native.ign files, rootless codex-box, validation service, daily refresh and no stock VPN volume'
+} </dev/null
 AGENT
+grep -Fxq 'PASS native.ign files, rootless codex-box, validation service, daily refresh and no stock VPN volume' agent-check.log
 first_agent=$(ssh_lab /usr/local/bin/codex-box image)
 [[ $first_agent =~ ^(sha256:)?[a-f0-9]{64}$ ]]
 shutdown_vm
