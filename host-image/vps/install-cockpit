@@ -10,16 +10,23 @@ build=$(mktemp -d)
 trap 'rm -r -- "$build"' EXIT
 inventory() { rpm -qa --qf '%{NAME}-%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort; }
 inventory >"$build/base.rpms"
-fedora=(dnf -y --repo=fedora --repo=updates --setopt='*.pkg_gpgcheck=True'
-    --setopt='*.skip_if_unavailable=False' --setopt=install_weak_deps=False
+fedora=(dnf -y --repo=fedora --repo=updates --no-best --setopt='*.pkg_gpgcheck=True'
+    '--exclude=audit,audit-libs,audit-rules,selinux-policy,selinux-policy-targeted'
+    --setopt='*.skip_if_unavailable=False' --setopt='*.countme=False' --setopt=install_weak_deps=False
     --setopt="system_cachedir=$build/cache" --setopt="logdir=$build/log")
-# Resolve the SELinux diagnostics against the exact libraries in this stream.
-audit=$(rpm -q --qf '%{VERSION}-%{RELEASE}' audit-libs)
-"${fedora[@]}" --repo=updates-archive --setopt=updates-archive.includepkgs=python3-audit \
-    --setopt=updates-archive.pkg_gpgcheck=True --setopt=updates-archive.skip_if_unavailable=False \
-    --exclude=audit,audit-libs,audit-rules,selinux-policy,selinux-policy-targeted --no-best \
-    install "python3-audit-$audit" cockpit-bridge cockpit-system cockpit-ws cockpit-ws-selinux \
-    cockpit-networkmanager cockpit-podman cockpit-files cockpit-selinux cockpit-ostree
+
+# The SELinux page uses setroubleshoot. Its audit bindings must exactly
+# match the audit libraries shipped by Stable. Fedora moves superseded
+# builds to updates-archive before they disappear from active CoreOS images.
+audit=$(rpm -q --qf 'python3-audit-%{VERSION}-%{RELEASE}.%{ARCH}' audit-libs)
+available=$("${fedora[@]}" -q repoquery --available "$audit" --queryformat='%{name}\n')
+archive=()
+if [[ -z $available ]]; then
+    archive=(--repo=updates-archive --setopt=updates-archive.includepkgs=python3-audit
+        --setopt=updates-archive.pkg_gpgcheck=True --setopt=updates-archive.skip_if_unavailable=False)
+fi
+"${fedora[@]}" "${archive[@]}" install cockpit-bridge cockpit-system cockpit-ws cockpit-ws-selinux \
+    cockpit-networkmanager cockpit-podman cockpit-files cockpit-selinux cockpit-ostree "$audit"
 
 # An unavailable Fedora repository or a failed signature check stops the build.
 # Only a successful query with no native provider permits a vendor fallback.
@@ -61,5 +68,3 @@ fi
 test -f /usr/lib/systemd/system/tailscaled.service
 /usr/bin/tailscale version
 tailscaled --version
-mkdir -p /etc/systemd/system/multi-user.target.wants
-ln -sfn /usr/lib/systemd/system/tailscaled.service /etc/systemd/system/multi-user.target.wants/tailscaled.service

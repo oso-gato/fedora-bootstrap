@@ -5,14 +5,21 @@ COPY rootfs/ /
 ARG SEQUENCE
 RUN test -n "$SEQUENCE" && mkdir -p /usr/share/fedora-vps && \
     printf '%s\n' "$SEQUENCE" >/usr/share/fedora-vps/sequence
+# Cache and runtime files from RPM scriptlets do not belong in the OS.
 RUN --mount=type=bind,source=install-cockpit,target=/run/install-cockpit \
-    /usr/bin/bash /run/install-cockpit
+    --mount=type=tmpfs,target=/var/cache \
+    --mount=type=tmpfs,target=/var/lib/dnf \
+    /usr/bin/bash /run/install-cockpit && \
+    rm -rf /run/cockpit /run/dnf /run/tailscale && \
+    test ! -e /var/lib/tailscale/tailscaled.state && \
+    if [ -d /var/lib/tailscale ]; then rmdir /var/lib/tailscale; fi
 # CoreOS intentionally omits /etc/machine-id for Ignition. Write the links
 # explicitly so systemctl preset behavior in an unbooted image cannot drop them.
-RUN test -f /usr/lib/systemd/system/cockpit.socket && \
-    mkdir -p /etc/systemd/system/sockets.target.wants /etc/systemd/system/timers.target.wants && \
+RUN test -f /usr/lib/systemd/system/cockpit.socket && test -f /usr/lib/systemd/system/tailscaled.service && \
+    mkdir -p /etc/systemd/system/sockets.target.wants /etc/systemd/system/timers.target.wants /etc/systemd/system/multi-user.target.wants && \
     ln -sfn /dev/null /etc/systemd/system/zincati.service && \
     ln -sfn /dev/null /etc/systemd/system/bootc-fetch-apply-updates.timer && \
     ln -sfn /usr/lib/systemd/system/cockpit.socket /etc/systemd/system/sockets.target.wants/cockpit.socket && \
+    ln -sfn /usr/lib/systemd/system/tailscaled.service /etc/systemd/system/multi-user.target.wants/tailscaled.service && \
     ln -sfn /usr/lib/systemd/system/fedora-vps-image.timer /etc/systemd/system/timers.target.wants/fedora-vps-image.timer && \
     bootc container lint

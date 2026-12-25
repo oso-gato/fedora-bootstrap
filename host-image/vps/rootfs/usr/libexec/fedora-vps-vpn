@@ -14,24 +14,11 @@ scratch=
 cleanup() { if [[ -n $scratch ]]; then rm -rf -- "$scratch"; fi; }
 trap cleanup EXIT
 
-# Bootstrap 9b1b53e supplied a launcher earlier in PATH. Only amend the
-# original unmodified launcher. On stock boots the guard falls through.
-old=86f25d98030dfb4687d324f0992a90af23ad61cff153ec69e3f461e627ca9d1e
-if [[ -f $launcher && ! -L $launcher && $(sha256sum "$launcher") == "$old "* ]]; then
-    scratch=$(mktemp "$launcher.XXXXXXXX")
-    {
-        head -n1 "$launcher"
-        echo 'if [[ -x /usr/libexec/fedora-vps-vpn ]]; then exec /usr/bin/tailscale "$@"; fi'
-        tail -n+2 "$launcher"
-    } >"$scratch"
-    chmod 0755 "$scratch"
-    mv -T "$scratch" "$launcher"
-    scratch=
-    restorecon -F "$launcher"
-fi
-
 [[ ! -L $native && ! -L $native/tailscaled.state ]] || fail 'Unexpected symlink in native VPN state.'
-if [[ ! -s $native/tailscaled.state ]]; then
+if [[ -e $native/tailscaled.state ]]; then
+    [[ -f $native/tailscaled.state && -O $native/tailscaled.state && -s $native/tailscaled.state ]] ||
+        fail 'Review the existing native VPN state before continuing.'
+else
     volume=$(podman volume inspect --format '{{.Mountpoint}}' vps-tailscale-state) ||
         fail 'Cannot read the Bootstrap state volume. Recover from the console.'
     [[ $volume == /* && -d $volume && ! -L $volume && -f $volume/tailscaled.state && -s $volume/tailscaled.state ]] ||
@@ -52,4 +39,20 @@ if [[ ! -s $native/tailscaled.state ]]; then
     scratch=
 fi
 restorecon -RF "$native"
+
+# Bootstrap 9b1b53e supplied a launcher earlier in PATH. Only amend the
+# original unmodified launcher. On stock boots the guard falls through.
+old=86f25d98030dfb4687d324f0992a90af23ad61cff153ec69e3f461e627ca9d1e
+if [[ -f $launcher && ! -L $launcher && $(sha256sum "$launcher") == "$old "* ]]; then
+    scratch=$(mktemp "$launcher.XXXXXXXX")
+    {
+        head -n1 "$launcher"
+        echo 'if [[ -x /usr/libexec/fedora-vps-vpn ]]; then exec /usr/bin/tailscale "$@"; fi'
+        tail -n+2 "$launcher"
+    } >"$scratch"
+    chmod 0755 "$scratch"
+    restorecon -F "$scratch"
+    mv -T "$scratch" "$launcher"
+    scratch=
+fi
 touch "$marker"
