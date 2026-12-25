@@ -20,7 +20,12 @@ jobs:
           sudo apt-get -qq install -y bubblewrap
           host-image/tests/run
           python3 -B tests/coreos.py
-          sudo tests/coreos.sh
+          # Bubblewrap drops all capabilities. Give the isolated root
+          # a private checkout outside the runner's private home.
+          fixture=$(sudo mktemp -d)
+          trap 'sudo rm -r -- "$fixture"' EXIT
+          git archive HEAD | sudo tar --no-same-owner -xf - -C "$fixture"
+          sudo "$fixture/tests/coreos.sh"
       - name: Build and test the isolated OS candidate
         working-directory: host-image
         run: |
