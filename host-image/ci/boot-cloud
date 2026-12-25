@@ -50,13 +50,16 @@ ssh_authorized_keys:
 EOF
 cloud-localds seed.iso user-data
 port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
-if [[ ! -w /dev/kvm || ! -r /dev/kvm ]]; then
-    getfacl -p /dev/kvm > kvm.acl
-    sudo setfacl -m "u:$(id -u):rw" /dev/kvm
-fi
 # This disposable VM needs outbound access for signed Fedora packages and
 # official PXE artifacts. Its sole forwarded listener is host loopback.
 boot_vm() {
+    # Hosted workers can reset the device ACL while the first QEMU
+    # process is running. Restore the original permissions at exit.
+    if [[ ! -w /dev/kvm || ! -r /dev/kvm ]]; then
+        if [[ ! -f kvm.acl ]]; then getfacl -p /dev/kvm > kvm.acl; fi
+        sudo setfacl -m "u:$(id -u):rw" /dev/kvm
+    fi
+    [[ -r /dev/kvm && -w /dev/kvm ]]
     qemu-system-x86_64 -machine q35 -accel kvm -cpu host -smp 3 -m 9216 -display none -serial file:console \
         -drive file=instance.qcow2,format=qcow2,if=none,id=disk -device virtio-blk-pci,drive=disk,serial=FCOS_CI_ONLY \
         -drive file=seed.iso,media=cdrom,readonly=on,format=raw \
@@ -178,6 +181,7 @@ echo 'PASS signed Cloud to signed CoreOS, no local layering, VPN and rootless ho
 [[ -x ${VPS_TESTCONTROL:-} ]]
 first_image=$(remote /usr/local/bin/codex-box image)
 [[ $first_image =~ ^(sha256:)?[a-f0-9]{64}$ ]]
+remote 'test -x /usr/bin/skopeo && test -x /usr/local/bin/codex-box'
 remote 'sudo systemd-run --on-active=3s systemctl poweroff'
 wait "$pid"
 pid=''

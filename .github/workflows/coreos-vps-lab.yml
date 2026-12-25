@@ -36,8 +36,10 @@ jobs:
         run: |
           sudo apt-get -qq update
           sudo apt-get -qq install -y acl cloud-image-utils skopeo podman qemu-system-x86 qemu-utils
-          host-image/ci/build-controller "$RUNNER_TEMP/testnet" > "$RUNNER_TEMP/control-build.log" 2>&1 || { tail -25 "$RUNNER_TEMP/control-build.log"; exit 1; }
+          host-image/ci/build-controller "$RUNNER_TEMP/testnet" > "$RUNNER_TEMP/control-build.log" 2>&1 &
+          toolchain=$!
           host-image/ci/boot-cloud
+          wait "$toolchain" || { tail -25 "$RUNNER_TEMP/control-build.log"; exit 1; }
   verify-download:
     if: github.repository == 'oso-gato/fedora-bootstrap' && contains(github.event.head_commit.message, '[verify]')
     runs-on: ubuntu-24.04
