@@ -61,6 +61,23 @@ private_login() {
     [[ $logged_in == yes ]]
     if [[ $mode == stock && ${2:-} == installed ]]; then
         "${private[@]}" 'test -e /var/lib/codex-coreos/ready && test -x /usr/bin/skopeo && test -x /usr/local/bin/vps-image'
+        # The full installer lab has now disabled external routing. Exercise
+        # the real signed-release commands over the private connection and
+        # confirm an unreachable registry never stages a deployment.
+        if [[ ${VPS_TEST_OFFLINE_GATE:-} == 1 ]]; then
+            local command
+            for command in check switch; do
+                if answer=$("${private[@]}" timeout 125 /usr/local/bin/vps-image "$command" 2>&1); then
+                    echo "Unexpectedly accepted an offline $command"
+                    return 1
+                fi
+                printf '%s\n' "$answer" | tail -n 4
+                [[ $answer == *"ghcr.io"* ]]
+                if [[ $command == switch ]]; then [[ $answer == *"Verified private SSH"* ]]; fi
+                "${private[@]}" sudo bootc status --json | jq -e '.status.staged == null and .status.booted.image.image.image == "quay.io/fedora/fedora-coreos:stable"'
+                echo "PASS real vps-image $command refused an unreachable registry and left stock unchanged"
+            done
+        fi
     elif [[ $mode == stock ]]; then
         # The offline lab deliberately omits Codex setup, so the real verifier
         # must stop at the readiness check after the VPN preflight succeeds.

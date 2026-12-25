@@ -25,6 +25,28 @@ are independent optional Podman workloads.
 
 ## Install Fedora CoreOS
 
+**After a signed release is available**, start with **one script paste**
+in Hostinger's Fedora Cloud root terminal. Answer two prompts separately.
+Paste your **SSH public key**, then type `BOOT LIVE` after reviewing the
+plan. Never paste a private key or a Tailscale token into that block.
+
+There are **five stages** in all. Have an SSH client ready before the
+first paste. The web terminal alone cannot complete this installation.
+
+| Stage | Where you work | What you do |
+|---|---|---|
+| 1 | Cloud root terminal | Paste the block below, enter the public key and confirm the RAM boot. The disk still contains Cloud. |
+| 2 | SSH to the public address as `core` | Check the live system and confirm the disk-specific erase phrase. Reboot only after success. |
+| 3 | SSH to the public address as `core` again | Check stock CoreOS, join Tailscale and verify `codex-box`. |
+| 4 | New SSH connection over Tailscale | Verify the signed VPS image, stage it, check the digest and reboot. |
+| 5 | Reconnect over Tailscale | Check native Tailscale and the OS, set the Cockpit password and open the private browser tunnel. |
+
+The normal path changes systems three times. Cloud hands over to RAM,
+then you reboot into stock CoreOS and finally into the custom image.
+Only the separate erase confirmation in stage 2 starts disk replacement.
+There is no Ignition file to paste. The script builds both files from
+this machine and your public key.
+
 Use a **fresh, disposable x86-64 KVM VPS**. This is a self-managed route.
 [Read the provider limitations, recovery steps and test scope](COREOS.md)
 before using it. A real Hostinger installation remains unverified.
@@ -114,14 +136,25 @@ From your device, verify the installed system's new fingerprint too.
 ssh -o HostKeyAlias=VPS_IP-coreos-installed core@VPS_IP
 ```
 
-In the installed VPS shell run the following. Enter a Tailscale auth key
-at the hidden prompt or press Enter for browser login. Approve the node
-in your tailnet if required. The initial agent image build can take time.
+Check the installed system first. Expect Fedora CoreOS and `Enforcing`.
 
 ```sh
 grep PRETTY_NAME /etc/os-release
 getenforce
+```
+
+Run the next command **on its own**. Enter a Tailscale auth key at the
+hidden prompt or press Enter for browser login. Approve the node in your
+tailnet if required. Keep the printed private address for stage 4.
+
+```sh
 sudo tailscale join
+```
+
+Wait for enrollment to finish before running the remaining checks.
+The initial agent image build can take time.
+
+```sh
 sudo systemctl start codex-firstboot.service
 systemctl is-active zincati.service vps-tailscale.service
 systemctl --user is-active codex-box-checks.service codex-box-refresh.timer
@@ -129,11 +162,10 @@ podman info --format '{{.Host.Security.Rootless}}'
 codex-box image
 ```
 
-Expect Fedora CoreOS, `Enforcing`, a tailnet address, four active services,
-`true` and an image ID. [Troubleshooting and updates](COREOS.md#recovery).
-From another terminal use `ssh core@100.x.y.z` with the printed address
-and the same installed host fingerprint. OpenSSH authenticates your key
-over the tailnet. Keep Tailscale SSH off in the VPN container.
+Expect four active services, `true` and an image ID.
+[Troubleshooting and updates](COREOS.md#recovery). In stage 4, check
+that the fingerprint matches the installed host. OpenSSH authenticates
+your key over the tailnet. Keep Tailscale SSH off in the VPN container.
 Keep the provider console available and leave the trusted-IP fallback in place until the final private login succeeds.
 
 For an independent check from a trusted Bootstrap checkout on your
@@ -196,8 +228,8 @@ Repeat the [host check](tests/coreos-host.sh) from your checkout over
 the private connection. After a successful new private login, close
 public SSH in the provider firewall. Keep independent recovery access.
 
-Set a local web password with `sudo passwd core` in the private shell.
-SSH remains key-only. On your client run
+Set the local password for `core` with `sudo passwd core` in the private
+shell. Use it to sign in to Cockpit. SSH remains key-only. On your client run
 
 ```sh
 ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:9090:127.0.0.1:9090 core@100.x.y.z

@@ -32,6 +32,8 @@ jobs:
         env:
           VPS_CI_ENVIRONMENT: ${{ runner.environment }}
           VPS_TEST_BROWSER: "1"
+          VPS_TEST_NETWORK: routed
+          VPS_TEST_OFFLINE_GATE: "1"
           VPS_TEST_REF: codex/coreos-vps-build-20261225
           VPS_CLOUD_ARCHIVE: ${{ runner.temp }}/candidate/fedora-vps.oci.tar
           VPS_TESTCONTROL: ${{ runner.temp }}/testnet/testcontrol

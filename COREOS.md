@@ -78,6 +78,27 @@ recovery deployment when you later select the signed VPS image.
    login and fingerprint display. GRUB keeps Fedora's configuration.
    The journal may suggest `--console`, which would also rewrite GRUB.
 
+## Which Ignition file provisions the VPS
+
+The [root block](README.md#install-fedora-coreos) generates two private
+Ignition 3.5.0 files every time it prepares a boot. It reads the current
+network, disk and operator key. A plan name such as KVM 4 cannot supply
+these values. A reset can change them, so generate the files again.
+
+- `live.ign` configures the RAM installer with a public key, disk and network
+  identity, the installation command and a copy of `host.ign` with its
+  SHA-256 checksum. It has no unattended disk writer.
+- `host.ign` provisions the stock recovery system on the first installed
+  boot. It supplies the network profile, local launchers, first-boot agent
+  service, stock VPN and the verifier for the signed custom image. Those
+  files persist across the OS switch and rollback. The custom image starts
+  native Tailscale and suppresses the stock VPN container.
+
+Ignition does not run again when bootc changes deployments. The temporary
+Cloud directory is removed after kernel staging or a plan-only check.
+No reusable personal Ignition file ships in the public OS image.
+A standalone test disk uses a separate, disposable login fixture.
+
 ## What runs on CoreOS
 
 | Component | Location and responsibility |
