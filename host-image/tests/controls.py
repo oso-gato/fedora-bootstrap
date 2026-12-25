@@ -20,6 +20,11 @@ with TemporaryDirectory() as directory:
 set -eu
 cmd=${0##*/}
 echo "$cmd $*" >>"$STATE/log"
+if [[ $cmd == cosign && $1 == verify || $cmd == skopeo && $1 == inspect && ${!#} == *:build-9001 ]]; then
+    [[ $DOCKER_CONFIG == */public && $REGISTRY_AUTH_FILE == "$DOCKER_CONFIG/config.json" ]]
+    [[ $(cat "$REGISTRY_AUTH_FILE") == '{"auths":{}}' ]]
+    [[ $CASE != private ]] || exit 1
+fi
 case "$cmd $1" in
     'sudo '*) exec "$@" ;;
     'bootc status')
@@ -95,7 +100,7 @@ esac
         assert "systemctl reboot" not in log and "--apply" not in log
         if pub:
             assert log.count("skopeo copy") == (2 if expect and case != "same" else
-                                                1 if case in ("changed_remote", "unsigned") else 0), log
+                                                1 if case in ("changed_remote", "unsigned", "private") else 0), log
             assert ("cosign sign" in log) == (case in ("new", "changed", "unsigned")), log
             assert "podman build" not in log
             if log.count("skopeo copy") == 2:
@@ -123,5 +128,5 @@ esac
     run("switch", "ambiguous", False)
     run("switch", "pinfail", False)
     run("switch", "failed", False)
-    for name in ("new", "changed", "same", "denied", "unsigned", "missing", "corrupt", "changed_remote"):
+    for name in ("new", "changed", "same", "denied", "unsigned", "missing", "corrupt", "changed_remote", "private"):
         run("publish", name, name in ("new", "changed", "same"))

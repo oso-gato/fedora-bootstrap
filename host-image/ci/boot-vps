@@ -1,7 +1,14 @@
 #!/usr/bin/env bash
 # Run only on an isolated Linux worker. All disk writes target a temporary VM.
 set -Eeuo pipefail
-[[ $EUID != 0 && $# == 1 && $1 == localhost/oso-gato/vps:test ]] || exit 2
+[[ $EUID != 0 && $# == 1 ]] || exit 2
+case $1 in
+    localhost/oso-gato/vps:test) source_image="containers-storage:$1" ;;
+    oci-archive:/*)
+        [[ -f ${1#oci-archive:} && ${TESTED_MANIFEST:-} =~ ^sha256:[0-9a-f]{64}$ ]] || exit 2
+        source_image=$1 ;;
+    *) exit 2 ;;
+esac
 ci=$(dirname "$(realpath "$0")")
 bootstrap=$(realpath "$ci/../..")
 [[ -f $bootstrap/coreos/vps-tailscale.container ]] || { echo 'Use the integrated Bootstrap checkout.' >&2; exit 1; }
@@ -74,7 +81,12 @@ wait_boot() {
 wait_boot
 ssh_lab 'set -e; grep ^PRETTY_NAME /etc/os-release; test -x /usr/local/bin/vps-image; sudo bootc status'
 ssh_lab 'sudo install -d -m700 /var/tmp/vps-lab && sudo systemctl stop zincati.service'
-sudo skopeo copy --quiet "containers-storage:$1" "oci:$lab/os"
+if [[ $source_image == oci-archive:* ]]; then
+    skopeo copy --quiet --preserve-digests "$source_image" "oci:$lab/os"
+    [[ $(jq -er '.manifests[0].digest' os/index.json) == "$TESTED_MANIFEST" ]]
+else
+    sudo skopeo copy --quiet "$source_image" "oci:$lab/os"
+fi
 sudo tar -cf - os | ssh_lab 'sudo tar -xf - -C /var/tmp/vps-lab'
 sudo podman build --pull=missing --layers=false --force-rm -t localhost/vps-tailscale:1 \
     -f "$bootstrap/coreos/Tailscale.Containerfile" "$bootstrap/coreos"

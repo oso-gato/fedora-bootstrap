@@ -87,7 +87,10 @@ inventory leaves the current release in place.
    from GitHub's OIDC issuer and a signature marked `profile=vps`.
 
 The public repository and GHCR package have independent visibility.
-Verify anonymous pulls and signatures after the first publication. No
+The release job checks the candidate and signature without the publisher's
+credentials before advancing the channel. If the first GHCR package is
+private, the job stops until its owner selects public visibility. CI never
+changes package visibility. Verify access again from a clean client. No
 host credentials are needed for CI. The custom image masks Zincati and
 the generic bootc timer to prevent competing updates. Stock continues
 using Zincati. Monitor failed or disabled workflow runs. Until a new

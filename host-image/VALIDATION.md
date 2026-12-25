@@ -19,10 +19,10 @@ tailnet, VPS disk, Strix machine, registry package or release was modified.
 - The built OS passed `bootc container lint`, service, package and Cockpit
   page manifest checks. The native daemon started with temporary in-memory
   state and reported that no user was enrolled.
-- The offline suites passed 29 updater and publication checks, 17 package
+- The offline suites passed 30 updater and publication checks, 17 package
   selection cases and 11 migration tests. They use test doubles to exercise
   failure paths such as invalid signatures, a pending update, a stale
-  sequence, a changed upload, unsafe state and interrupted migration.
+  sequence, a changed upload, private registry access, unsafe state and interrupted migration.
 - An additional three independent two-node Linux namespace tests used
   Tailscale 1.106.6 from its signed upstream RPM, a local upstream test
   controller and the real migration helper. Both nodes retained connectivity

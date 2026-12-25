@@ -24,6 +24,11 @@ elif ! grep -Eiq 'MANIFEST_UNKNOWN|manifest unknown|NAME_UNKNOWN|name unknown' "
     cat "$tmp/err" >&2
     exit 1
 fi
+# Bootstrap has no registry credentials. Verify what the VPS can actually
+# read without using the runner's authenticated Docker configuration.
+mkdir -m700 "$tmp/public"
+printf '{"auths":{}}\n' >"$tmp/public/config.json"
+anonymous=(env "DOCKER_CONFIG=$tmp/public" "REGISTRY_AUTH_FILE=$tmp/public/config.json")
 if [[ $profile == vps ]]; then
     # Copy the exact archive booted by QEMU. No further builds or retagging
     # may alter the manifest between system tests and signature verification.
@@ -34,8 +39,12 @@ if [[ $profile == vps ]]; then
     [[ $(skopeo inspect --raw "oci-archive:$archive" | sha256sum | cut -d' ' -f1) == "${digest#sha256:}" ]]
     skopeo copy --authfile "$auth" --retry-times=3 --preserve-digests \
         "oci-archive:$archive" "docker://$reference:build-$sequence"
-    [[ $(skopeo inspect --authfile "$auth" --raw "docker://$reference:build-$sequence" |
-          sha256sum | cut -d' ' -f1) == "${digest#sha256:}" ]]
+    if ! "${anonymous[@]}" skopeo inspect --authfile "$tmp/public/config.json" --retry-times=3 \
+            --raw "docker://$reference:build-$sequence" >"$tmp/candidate"; then
+        echo 'Anonymous pull failed. Check GHCR package visibility before retrying. Stable was not changed.' >&2
+        exit 1
+    fi
+    [[ $(sha256sum "$tmp/candidate" | cut -d' ' -f1) == "${digest#sha256:}" ]]
 else
     sudo podman push --authfile "$auth" --format oci --digestfile "$tmp/digest" \
         "localhost/oso-gato/$profile:test" "docker://$reference:build-$sequence"
@@ -43,7 +52,7 @@ else
     [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
 fi
 cosign sign --yes --annotations "profile=$profile" "$reference@$digest"
-cosign verify --certificate-identity "$workflow" --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+"${anonymous[@]}" cosign verify --certificate-identity "$workflow" --certificate-oidc-issuer https://token.actions.githubusercontent.com \
     --annotations "profile=$profile" "$reference@$digest" >/dev/null
 # Stable only moves once the new, immutable manifest has passed verification.
 skopeo copy --authfile "$auth" --retry-times=3 --preserve-digests \
