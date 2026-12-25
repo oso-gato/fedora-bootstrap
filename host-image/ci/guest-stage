@@ -3,23 +3,14 @@
 set -euo pipefail
 cd /var/tmp/vps-lab
 [[ $(systemd-detect-virt --vm) =~ ^(kvm|qemu)$ && $(getenforce) == Enforcing ]]
-[[ -d os/blobs && -s coreos/vps-tailscale.container && ! -e /usr/libexec/fedora-vps-vpn ]]
+[[ -d os/blobs && -s /etc/containers/systemd/vps-tailscale.container && ! -e /usr/libexec/fedora-vps-vpn ]]
 trap 'echo "Guest staging failed, line $LINENO"; journalctl -n 20 -u vps-tailscale --no-pager' ERR
 bootc status --json | jq -er '.status.booted.image.imageDigest' > before
 # No automated OS pulls in the isolated guest. Use only our local OCI layout.
 touch /var/lib/fedora-vps-image.hold
-install -D -m755 coreos/tailscale /var/usrlocal/bin/tailscale
-install -D -m644 coreos/vps-tailscale.container /etc/containers/systemd/vps-tailscale.container
-restorecon -RF /var/usrlocal/bin /etc/containers/systemd
-# Reuse the candidate's signed Tailscale binaries for the old-style service.
-# This exercises the stock Quadlet, its mount, and the new migration path.
-skopeo copy --quiet "oci:$PWD/os" containers-storage:localhost/os-base:lab
-podman build --pull=never --network=none -t localhost/vps-tailscale:1 -f - . <<'FILE'
-FROM localhost/os-base:lab
-LABEL io.codex-box.vpn="1"
-ENTRYPOINT ["/bin/sh","-c","exec tailscaled --no-logs-no-support --tun=tailscale0 --state=/var/lib/tailscale/tailscaled.state --socket=/run/tailscale/tailscaled.sock"]
-FILE
-systemctl daemon-reload
+podman image exists localhost/vps-tailscale:1
+test -x /usr/local/libexec/fedora-vps-image
+touch ready
 systemctl start vps-tailscale.service
 for _ in {1..40}; do
     if /usr/local/bin/tailscale status --json 2>/dev/null | jq -e '.BackendState=="NeedsLogin"' >/dev/null; then break; fi

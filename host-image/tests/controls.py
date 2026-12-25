@@ -1,0 +1,111 @@
+"""Offline tests run only copies of the publisher and host updater against local command doubles."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from hashlib import sha256
+import os
+import subprocess
+
+root = Path(__file__).resolve().parents[1]
+image = "ghcr.io/oso-gato/fedora-host-images/vps"
+reference = image + "@sha256:" + sha256(b"manifest").hexdigest()
+with TemporaryDirectory() as directory:
+    lab = Path(directory)
+    (lab / "os-release").write_text("ID=fedora\nVARIANT_ID=coreos\n")
+    (lab / "sequence").write_text("7001\n")
+    (lab / "ready").touch()
+    (lab / "ostree-booted").touch()
+    (lab / "oso-gato-vps.inputs").write_text("1"*64 + "\n")
+    fixture = lab / "fixture"
+    fixture.write_text(r"""#!/usr/bin/env bash
+set -eu
+cmd=${0##*/}
+echo "$cmd $*" >>"$STATE/log"
+case "$cmd $1" in
+    'sudo '*) exec "$@" ;;
+    'bootc status')
+        old=quay.io/fedora/fedora-coreos:stable
+        [[ $CASE != foreign ]] || old=other
+        [[ $ROLE != update ]] || old="$IMAGE@sha256:0000"
+        stage=null
+        if [[ -f $STATE/staged || $CASE == pending ]]; then
+            stage="{\"image\":{\"imageDigest\":\"${TARGET##*@}\"}}"
+        fi
+        order=default
+        [[ $CASE != rollback ]] || order=rollback
+        echo "{\"spec\":{\"bootOrder\":\"$order\"},\"status\":{\"booted\":{\"image\":{\"image\":{\"image\":\"$old\"},\"imageDigest\":\"sha256:0000\"}},\"staged\":$stage}}"
+        ;;
+    'bootc switch') [[ $2 == "$TARGET" && $CASE != failed ]] && touch "$STATE/staged" ;;
+    'systemctl stop'|'systemctl start') ;;
+    'rpm-ostree status')
+        if [[ $CASE == ambiguous ]]; then echo '{"deployments":[]}'; else
+            echo '{"deployments":[{"booted":false},{"booted":true}]}'
+        fi ;;
+    'ostree admin') [[ $* == "admin pin 1" && $CASE != pinfail ]] ;;
+    'podman run'|'cosign verify') [[ $CASE != unsigned && " $* " == *" --annotations profile=vps "* && " $* " == *" --certificate-identity https://github.com/oso-gato/fedora-bootstrap/.github/workflows/images.yml@refs/heads/main "* && " $* " == *" --certificate-oidc-issuer https://token.actions.githubusercontent.com "* && ${!#} == "$TARGET" ]] ;;
+    'skopeo inspect')
+        if [[ " $* " == *" --raw "* ]]; then printf manifest;exit;fi
+        [[ $CASE != new ]] || { echo 'manifest unknown' >&2;exit 1; }
+        [[ $CASE != denied ]] || { echo denied >&2;exit 1; }
+        profile=vps; seq=8001; inputs=0
+        [[ $CASE != wrong ]] || profile=strix
+        [[ $CASE != stale ]] || seq=6001
+        [[ $CASE != same ]] || inputs=$(cat "$STATE/oso-gato-vps.inputs")
+        echo "{\"architecture\":\"amd64\",\"os\":\"linux\",\"config\":{\"Labels\":{\"containers.bootc\":\"1\",\"io.oso-gato.profile\":\"$profile\",\"io.oso-gato.sequence\":\"$seq\",\"io.oso-gato.inputs\":\"$inputs\"}}}"
+        ;;
+    'podman build'|'cosign sign'|'skopeo copy') ;;
+    'podman push') while [[ $1 != --digestfile ]]; do shift;done;printf '%s' "${TARGET##*@}" >"$2" ;;
+    *) exit 8 ;;
+esac
+""")
+    fixture.chmod(0o755)
+    for tool in ("podman", "skopeo", "cosign", "sudo", "bootc", "systemctl", "ostree", "rpm-ostree"):
+        (lab / tool).symlink_to(fixture)
+    host = (root / "vps/rootfs/usr/libexec/fedora-vps-image").read_text()
+    host = host.replace("export PATH=/usr/bin:/usr/sbin", 'export PATH="$STATE:/usr/bin:/usr/sbin"')
+    for name in ("/run/", "/etc/", "/usr/share/fedora-vps/", "/var/lib/codex-coreos/", "/var/lib/", "/usr/lib/"):
+        host = host.replace(name, str(lab) + "/")
+    host = host.replace("$EUID == 0", "1 == 1").replace("$(getenforce)", "Enforcing")
+    publisher = (root / "ci/publish").read_text().replace("/run/oso-gato-", str(lab) + "/oso-gato-")
+
+    def run(role, case, expect):
+        for f in ("log", "staged", "fedora-vps-image.hold"):
+            (lab / f).unlink(missing_ok=True)
+        if case == "hold":
+            (lab / "fedora-vps-image.hold").touch()
+        pub = role == "publish"
+        cmd = ["bash", "-c", publisher if pub else host, "test"] + (["vps", "9001"] if pub else [role])
+        env = dict(STATE=directory, PATH=f"{lab}:/usr/bin:/bin", CASE=case, ROLE=role,
+                   IMAGE=image, TARGET=reference, DOCKER_CONFIG=directory, GITHUB_REF="refs/heads/main",
+                   GITHUB_REPOSITORY="oso-gato/fedora-bootstrap", GITHUB_EVENT_NAME="schedule")
+        res = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=10)
+        log = (lab / "log").read_text()
+        assert (res.returncode == 0) == expect, (role, case, res.stderr, log)
+        assert "systemctl reboot" not in log and "--apply" not in log
+        if pub:
+            assert ("skopeo copy" in log) == (case in ("new", "changed")), log
+            if "skopeo copy" in log:
+                assert log.index("cosign sign") < log.index("cosign verify") < log.index("skopeo copy")
+                assert "docker://" + reference in log
+        else:
+            assert ("bootc switch" in log) == (case in ("ok", "failed") and role != "check"), log
+            if "bootc switch" in log:
+                assert log.index("podman run") < log.index("bootc switch")
+                assert "bootc switch " + reference in log
+            assert ("systemctl start --no-block zincati.service" in log) == (case in ("failed", "pinfail", "ambiguous"))
+            assert ("ostree admin pin 1" in log) == (role == "switch" and case in ("ok", "failed", "pinfail"))
+        print("PASS", role, case)
+
+    for action in ("switch", "check", "update"):
+        run(action, "ok", True)
+        run(action, "unsigned", False)
+        run(action, "wrong", False)
+        run(action, "pending", action == "update")
+        run(action, "rollback", action == "update")
+    run("update", "stale", False)
+    run("update", "hold", True)
+    run("switch", "foreign", False)
+    run("switch", "ambiguous", False)
+    run("switch", "pinfail", False)
+    run("switch", "failed", False)
+    for name in ("new", "changed", "same", "denied", "unsigned"):
+        run("publish", name, name in ("new", "changed", "same"))

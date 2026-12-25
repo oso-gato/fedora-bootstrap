@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+set -euo pipefail
+[[ $# == 2 && $1 == @(vps|strix) && $2 =~ ^[1-9][0-9]{0,14}$ ]]
+[[ $GITHUB_REPOSITORY == oso-gato/fedora-bootstrap && $GITHUB_REF == refs/heads/main ]]
+[[ $GITHUB_EVENT_NAME == @(push|schedule|workflow_dispatch) ]]
+profile=$1 sequence=$2
+reference=ghcr.io/oso-gato/fedora-host-images/$profile
+workflow=https://github.com/oso-gato/fedora-bootstrap/.github/workflows/images.yml@refs/heads/main
+auth=$DOCKER_CONFIG/config.json
+read -r inputs <"/run/oso-gato-$profile.inputs"
+[[ $inputs =~ ^[0-9a-f]{64}$ ]]
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+if skopeo inspect --authfile "$auth" --retry-times=3 --config "docker://$reference:stable" >"$tmp/prev" 2>"$tmp/err"; then
+    previous=$(jq -er '.config.Labels["io.oso-gato.sequence"]' "$tmp/prev")
+    [[ $previous =~ ^[1-9][0-9]{0,14}$ && $sequence -gt $previous ]] || {
+        echo 'Refusing to replace a newer release.' >&2; exit 1;
+    }
+    if [[ $(jq -r '.config.Labels["io.oso-gato.inputs"]' "$tmp/prev") == "$inputs" ]]; then
+        echo 'Base, recipe and installed RPMs unchanged. Keeping the current release.'
+        exit 0
+    fi
+elif ! grep -Eiq 'MANIFEST_UNKNOWN|manifest unknown|NAME_UNKNOWN|name unknown' "$tmp/err"; then
+    cat "$tmp/err" >&2
+    exit 1
+fi
+# Metadata only. The tested filesystem remains identical.
+printf 'FROM localhost/oso-gato/%s:test\nLABEL io.oso-gato.inputs="%s"\n' "$profile" "$inputs" >"$tmp/Containerfile"
+sudo podman build --format oci --pull=never --layers=false -t "localhost/oso-gato/$profile:release" "$tmp"
+sudo podman push --authfile "$auth" --format oci --digestfile "$tmp/digest" \
+    "localhost/oso-gato/$profile:release" "docker://$reference:build-$sequence"
+digest=$(sudo cat "$tmp/digest")
+[[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+cosign sign --yes --annotations "profile=$profile" "$reference@$digest"
+cosign verify --certificate-identity "$workflow" --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+    --annotations "profile=$profile" "$reference@$digest" >/dev/null
+# Stable only moves once the new, immutable manifest has passed verification.
+skopeo copy --authfile "$auth" --retry-times=3 --preserve-digests \
+    "docker://$reference@$digest" "docker://$reference:stable"
+[[ $(skopeo inspect --authfile "$auth" --raw "docker://$reference:stable" | sha256sum | cut -d' ' -f1) == "${digest#sha256:}" ]]
+printf 'Published %s at %s\n' "$reference:stable" "$digest"

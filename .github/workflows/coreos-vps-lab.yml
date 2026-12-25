@@ -13,11 +13,18 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+      - name: Check image policy and Bootstrap installer
+        run: |
+          set -euo pipefail
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y bubblewrap
+          host-image/tests/run
+          python3 -B tests/coreos.py
+          sudo tests/coreos.sh
       - name: Build and test the isolated OS candidate
         working-directory: host-image
         run: |
           set -euo pipefail
-          sudo apt-get -qq update
           sudo apt-get -qq install -y acl skopeo podman qemu-system-x86 qemu-utils
           sudo ci/build vps 1 "$GITHUB_SHA"
       - name: Boot stock CoreOS, switch, test and roll back in QEMU
@@ -32,7 +39,7 @@ jobs:
           image=localhost/oso-gato/vps:test
           mv "$RUNNER_TEMP/fedora-vps.oci.tar" .
           sudo podman run --rm --network none --pull=never "$image" rpm -qa | sort > packages.txt
-          sudo skopeo inspect 'oci-archive:fedora-vps.oci.tar' > image.json
+          skopeo inspect 'oci-archive:fedora-vps.oci.tar' > image.json
           sha256sum fedora-vps.oci.tar packages.txt image.json | tee SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

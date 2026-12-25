@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$(realpath "$0")")/.."
+shellcheck ci/{import-fcos,build,publish,test-vps,boot-vps,guest-stage,guest-test} vps/{install-cockpit,rootfs/usr/libexec/fedora-vps-image,rootfs/usr/libexec/fedora-vps-vpn}
+command -v jq >/dev/null
+grep -Fxq 'ListenStream=127.0.0.1:9090' vps/rootfs/etc/systemd/system/cockpit.socket.d/10-loopback.conf
+grep -Fxq 'ListenStream=' vps/rootfs/etc/systemd/system/cockpit.socket.d/10-loopback.conf
+for key in ci/keys/*; do
+    case $key in
+        *44-primary) expected=36F612DCF27F7D1A48A835E4DBFCF71C6D9F90A6 ;;
+        *45-primary) expected=4F50A6114CD5C6976A7F1179655A4B02F577861E ;;
+        *46-primary) expected=D924B10D3E810DABDD8B56B596E7E91491211FCE ;;
+        *) exit 1 ;;
+    esac
+    [[ $(gpg --batch --show-keys --with-colons "$key" | awk -F: '$1=="fpr"{print $10;exit}') == "$expected" ]]
+done
+python3 -B tests/controls.py
+python3 -B tests/packages.py
+python3 -B tests/vpn.py
