@@ -122,17 +122,32 @@ isolation=off launch 16384 -fw_cfg name=opt/com.coreos/config,file=native.ign "$
 wait_boot
 ssh_lab sudo bash -seu <<'GUEST'
 set -o pipefail
+trap 'echo "First custom boot failed at guest line $LINENO"; systemctl --failed --no-pager; lsblk -brno NAME,SIZE' ERR
+printf 'Guest host %s, CPUs %s, boot stamp %s, Tailscale path %s\n' \
+    "$(hostname)" "$(nproc)" "$(test -e /boot/ignition.firstboot && echo present || echo removed)" "$(command -v tailscale)"
 [[ $(hostname) == raw-vps && $(getenforce) == Enforcing && $(nproc) == 4 ]]
 [[ $(blockdev --getsize64 /dev/vda) == 200000000000 ]]
+# First SSH availability can precede final first-boot cleanup.
+for _ in {1..90}; do [[ -e /boot/ignition.firstboot ]] || break; sleep 1; done
 [[ ! -e /boot/ignition.firstboot && ! -e /etc/containers/systemd/vps-tailscale.container ]]
 [[ ! -e /var/lib/fedora-vps-vpn.imported && ! -e /usr/local/bin/tailscale ]]
-[[ $(command -v tailscale) == /usr/bin/tailscale && -x /usr/local/bin/vps-image ]]
+# Fedora 42+ maps sbin into bin. Compare the resolved executable.
+[[ $(realpath -e "$(command -v tailscale)") == /usr/bin/tailscale && -x /usr/local/bin/vps-image ]]
 [[ $(lsblk -bnro SIZE /dev/vda4) -gt 190000000000 ]]
 rpm-ostree status --json | jq -e '.deployments|length == 1 and .[0].booted and .[0].unlocked=="none" and (.[0].packages|length)==0'
 for unit in cockpit.socket tailscaled.service fedora-vps-image.timer; do
+    for _ in {1..45}; do
+        systemctl is-active --quiet "$unit" && break
+        systemctl is-failed --quiet "$unit" && break
+        sleep 1
+    done
     systemctl is-active "$unit" || { journalctl -b -u "$unit" --no-pager -n 25; exit 1; }
 done
 [[ $(ss -H -lnt 'sport = :9090' | awk '{print $4}') == 127.0.0.1:9090 ]]
+for _ in {1..30}; do
+    if /usr/bin/tailscale status --json 2>/dev/null | jq -e '.BackendState=="NeedsLogin"' >/dev/null; then break; fi
+    sleep 1
+done
 /usr/bin/tailscale status --json | jq -e '.BackendState=="NeedsLogin" and (.Self.ID // "")==""'
 ip link show tailscale0 >/dev/null
 rpm -q cockpit-system cockpit-files cockpit-podman cockpit-networkmanager cockpit-selinux cockpit-ostree tailscale
@@ -147,6 +162,7 @@ sudo podman build --pull=missing --layers=false --force-rm -t localhost/vps-tail
 ssh_lab 'sudo sha256sum --check --quiet -' <native-files.sha256
 ssh_lab bash -seu <<'AGENT'
 set -o pipefail
+trap 'echo "Agent check failed at guest line $LINENO"; systemctl status --no-pager -n 8 codex-firstboot.service' ERR
 systemctl is-enabled codex-firstboot.service
 for _ in {1..270}; do
     if [[ -e /var/lib/codex-coreos/ready ]]; then break; fi
