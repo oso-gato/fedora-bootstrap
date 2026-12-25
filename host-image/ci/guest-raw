@@ -1,0 +1,51 @@
+#!/usr/bin/bash
+# Input for a disposable FCOS build VM only. Its second disk was just
+# created by boot-raw. There is no caller-supplied device or mount point.
+set -Eeuo pipefail
+[[ $EUID == 0 && $# == 0 && $(systemd-detect-virt --vm) == kvm && $(getenforce) == Enforcing ]]
+[[ -e /run/ostree-booted && -e /run/vps-raw-builder && -d /var/tmp/candidate/blobs ]]
+[[ $(cat /sys/block/vda/serial) == FCOS_LAB_BUILDER && $(cat /sys/block/vdb/serial) == FCOS_LAB_BLANK ]]
+[[ $(blockdev --getsize64 /dev/vdb) == 10737418240 && $(blockdev --getss /dev/vdb) == 512 ]]
+[[ $(lsblk --noheadings -rpo NAME /dev/vdb) == /dev/vdb && -z $(lsblk -dnro MOUNTPOINTS /dev/vdb) ]]
+[[ -z $(wipefs -n --noheadings -o TYPE /dev/vdb) ]]
+for command in sgdisk mkfs.fat mkfs.ext4 mkfs.xfs setfiles bootc; do command -v "$command"; done
+manifest=$(jq -er '.manifests[0].digest' /var/tmp/candidate/index.json)
+[[ $manifest =~ ^sha256:[0-9a-f]{64}$ ]]
+trap 'echo "Image assembly failed on line $LINENO" >&2' ERR
+# Fedora's x86-64 CoreOS layout and first-boot filesystem identifiers.
+# Leave free space after the initial root for FCOS's own GPT growth.
+sgdisk -U 00000000-0000-4000-a000-000000000001 \
+    -n 1:0:+1M -t 1:ef02 -c 1:BIOS-BOOT \
+    -n 2:0:+127M -t 2:ef00 -c 2:EFI-SYSTEM \
+    -n 3:0:+384M -t 3:BC13C2FF-59E6-4262-A352-B275FD6F7172 -c 3:boot \
+    -n 4:0:+8G -t 4:4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709 -c 4:root /dev/vdb
+udevadm settle
+test -b /dev/vdb4
+mkfs.fat -n EFI-SYSTEM -i 7B7795E7 /dev/vdb2
+mkfs.ext4 -q -L boot -U 96d15588-3596-4b3c-adca-a2ff7279ea63 -O metadata_csum_seed /dev/vdb3
+mkfs.xfs -q -L root -d agcount=2 -m uuid=910678ff-f77e-4a7d-8d53-86f2ac47a823 /dev/vdb4
+target=$(mktemp -d /var/tmp/blank.XXXXXXXX)
+mount /dev/vdb4 "$target"
+mkdir "$target/boot"
+setfiles -F -r "$target" /etc/selinux/targeted/contexts/files/file_contexts "$target"
+mount /dev/vdb3 "$target/boot"
+mkdir "$target/boot/efi"
+setfiles -F -r "$target" /etc/selinux/targeted/contexts/files/file_contexts "$target/boot"
+mount /dev/vdb2 "$target/boot/efi"
+# Match Fedora's osbuild stage. The local source was verified by digest.
+# The test origin deliberately points at no published registry channel.
+# shellcheck disable=SC2016 # The first-boot variable is expanded by GRUB.
+bootc install to-filesystem --source-imgref oci:/var/tmp/candidate \
+    --target-imgref "localhost/oso-gato/vps-lab@$manifest" --skip-fetch-check \
+    --generic-image --skip-finalize --bootupd-skip-boot-uuid --root-mount-spec= --boot-mount-spec= \
+    --karg='$ignition_firstboot' --karg=ignition.platform.id=qemu --karg=mitigations=auto,nosmt \
+    --karg=console=tty0 --karg=console=ttyS0,115200n8 "$target"
+touch "$target/boot/ignition.firstboot"
+ls -l "$target/boot/loader/entries/"
+grep '^options ' "$target"/boot/loader/entries/*.conf
+[[ ! -e $target/boot/ignition/config.ign ]]
+sync
+umount "$target/boot/efi"
+umount "$target/boot"
+umount "$target"
+echo "PASS cold raw image assembled on a blank VM disk from $manifest"

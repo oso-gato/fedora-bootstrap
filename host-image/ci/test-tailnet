@@ -27,19 +27,20 @@ start_tailnet() {
         --accept-dns=false --timeout=35s --hostname=test-peer --login-server=http://127.0.0.1:9911
 }
 private_login() {
-    local mode=$1 answer address key
+    local mode=$1 answer address key vpn=/usr/local/bin/tailscale
+    if [[ $mode == fresh || $mode == persisted ]]; then vpn=/usr/bin/tailscale; fi
     # Forward only the test coordinator and its TLS relay. The guest has no
     # outside route and never receives a real account or operator credential.
     ssh -fNM -S "$lab/$mode.sock" -i key -p "$port" -o BatchMode=yes -o IdentitiesOnly=yes \
         -o ExitOnForwardFailure=yes -o UserKnownHostsFile="$lab/known_hosts" -o StrictHostKeyChecking=yes \
         -R 127.0.0.1:9911:127.0.0.1:9911 -R "$relay:$relay" core@127.0.0.1
-    if [[ $mode == stock ]]; then
-        ssh_lab sudo /usr/local/bin/tailscale up --login-server=http://127.0.0.1:9911 --accept-dns=false --timeout=45s
+    if [[ $mode == stock || $mode == fresh ]]; then
+        ssh_lab sudo "$vpn" up --login-server=http://127.0.0.1:9911 --accept-dns=false --timeout=45s
     fi
-    ssh_lab 'sudo /usr/local/bin/tailscale wait --timeout=60s'
-    key=$(ssh_lab 'sudo /usr/local/bin/tailscale status --json' |
+    ssh_lab sudo "$vpn" wait --timeout=60s
+    key=$(ssh_lab sudo "$vpn" status --json |
         jq -er '.Self | select(.ID and .PublicKey and .TailscaleIPs[0]) | [.ID,.PublicKey,.TailscaleIPs[0]] | @tsv')
-    if [[ $mode == stock ]]; then printf '%s\n' "$key" >identity; fi
+    if [[ $mode == stock || $mode == fresh ]]; then printf '%s\n' "$key" >identity; fi
     [[ $(cat identity) == "$key" ]]
     address=$(cut -f3 identity)
     [[ $address =~ ^100\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
@@ -66,7 +67,7 @@ private_login() {
         if answer=$("${private[@]}" /usr/local/bin/vps-image switch 2>&1); then return 1; fi
         printf '%s\n' "$answer"
         [[ $answer == *"Verified private SSH"* && $answer == *"Finish Bootstrap first"* ]]
-    elif [[ $mode == native ]]; then
+    elif [[ $mode == native || $mode == fresh ]]; then
         "${private[@]}" 'curl -fsS http://127.0.0.1:9090/ping' | jq -e '.service=="cockpit"' >/dev/null
         if [[ ${VPS_TEST_BROWSER:-} == 1 ]]; then
             # Never use real credentials. This account exists only on the temporary test disk.

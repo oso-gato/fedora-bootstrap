@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+# Assemble a credential-free RAW disk before first boot. Never expose the
+# runner's disks to the installer. The installer runs only inside a guest.
+# shellcheck disable=SC2016 # Expand remote command substitutions only in the guest.
+set -Eeuo pipefail
+[[ $# == 0 && $EUID != 0 && ${VPS_CI_ENVIRONMENT:-} == github-hosted && -c /dev/kvm ]]
+[[ -f ${VPS_RAW_ARCHIVE:-} && ${TESTED_MANIFEST:-} =~ ^sha256:[0-9a-f]{64}$ ]]
+[[ "sha256:$(skopeo inspect --raw "oci-archive:$VPS_RAW_ARCHIVE" | sha256sum | cut -d' ' -f1)" == "$TESTED_MANIFEST" ]]
+umask 077
+ci=$(dirname "$(realpath "$0")")
+repo=$(realpath "$ci/../..")
+lab=$(mktemp -d)
+pid='' peer='' controller=''
+cleanup() {
+    status=$?
+    if [[ $status != 0 && -f $lab/console ]]; then
+        echo 'Last guest console lines'
+        tail -60 "$lab/console"
+    fi
+    if [[ -n $peer ]]; then sudo podman rm -f "$peer" >/dev/null 2>&1 || true; fi
+    if [[ -n $controller ]]; then kill "$controller" 2>/dev/null || true; fi
+    if [[ -n $pid ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
+    if [[ -f $lab/kvm.acl ]]; then sudo setfacl --restore="$lab/kvm.acl"; fi
+    sudo rm -r -- "$lab"
+}
+trap cleanup EXIT
+trap 'echo "Raw VM test failed on line $LINENO" >&2' ERR
+cd "$lab"
+installer=quay.io/coreos/coreos-installer@sha256:6f48c735dd84156672d756a9a43434e75ceea5114f128c07d680fdc3e2d6ed79
+validator=quay.io/coreos/ignition-validate@sha256:3b21a2271b4cfe295bc5fea25f61ab732d0578654863971013fb47a528ca836a
+sudo install -d -m755 -o root -g root disk
+sudo podman run --rm --cap-drop=all --security-opt=no-new-privileges -w /data \
+    -v "$lab/disk:/data:rw" "$installer" download --stream stable --platform qemu --architecture x86_64 --format qcow2.xz \
+    --decompress --fetch-retries 3
+stock=(disk/*.qcow2)
+[[ -f ${stock[0]} && ${#stock[@]} == 1 ]]
+sudo chmod 0644 "${stock[0]}"
+qemu-img create -q -f qcow2 -F qcow2 -b "$lab/${stock[0]}" builder.qcow2 24G
+qemu-img create -q -f raw blank.raw 10G
+guest_key() {
+    ssh-keygen -q -t ed25519 -N '' -f key -C test-only
+    python3 -B - "$repo" "$1" <<'PY'
+import sys
+from pathlib import Path
+sys.path.insert(0,sys.argv[1] + "/coreos")
+import ignition
+guest=ignition.config(Path("key.pub").read_text().strip())
+ignition.add(guest,"/etc/hostname",(sys.argv[2]+"\n").encode())
+# Only an ephemeral SSH key, a recognizable hostname and an update hold.
+# No daemon, service configuration or existing tailnet identity is injected.
+ignition.add(guest,"/var/lib/fedora-vps-image.hold",b"CI fixture\n")
+Path("test.ign").write_bytes(ignition.encode(guest))
+PY
+    sudo podman run --rm --network=none --cap-drop=all --security-opt=no-new-privileges \
+        -v "$lab/test.ign:/tmp/test.ign:ro" "$validator" /tmp/test.ign
+}
+port=$(python3 -c 'import socket; s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')
+launch() {
+    if [[ ! -w /dev/kvm || ! -r /dev/kvm ]]; then
+        if [[ ! -f kvm.acl ]]; then getfacl -p /dev/kvm > kvm.acl; fi
+        sudo setfacl -m "u:$(id -u):rw" /dev/kvm
+    fi
+    qemu-system-x86_64 -machine q35 -accel kvm -cpu host -smp 4 -m "$1" -display none -serial file:console \
+        -netdev "user,id=n,restrict=on,hostfwd=tcp:127.0.0.1:$port-:22" -device virtio-net-pci,netdev=n \
+        "${@:2}" &
+    pid=$!
+}
+ssh_lab() {
+    ssh -F /dev/null -T -i key -p "$port" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=5 \
+        -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$lab/known_hosts" core@127.0.0.1 "$@"
+}
+wait_boot() {
+    local deadline=$((SECONDS+230)) current
+    while (( SECONDS < deadline )); do
+        kill -0 "$pid"
+        current=$(ssh_lab cat /proc/sys/kernel/random/boot_id </dev/null 2>ssh-errors || :)
+        if [[ $current =~ ^[a-f0-9-]{36}$ && $current != "${last:-}" ]]; then
+            last=$current
+            ssh_lab 'hostname; grep PRETTY_NAME /etc/os-release; getenforce; cat /proc/cmdline'
+            return
+        fi
+        sleep 3
+    done
+    tail -n 3 ssh-errors
+    grep -iE 'failed|emergency|ignition.*(err|fail)' console | tail -n 15 || :
+    return 1
+}
+shutdown_vm() {
+    ssh_lab 'sudo systemd-run --on-active=3s systemctl poweroff'
+    wait "$pid"
+    pid=''
+}
+guest_key raw-builder
+launch 6144 -fw_cfg name=opt/com.coreos/config,file=test.ign \
+    -drive file=builder.qcow2,format=qcow2,if=none,id=base -device virtio-blk-pci,drive=base,serial=FCOS_LAB_BUILDER,bootindex=1 \
+    -drive file=blank.raw,format=raw,if=none,id=blank -device virtio-blk-pci,drive=blank,serial=FCOS_LAB_BLANK
+wait_boot
+ssh_lab 'test "$(hostname)" = raw-builder && sudo mkdir /var/tmp/candidate && sudo touch /run/vps-raw-builder'
+ssh_lab 'sudo tar -xf - -C /var/tmp/candidate' <"$VPS_RAW_ARCHIVE"
+ssh_lab sudo bash -seu <"$ci/guest-raw"
+shutdown_vm
+rm -f builder.qcow2 key key.pub test.ign known_hosts
+# Compress before generating the consumer's credentials and exercise exactly
+# what was compressed. Never capture a provisioned disk or any personal data.
+zstd -q -T2 -3 blank.raw -o raw.zst
+sha256sum blank.raw raw.zst | tee raw.sha256
+rm blank.raw
+zstd -q -d --sparse raw.zst -o blank.raw
+sha256sum --check raw.sha256
+qemu-img resize -q -f raw blank.raw 200000000000
+guest_key raw-vps
+drive=(-drive 'file=blank.raw,format=raw,discard=unmap,if=none,id=vps' -device 'virtio-blk-pci,drive=vps,serial=FCOS_CI_ONLY')
+launch 16384 -fw_cfg name=opt/com.coreos/config,file=test.ign "${drive[@]}"
+wait_boot
+ssh_lab sudo bash -seu <<'GUEST'
+set -o pipefail
+[[ $(hostname) == raw-vps && $(getenforce) == Enforcing && $(nproc) == 4 ]]
+[[ $(blockdev --getsize64 /dev/vda) == 200000000000 ]]
+[[ ! -e /boot/ignition.firstboot && ! -e /etc/containers/systemd/vps-tailscale.container ]]
+[[ ! -e /var/lib/fedora-vps-vpn.imported ]]
+[[ $(lsblk -bnro SIZE /dev/vda4) -gt 190000000000 ]]
+rpm-ostree status --json | jq -e '.deployments|length == 1 and .[0].booted and .[0].unlocked=="none" and (.[0].packages|length)==0'
+for unit in cockpit.socket tailscaled.service fedora-vps-image.timer; do
+    systemctl is-active "$unit" || { journalctl -b -u "$unit" --no-pager -n 25; exit 1; }
+done
+[[ $(ss -H -lnt 'sport = :9090' | awk '{print $4}') == 127.0.0.1:9090 ]]
+/usr/bin/tailscale status --json | jq -e '.BackendState=="NeedsLogin" and (.Self.ID // "")==""'
+ip link show tailscale0 >/dev/null
+rpm -q cockpit-system cockpit-files cockpit-podman cockpit-networkmanager cockpit-selinux cockpit-ostree tailscale
+echo 'PASS native Tailscale on a fresh disk with no previous identity, loopback Cockpit, 200 GB root growth'
+GUEST
+[[ $(ssh_lab 'sudo bootc status --json' | jq -er .status.booted.image.imageDigest) == "$TESTED_MANIFEST" ]]
+echo "PASS raw disk directly booted the verified manifest $TESTED_MANIFEST"
+[[ -x $VPS_TESTCONTROL ]]
+sudo podman build --pull=missing --layers=false --force-rm -t localhost/vps-tailscale:1 \
+    -f "$repo/coreos/Tailscale.Containerfile" "$repo/coreos"
+sudo podman save --format oci-archive localhost/vps-tailscale:1 | ssh_lab 'podman load'
+ssh_lab 'podman run --pull=never -d --network none --cap-drop=all --read-only --name kvm4-container-proof --entrypoint /usr/bin/sleep localhost/vps-tailscale:1 900'
+# shellcheck disable=SC1091
+source "$ci/test-tailnet"
+start_tailnet
+private_login fresh
+shutdown_vm
+# No Ignition data on the second cold start. The established identity and
+# public key must still work on this same, single disk.
+launch 16384 "${drive[@]}"
+wait_boot
+private_login persisted
+ssh_lab 'test "$(hostname)" = raw-vps && test ! -f /boot/ignition.firstboot && ! grep -qw ignition.firstboot /proc/cmdline'
+echo 'PASS second cold boot without Ignition input, existing keys and native private SSH'
+[[ ! -e browser-failed ]] || exit 1
