@@ -1,9 +1,9 @@
 #!/usr/bin/bash
-# The first switch runs from a reviewed checkout. Future runs are in the signed image.
+# Bootstrap supplies the first switch. Future updates run from the signed OS.
 set -euo pipefail
 export PATH=/usr/bin:/usr/sbin
 repository=ghcr.io/oso-gato/fedora-host-images/vps
-workflow=https://github.com/oso-gato/fedora-host-images/.github/workflows/images.yml@refs/heads/main
+workflow=https://github.com/oso-gato/fedora-bootstrap/.github/workflows/images.yml@refs/heads/main
 # Official Cosign v3.1.6, linux/amd64
 verifier=ghcr.io/sigstore/cosign/cosign@sha256:513fd126c4287646111bd8e40c52ec2f49d81e7a1021ee09cef3e456c359812e
 fail() { printf '%s\n' "$*" >&2; exit 1; }
@@ -55,6 +55,13 @@ echo "Verified VPS build $candidate at $digest"
 if [[ $1 == switch ]]; then
     systemctl stop zincati.service
     trap 'systemctl start --no-block zincati.service || true' EXIT
+    # Keep the last known-good Fedora deployment across later image updates.
+    # A pending boot must never be mistaken for the running system.
+    slot=$(rpm-ostree status --json | jq -er '
+      [.deployments | to_entries[] | select(.value.booted == true)] |
+      select(length == 1) | .[0].key')
+    [[ $slot =~ ^[0-9]+$ ]] || fail 'Could not identify a unique stock recovery deployment.'
+    ostree admin pin "$slot"
 fi
 bootc status --json | jq -e --arg old "$current" \
     '.status.staged == null and .spec.bootOrder != "rollback" and .status.booted.image.imageDigest == $old' >/dev/null ||

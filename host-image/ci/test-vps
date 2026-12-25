@@ -5,15 +5,24 @@ set -euo pipefail
 name=vps-check-$$
 cleanup() {
     if (( $? )); then
-        podman exec "$name" journalctl --no-pager -n 60 -u cockpit.service -u cockpit.socket -u cockpit-wsinstance-http.service || true
+        podman inspect --format 'PID 1 status={{.State.Status}} exit={{.State.ExitCode}} error={{.State.Error}}' "$name" || true
+        podman logs --tail=100 "$name" || true
+        podman exec "$name" systemctl --failed --no-pager || true
+        podman exec "$name" journalctl --no-pager -n 60 -u cockpit.service -u cockpit.socket \
+            -u cockpit-wsinstance-http.service -u systemd-logind.service -u 'cockpit-session@*.service' || true
     fi
     podman rm -f "$name" >/dev/null
 }
-podman run -d --name "$name" --pull=never --network=none --systemd=always --cap-add=SYS_ADMIN \
-    "$1" /usr/sbin/init --unit=multi-user.target >/dev/null
+# Give the disposable manager its own ID and console. CoreOS ships no
+# /etc/machine-id and the caller must never supply its own host identity.
+machine_id=$(tr -d '-' </proc/sys/kernel/random/uuid)
+podman run -d --tty --name "$name" --pull=never --network=none --systemd=always --cap-add=SYS_ADMIN \
+    "$1" /usr/lib/systemd/systemd --system --unit=multi-user.target --machine-id="$machine_id" \
+    --log-target=console --log-color=no >/dev/null
 trap cleanup EXIT
 timeout 180 podman exec -i "$name" bash -seu -- "$2" <<'CHECK'
 set -o pipefail
+trap 'echo "In-container check failed at line $LINENO" >&2' ERR
 for _ in {1..45}; do
     if [[ -S /run/systemd/private ]]; then break; fi
     sleep 1
@@ -25,6 +34,7 @@ state=$(systemctl is-system-running --wait || :)
 # An unbooted OCI filesystem does not expose /sysroot/ostree. Check all
 # installed page manifests here, then exercise the real console login.
 for package in cockpit-system cockpit-files cockpit-podman cockpit-networkmanager cockpit-selinux cockpit-ostree; do
+    echo "Checking $package page manifests"
     pages=$(rpm -ql "$package" | grep -E '^/usr/share/cockpit/[^/]+/manifest\.json$')
     while read -r manifest; do
         jq -e 'type == "object"' "$manifest" >/dev/null

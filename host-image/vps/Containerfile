@@ -10,7 +10,7 @@ RUN --mount=type=bind,source=install-cockpit,target=/run/install-cockpit \
     --mount=type=tmpfs,target=/var/cache \
     --mount=type=tmpfs,target=/var/lib/dnf \
     /usr/bin/bash /run/install-cockpit && \
-    rm -rf /run/cockpit /run/dnf /run/tailscale && \
+    rm -rf /run/cockpit /run/dnf /run/tailscale /run/selinux-policy && \
     test ! -e /var/lib/tailscale/tailscaled.state && \
     if [ -d /var/lib/tailscale ]; then rmdir /var/lib/tailscale; fi
 # CoreOS intentionally omits /etc/machine-id for Ignition. Write the links
