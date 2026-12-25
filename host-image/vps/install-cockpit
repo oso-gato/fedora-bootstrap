@@ -13,7 +13,12 @@ inventory >"$build/base.rpms"
 fedora=(dnf -y --repo=fedora --repo=updates --setopt='*.pkg_gpgcheck=True'
     --setopt='*.skip_if_unavailable=False' --setopt=install_weak_deps=False
     --setopt="system_cachedir=$build/cache" --setopt="logdir=$build/log")
-"${fedora[@]}" install cockpit-bridge cockpit-system cockpit-ws cockpit-ws-selinux \
+# Resolve the SELinux diagnostics against the exact libraries in this stream.
+audit=$(rpm -q --qf '%{VERSION}-%{RELEASE}' audit-libs)
+"${fedora[@]}" --repo=updates-archive --setopt=updates-archive.includepkgs=python3-audit \
+    --setopt=updates-archive.pkg_gpgcheck=True --setopt=updates-archive.skip_if_unavailable=False \
+    --exclude=audit,audit-libs,audit-rules,selinux-policy,selinux-policy-targeted --no-best \
+    install "python3-audit-$audit" cockpit-bridge cockpit-system cockpit-ws cockpit-ws-selinux \
     cockpit-networkmanager cockpit-podman cockpit-files cockpit-selinux cockpit-ostree
 
 # An unavailable Fedora repository or a failed signature check stops the build.
