@@ -30,8 +30,10 @@ in Hostinger's Fedora Cloud root terminal. Answer two prompts separately.
 Paste your **SSH public key**, then type `BOOT LIVE` after reviewing the
 plan. Never paste a private key or a Tailscale token into that block.
 
-There are **five stages** in all. Have an SSH client ready before the
-first paste. The web terminal alone cannot complete this installation.
+There are **five stages** in all. After the root terminal you need
+**four SSH sessions**. The last session also carries the Cockpit tunnel.
+Have an SSH client ready before the first paste. The web terminal alone
+cannot complete this installation.
 
 | Stage | Where you work | What you do |
 |---|---|---|
@@ -39,9 +41,9 @@ first paste. The web terminal alone cannot complete this installation.
 | 2 | SSH to the public address as `core` | Check the live system and confirm the disk-specific erase phrase. Reboot only after success. |
 | 3 | SSH to the public address as `core` again | Check stock CoreOS, join Tailscale and verify `codex-box`. |
 | 4 | New SSH connection over Tailscale | Verify the signed VPS image, stage it, check the digest and reboot. |
-| 5 | Reconnect over Tailscale | Check native Tailscale and the OS, set the Cockpit password and open the private browser tunnel. |
+| 5 | Reconnect over Tailscale | Open the Cockpit tunnel with this login, verify the OS and VPN, then set the local password. |
 
-The normal path changes systems three times. Cloud hands over to RAM,
+The normal path has three boot transitions. Cloud hands over to RAM,
 then you reboot into stock CoreOS and finally into the custom image.
 Only the separate erase confirmation in stage 2 starts disk replacement.
 There is no Ignition file to paste. The script builds both files from
@@ -54,9 +56,9 @@ before using it. A real Hostinger installation remains unverified.
 **The final install erases every partition on the VPS disk.** Have a verified
 backup outside Hostinger, working recovery access, a way to check SSH host
 fingerprints independently, and your SSH key pair. Restrict SSH port 22 to
-your trusted client IP in the provider firewall. Keep console and trusted fallback access through
-the final image reboot and a successful private login. If any prerequisite
-is missing, stop at the plan.
+your trusted client IP in the provider firewall. Keep console and fallback
+access through the final image reboot and a successful private login.
+If any prerequisite is missing, stop at the plan.
 
 ### 1. Start from the Cloud root shell
 
@@ -166,10 +168,11 @@ Expect four active services, `true` and an image ID.
 [Troubleshooting and updates](COREOS.md#recovery). In stage 4, check
 that the fingerprint matches the installed host. OpenSSH authenticates
 your key over the tailnet. Keep Tailscale SSH off in the VPN container.
-Keep the provider console available and leave the trusted-IP fallback in place until the final private login succeeds.
+Keep the provider console and trusted-IP fallback available until
+the final private login succeeds.
 
-For an independent check from a trusted Bootstrap checkout on your
-computer, use the installed host alias and public address from above.
+**Optional independent check.** From a trusted Bootstrap checkout on
+your computer, use the installed host alias and public address from above.
 The [host test](tests/coreos-host.sh) checks the booted deployment for
 layered RPMs and overrides, verifies the VPN and inspects agent services.
 `PENDING` means the VPN still needs enrollment.
@@ -180,10 +183,10 @@ ssh -o HostKeyAlias=VPS_IP-coreos-installed core@VPS_IP 'bash -s' < tests/coreos
 
 ### 4. Stage the signed VPS image
 
-Only proceed with a working provider console, a backup and a **second
-SSH session over Tailscale**. Connect as `core` to the private address
-printed in step 3. Use the original key. Compare the node ID and private
-addresses before and after the reboot.
+Keep the public session from stage 3 open. From a device on your tailnet,
+open a **new SSH session over Tailscale** using the private address
+printed in stage 3 and your original key. Keep the provider console and
+backup available. Compare the node ID and addresses before and after reboot.
 
 ```sh
 ssh core@100.x.y.z
@@ -213,9 +216,17 @@ Confirm that the staged digest matches the reviewed release. Reboot with
 
 ### 5. Check the new boot and open Cockpit
 
-Reconnect privately as `core`. The new image copies the VPN identity once,
-keeps the original volume for recovery and starts native Tailscale. Check
-the booted digest, `Enforcing`, three active services and the same identity.
+From your device reconnect as `core` over Tailscale. Open the private
+Cockpit tunnel in this same SSH session. With a graphical SSH client,
+set a local forward from `127.0.0.1:9090` to `127.0.0.1:9090` on the VPS.
+
+```sh
+ssh -o ExitOnForwardFailure=yes -L 127.0.0.1:9090:127.0.0.1:9090 core@100.x.y.z
+```
+
+The new image copies the VPN identity once, keeps the original volume
+for recovery and starts native Tailscale. In that shell check the booted
+digest, `Enforcing`, three active services and the same identity.
 
 ```sh
 sudo bootc status
@@ -224,18 +235,15 @@ systemctl is-active tailscaled.service cockpit.socket fedora-vps-image.timer
 sudo /usr/bin/tailscale status --json | jq -er 'select(.BackendState=="Running") | [.Self.ID, (.TailscaleIPs | join(","))] | @tsv'
 ```
 
-Repeat the [host check](tests/coreos-host.sh) from your checkout over
-the private connection. After a successful new private login, close
-public SSH in the provider firewall. Keep independent recovery access.
+If you have a trusted checkout, you can also repeat the independent
+[host check](tests/coreos-host.sh) over the private connection. After
+a successful new private login, close public SSH in the provider firewall.
+Keep independent recovery access.
 
 Set the local password for `core` with `sudo passwd core` in the private
-shell. Use it to sign in to Cockpit. SSH remains key-only. On your client run
+shell. Use it to sign in to Cockpit. SSH remains key-only.
 
-```sh
-ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:9090:127.0.0.1:9090 core@100.x.y.z
-```
-
-Keep the tunnel open and visit [Cockpit](http://127.0.0.1:9090/) as
+Keep this SSH window open and visit [Cockpit](http://127.0.0.1:9090/) as
 `core`. Leave public port 9090 closed. Files manages directories. Storage
 is excluded. Podman shows the signed-in user's containers.
 

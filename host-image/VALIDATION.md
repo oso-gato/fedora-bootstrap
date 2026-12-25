@@ -5,6 +5,77 @@ agent, development handoff and rollback. These tests cover the additional
 VPS packages, access policy, update verification and recovery. No production
 tailnet, VPS disk, Strix machine, registry package or release was modified.
 
+## KVM 4 verification
+
+The [machine-readable results](docs/verification-20261225.json) identify
+the exact jobs, source commits, disk and Ignition checksums. Each run used
+the same [candidate OCI archive](docs/candidate-20261225.json) on a
+disposable x86-64 KVM guest. The profile was **4 vCPUs, 16 GiB RAM and a
+200,000,000,000-byte virtio RAW disk**. These are virtual hardware settings.
+The tests did not use a Hostinger account, hPanel or a production tailnet.
+
+| Path | Result |
+|---|---|
+| [Clean RAW boot](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51857585525/job/160324808371) | A separate Fedora guest installed the checked OCI manifest onto a blank disk. The test compressed and restored the disk, verified both checksums and expanded it to 200 GB. On first boot the root partition grew past 190 GB. There was just one OS deployment, SELinux was enforcing and Tailscale had no prior identity. |
+| [Clean RAW boot with the host agent](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51861111165/job/160336090621) | Fedora validated `native.ign`. The directly booted image applied all 17 files and started rootless `codex-box`, the validation service and refresh timer. There was no stock VPN volume. Two cold boots without Ignition input retained the host setup. Native Tailscale retained its new identity across a power cycle. |
+| [Fedora Cloud with DHCP](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51859219714/job/160330018631) | The README root block ran in a terminal with a public key and `BOOT LIVE`. Only the Git branch argument changed. Cancelling the disk confirmation returned to the original Cloud SSH host key. The next boot installed stock CoreOS. The same disk booted the custom image, then rolled back to the original stock digest. |
+| [Fedora Cloud with a routed IPv4 address](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51858609286/job/160328054773) | The guest kept its /32 address and off-subnet gateway through the RAM installer, installed stock, custom image and rollback. On the isolated guest, `vps-image check` and `vps-image switch` refused an unreachable registry. Both left stock running with no pending deployment. |
+
+The Cloud tests started with SELinux disabled. Fedora's validator checked
+`live.ign` and `host.ign`. The plan and two RAM boots reported identical
+checksums for both files on each machine. The test compared the
+operator key, network interface, root partition identifier and disk size. All 22 files
+from `host.ign` matched on stock, custom and recovered stock. The local
+OCI switch preserved the Tailscale node ID, public key, private IP, SSH
+host key and `codex-box` image. The throwaway test credentials and disk
+were discarded. The RAW checksums are evidence of the test run only.
+
+### What Cockpit displayed
+
+Chrome signed in as `core` through a loopback SSH tunnel across a private
+two-node Tailscale network. The client used a temporary account password.
+The VM accepted key-only SSH and Cockpit listened only on `127.0.0.1:9090`.
+
+| View | Observed in the real page |
+|---|---|
+| System | Fedora CoreOS |
+| Files | A file created in the operator's home directory |
+| Podman | The user's `codex-box` container on provisioned guests and a test container on the minimal disk |
+| Networking | The kernel interface `tailscale0` |
+| SELinux | Enforcing |
+| Software updates (OSTree) | The running CoreOS version with administrative access |
+
+The [first browser run](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51855948315/job/160319502841)
+reported an authorization error on the last page. The
+[OSTree client](https://github.com/cockpit-project/cockpit-ostree/blob/225/src/client.js)
+requests a privileged system bus connection. Switching to **Administrative
+access** through Cockpit resolved it without changing the OS policy.
+These tests read live data. They did not change network settings in
+Cockpit, apply OS updates from the UI or test every editing operation.
+Storage is excluded. Files handles file management.
+
+### Corrections made during verification
+
+The Cockpit packages and the Tailscale RPM were unchanged. The clean
+disk tests exposed two problems in the test script.
+
+- The first [agent provisioning test](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51859219714/job/160330019017)
+  stopped after SSH became available. The next run showed that the root
+  shell found `/usr/sbin/tailscale`. On this Fedora image it resolves to
+  `/usr/bin/tailscale`. The test now checks the resolved executable and
+  waits for first-boot cleanup.
+- In the [next run](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51859955742/job/160332373534),
+  the version command read the remaining guest script from standard input.
+  The job exited successfully without the last three checks. A local
+  reproduction confirmed the omission. The final job separates CLI input
+  from the script and requires a completion line after checking the
+  validation service, daily refresh timer and absence of a stock VPN
+  volume. The verification record includes only the complete test.
+
+The Cloud path used a verified local archive for the custom OS switch.
+A production signature, public registry download and Hostinger's own
+network, kernel handover, independent console and recovery remain unverified.
+
 ## Candidate built on 25 December 2026
 
 The [image build](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51814734925)
@@ -25,8 +96,9 @@ archive expires on **8 January 2027 at 16:36 UTC**.
 | Cockpit | Port 9090 listened only on 127.0.0.1. An ephemeral PAM account established a session and started its own bridge. The authenticated page list included System, Files, Podman, Networking, SELinux and OSTree. Storage was absent. SSH still required a key. |
 | Recovery | After `bootc rollback` and reboot, the exact original stock digest, Zincati, the VPN container and private SSH access returned. SELinux was enforcing on all three boots. |
 
-The management page test checked authentication and component availability.
-It did not exercise every action in the browser. The VM performed a local
+The initial management test checked authentication and component
+availability. The later KVM 4 tests above also verified the live browser
+views. The VM performed a local
 OCI switch. Production signing, release promotion and the first download
 from the signed registry still need the release checks below.
 
@@ -139,8 +211,49 @@ also runs [the Cloud installer test](ci/boot-cloud) on a push to main or
 a manual VPS release. It passes the archive from the first test, its
 manifest digest and the same controller binary. The test takes no disk or
 target host argument. It creates a new VM and checks its unique virtual disk
-serial and size before writing. It requires `cloud-image-utils` in addition
-to the tools above. The scheduled build uses only the CoreOS boot test.
+serial and size before writing. It also requires `cloud-image-utils`, Chrome
+and ChromeDriver. The scheduled build uses only the CoreOS boot test.
+
+To repeat the separate [blank RAW disk check](ci/boot-raw) on the same
+kind of disposable GitHub runner, also install `zstd`, Chrome and a matching
+ChromeDriver. Use the verified OCI archive and controller from the previous
+block. Set `VPS_CI_ENVIRONMENT` from the Actions `runner.environment`
+context as in the release workflow. Run the check before loading any
+publishing credentials. It needs no registry write access and accepts
+no disk or address from the operator.
+
+```bash
+(
+  set -euo pipefail
+  [[ ${VPS_CI_ENVIRONMENT:-} == github-hosted ]]
+  export VPS_TEST_BROWSER=1
+  export VPS_TESTCONTROL="$lab/testcontrol"
+  export VPS_RAW_ARCHIVE="$lab/fedora-vps.oci.tar"
+  read -r TESTED_MANIFEST < "$VPS_RAW_ARCHIVE.digest"
+  export TESTED_MANIFEST
+  host-image/ci/boot-raw
+)
+```
+
+The [assembly script](ci/guest-raw) runs inside a separate, temporary
+Fedora CoreOS guest. It accepts only its own empty second disk with
+the exact test serial and size. It follows Fedora's
+[x86-64 disk layout](https://github.com/coreos/fedora-coreos-config/blob/stable/overlay.d/10disk-images/usr/lib/image-builder/bootc/x86_64.yaml)
+and [CoreOS Assembler bootc method](https://github.com/coreos/coreos-assembler/blob/main/src/osbuild-manifests/build.raw-image-bootc.ipp.yaml).
+The builder uses a private mount namespace to exclude its own repository
+from the source selection. The test keeps SELinux enforcing. It checks
+the compressed and unpacked disk before creating the consumer VM's login.
+Only the temporary RAW disk follows this procedure. The VPS installer
+keeps Fedora's own recovery deployment.
+
+The [Cloud test](ci/boot-cloud) defaults to DHCP. Setting
+`VPS_TEST_NETWORK=routed` sets the disposable guest to a routed IPv4
+address with a /32 mask. `VPS_TEST_BROWSER=1` runs the
+[browser checks](ci/cockpit-browser.py). `VPS_TEST_OFFLINE_GATE=1`
+exercises the signed-release commands while the guest has no public
+network. The guest clones `main` by default. For a test branch, set
+`VPS_TEST_REF` to its name and keep its tip fixed until the guest has
+cloned it. The guest verifies the fetched commit against the runner.
 
 ## Release checks
 

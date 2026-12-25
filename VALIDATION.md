@@ -3,6 +3,15 @@
 These tests use disposable systems. Agent handoff exercises use scripted
 model responses. No Hostinger instance or production tailnet was used.
 
+## KVM 4 profile
+
+The [RAW disk and browser results](host-image/VALIDATION.md#kvm-4-verification)
+cover a blank disk, the full host Ignition configuration, and the README
+root block on Fedora Cloud 44 with DHCP and static IPv4. The combined
+login and local forward from stage 5 also passed an independent OpenSSH
+test against an isolated loopback HTTP service. No provider console or
+personal account was used. The release and provider limits still apply.
+
 ## Fedora Cloud 44 to CoreOS 45
 
 On 25 December 2026, the [installer lab](host-image/ci/boot-cloud) used a

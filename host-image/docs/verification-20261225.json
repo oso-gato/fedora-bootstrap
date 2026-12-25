@@ -1,0 +1,223 @@
+{
+  "scope": "KVM lab for Hostinger KVM 4, no customer VPS or real tailnet",
+  "base": {
+    "image": "quay.io/fedora/fedora-coreos:stable",
+    "version": "45.20261201.3.2",
+    "manifest": "sha256:8d586cb375fe95c4a8931cb4f1c2c255bc823b364537d4c762291b272ee571e3"
+  },
+  "manifest": "sha256:ce917c5592e11c096712a6a6e28befe870639ae22aadeb28d8d67f23f1151f16",
+  "oci_archive": "sha256:867ee353628d2b411f7e69dabee5a87fbdeaa8f03393f6f410952a195838e94a",
+  "artifact": {
+    "name": "fedora-coreos-vps-candidate",
+    "id": 17859119926,
+    "url": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/51814734925/artifacts/17859119926",
+    "api_url": "https://api.github.com/repos/oso-gato/fedora-bootstrap/actions/artifacts/17859119926/zip",
+    "created_at": "2026-12-25T16:36:13Z",
+    "expires_at": "2027-01-08T16:36:08Z",
+    "size_bytes": 1009785185,
+    "digest": "sha256:43c9a801968b2c67bc7fe187493de8aa085a08b4240c82e1434d8c06173e8673"
+  },
+  "platform": "linux/amd64",
+  "guest": {
+    "vcpu": 4,
+    "memory_mib": 16384,
+    "raw_disk_bytes": 200000000000,
+    "disk_interface": "virtio-blk",
+    "hardware_accelerator": "KVM"
+  },
+  "readme": {
+    "root_bash_block_sha256": "706de621966565e6daf22167250d1095e88d8b5542decfda2e08c27bc1e6b95d",
+    "only_test_substitution": "Clone codex/coreos-vps-build-20261225 instead of main",
+    "stages": 5,
+    "root_script_pastes": 1,
+    "root_prompts": [
+      "SSH public key",
+      "BOOT LIVE"
+    ]
+  },
+  "tests": {
+    "minimal_raw": {
+      "workflow_name": "Verify CoreOS VPS",
+      "job": "raw-native",
+      "run_id": 51857585525,
+      "job_id": 160324808371,
+      "url": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/51857585525/job/160324808371",
+      "commit": "a924a6974171a28cf721f61282d5009683d0026c",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-25T22:29:11Z",
+      "completed_at": "2026-12-25T22:37:49Z",
+      "runner": [
+        "ubuntu-24.04"
+      ],
+      "browser": {
+        "program": "Chrome",
+        "version": "158.0.8127.88",
+        "pages": {
+          "system": "Fedora CoreOS",
+          "files": "kvm4-file-proof.txt",
+          "podman": "kvm4-container-proof",
+          "network": "tailscale0",
+          "selinux": "Enforcing",
+          "updates": "45.20261201"
+        }
+      },
+      "test_ssh_phases": [
+        "fresh",
+        "persisted"
+      ],
+      "test_tailnet_ip": "100.64.0.2",
+      "ignition": "Minimal login and temporary update hold only",
+      "unprovisioned_raw_sha256": "53b94b92a23e96d9234e65d561d6a88cee81abf0bb91269edd81c427812fb527",
+      "compressed_raw_sha256": "200340ed0a3a8e24dddb45800cc8e154125d04891cadf4945cf1577be5395d32",
+      "disposition": "Temporary disk, checked after compression and discarded. No RAW release."
+    },
+    "fresh_raw": {
+      "workflow_name": "Verify CoreOS VPS",
+      "job": "raw-native",
+      "run_id": 51861111165,
+      "job_id": 160336090621,
+      "url": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/51861111165/job/160336090621",
+      "commit": "76060ddf632a43c01a120ebf495a553ee9609058",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-25T23:00:38Z",
+      "completed_at": "2026-12-25T23:11:10Z",
+      "runner": [
+        "ubuntu-24.04"
+      ],
+      "browser": {
+        "program": "Chrome",
+        "version": "158.0.8127.88",
+        "pages": {
+          "system": "Fedora CoreOS",
+          "files": "kvm4-file-proof.txt",
+          "podman": "codex-box",
+          "network": "tailscale0",
+          "selinux": "Enforcing",
+          "updates": "45.20261201"
+        }
+      },
+      "test_ssh_phases": [
+        "fresh",
+        "persisted"
+      ],
+      "test_tailnet_ip": "100.64.0.2",
+      "ignition": {
+        "schema": "3.5.0",
+        "native_sha256": "9efcc2e02494417fb0e88e523ab78a009c1a7c68676d6fd61125f9750b5d2300",
+        "file_count": 17
+      },
+      "codex_cli": "codex-cli 0.180.0",
+      "unprovisioned_raw_sha256": "e8a41e244127029377dde7a019e9f6366b0cd234d0908b6618c923ade87728f7",
+      "compressed_raw_sha256": "c25e18c8e1f0511c1923123e538e6133e2c2bc7750cf1d611235fe50868c1540",
+      "disposition": "Temporary disk, checked after compression and discarded. No RAW release."
+    },
+    "cloud_dhcp": {
+      "workflow_name": "Verify CoreOS VPS",
+      "job": "raw-cloud",
+      "run_id": 51859219714,
+      "job_id": 160330018631,
+      "url": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/51859219714/job/160330018631",
+      "commit": "220f6a0a43f87f3d1b88f9e3cfa6f2d974038476",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-25T22:43:30Z",
+      "completed_at": "2026-12-25T22:55:43Z",
+      "runner": [
+        "ubuntu-24.04"
+      ],
+      "browser": {
+        "program": "Chrome",
+        "version": "158.0.8127.88",
+        "pages": {
+          "system": "Fedora CoreOS",
+          "files": "kvm4-file-proof.txt",
+          "podman": "codex-box",
+          "network": "tailscale0",
+          "selinux": "Enforcing",
+          "updates": "45.20261201"
+        }
+      },
+      "test_ssh_phases": [
+        "stock",
+        "native",
+        "recovered"
+      ],
+      "test_tailnet_ip": "100.64.0.2",
+      "ignition": {
+        "schema": "3.5.0",
+        "live_sha256": "9c93ad0df78a456d7f2fcc6b9e3e70c69c2f6d475e5246c39d4b338e202badc3",
+        "host_sha256": "7b1ca7df4eb2a85ad319f8221ee5a869fe320a391dee0ecfa57eb6a1655ee054",
+        "file_count": 22,
+        "checked_on": [
+          "Cloud plan",
+          "RAM boot 1",
+          "RAM boot 2",
+          "installed stock",
+          "custom",
+          "rollback"
+        ]
+      },
+      "codex_cli": "codex-cli 0.180.0",
+      "first_boot_agent_retries": 0
+    },
+    "cloud_static_ipv4": {
+      "workflow_name": "Verify CoreOS VPS",
+      "job": "raw-cloud",
+      "run_id": 51858609286,
+      "job_id": 160328054773,
+      "url": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/51858609286/job/160328054773",
+      "commit": "c89879c697e76704c111058d1d1efb966812a196",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-25T22:38:04Z",
+      "completed_at": "2026-12-25T22:52:59Z",
+      "runner": [
+        "ubuntu-24.04"
+      ],
+      "browser": {
+        "program": "Chrome",
+        "version": "158.0.8127.88",
+        "pages": {
+          "system": "Fedora CoreOS",
+          "files": "kvm4-file-proof.txt",
+          "podman": "codex-box",
+          "network": "tailscale0",
+          "selinux": "Enforcing",
+          "updates": "45.20261201"
+        }
+      },
+      "test_ssh_phases": [
+        "stock",
+        "native",
+        "recovered"
+      ],
+      "test_tailnet_ip": "100.64.0.2",
+      "ignition": {
+        "schema": "3.5.0",
+        "live_sha256": "a8b47aa0974ef1644ea9afd32c1b8b858c6497b2f44edcca84e362fbe0c564dc",
+        "host_sha256": "d932cbcb740dcd3c4ea6942816e9f3c672988794421f2a9f25374001b06936b1",
+        "file_count": 22,
+        "checked_on": [
+          "Cloud plan",
+          "RAM boot 1",
+          "RAM boot 2",
+          "installed stock",
+          "custom",
+          "rollback"
+        ]
+      },
+      "codex_cli": "codex-cli 0.180.0",
+      "first_boot_agent_retries": 0,
+      "unreachable_registry": "Both check and switch stopped without a staged deployment"
+    }
+  },
+  "limits": [
+    "No live Hostinger network, firewall, hPanel console or recovery behavior tested.",
+    "Lab SSH keys, hashes, network identities and public-key fingerprints are test-specific.",
+    "The Cloud path applied host.ign on stock CoreOS. The direct boot used native.ign. Neither file contains a real VPS identity.",
+    "The image switch was local. There was no production signing, GHCR promotion or authenticated release download.",
+    "The Cockpit tests read live data. No Cockpit OS update or change to SELinux or network policy was requested."
+  ]
+}

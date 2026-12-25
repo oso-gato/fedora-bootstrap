@@ -42,14 +42,15 @@ If a deployment is already pending, inspect it before making changes.
 Reboot during a maintenance window. Compare the running digest and
 [private identity](docs/VPN.md) with the expected values. Verify key-only
 SSH, the new agent services and a fresh private connection before closing
-public SSH. Never expose TCP 9090. Set the local account password with
-`sudo passwd core` and leave this tunnel running on the client.
+public SSH. Never expose TCP 9090. Combine the final login and tunnel by
+running this on the client.
 
 ```sh
-ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:9090:127.0.0.1:9090 core@100.x.y.z
+ssh -o ExitOnForwardFailure=yes -L 127.0.0.1:9090:127.0.0.1:9090 core@100.x.y.z
 ```
 
-Open [Cockpit](http://127.0.0.1:9090/). The SSH tunnel encrypts the network
+Set the local account password with `sudo passwd core`, keep this SSH
+window open and visit [Cockpit](http://127.0.0.1:9090/). The tunnel encrypts the network
 hop. System, Files, Podman, Networking and SELinux display information
 in limited access mode. For OSTree, select **Limited access**, switch
 to **Administrative access** and open **Software updates**. Switch back
