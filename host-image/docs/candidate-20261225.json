@@ -1,0 +1,99 @@
+{
+  "purpose": "Test candidate only. No stable promotion or production signature.",
+  "platform": "linux/amd64",
+  "base": {
+    "image": "quay.io/fedora/fedora-coreos:stable",
+    "version": "45.20261201.3.2",
+    "manifest": "sha256:8d586cb375fe95c4a8931cb4f1c2c255bc823b364537d4c762291b272ee571e3"
+  },
+  "manifest": "sha256:ce917c5592e11c096712a6a6e28befe870639ae22aadeb28d8d67f23f1151f16",
+  "artifact": {
+    "name": "fedora-coreos-vps-candidate",
+    "id": 17859119926,
+    "url": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/51814734925/artifacts/17859119926",
+    "api_url": "https://api.github.com/repos/oso-gato/fedora-bootstrap/actions/artifacts/17859119926/zip",
+    "created_at": "2026-12-25T16:36:13Z",
+    "expires_at": "2027-01-08T16:36:08Z",
+    "size_bytes": 1009785185,
+    "digest": "sha256:43c9a801968b2c67bc7fe187493de8aa085a08b4240c82e1434d8c06173e8673"
+  },
+  "files": {
+    "fedora-vps.oci.tar": "sha256:867ee353628d2b411f7e69dabee5a87fbdeaa8f03393f6f410952a195838e94a",
+    "packages.txt": "sha256:e9e3733d773b304a1a5348f4e208601ae70dbc7e2c2ff3683463d05d286ea3cb",
+    "image.json": "sha256:8d0a704b635acb5e10119ef1b4f699c87222c9e26590ed9a82cde110be2fc61f"
+  },
+  "verified_inventory": {
+    "blobs": 307,
+    "layers": 306,
+    "rpm_entries": 520,
+    "selected_rpms": [
+      "bootc-1.17.1-1.fc45.x86_64",
+      "cockpit-bridge-375-1.fc45.noarch",
+      "cockpit-files-49-1.fc45.noarch",
+      "cockpit-networkmanager-375-1.fc45.noarch",
+      "cockpit-ostree-225-2.fc45.noarch",
+      "cockpit-podman-135-1.fc45.noarch",
+      "cockpit-selinux-375-1.fc45.noarch",
+      "cockpit-system-375-1.fc45.noarch",
+      "cockpit-ws-368-1.fc45.x86_64",
+      "cockpit-ws-selinux-368-1.fc45.x86_64",
+      "rpm-ostree-2026.3-2.fc45.x86_64",
+      "setroubleshoot-server-3.3.37-5.fc45.x86_64",
+      "tailscale-1.102.5-1.fc45.x86_64"
+    ]
+  },
+  "runs": {
+    "build": {
+      "url": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/51814734925",
+      "revision": "8ac0b15d24752273c254c596b4e9538370656292",
+      "job": "build",
+      "result": "success"
+    },
+    "installer": {
+      "url": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/51814974232",
+      "revision": "1a85759f48146f2341c2b54fd46d1142a78a37fd",
+      "job": "install-test",
+      "result": "success"
+    },
+    "download_and_boot": {
+      "url": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/51815876049",
+      "revision": "82058330dba5aecb9ff325ad3224179296abf4aa",
+      "job": "verify-download",
+      "result": "success"
+    },
+    "same_disk": {
+      "url": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/51818950035",
+      "revision": "2030619739e3987ef4cac6c1bf46911268afaede",
+      "job": "install-test",
+      "result": "success",
+      "cloud": "Fedora Cloud Base Generic 44-1.7, x86_64",
+      "coreos_boots": [
+        "stock",
+        "custom",
+        "recovered stock"
+      ],
+      "observations": {
+        "codex_cli": "0.180.0",
+        "first_boot_agent_retries": 0,
+        "private_ssh_logins_verified": 3,
+        "agent_image_id_unchanged": true,
+        "vpn_identity_unchanged": true,
+        "authenticated_cockpit_components": [
+          "System",
+          "Files",
+          "Podman",
+          "Networking",
+          "SELinux",
+          "OSTree"
+        ],
+        "stock_digest_recovered": true
+      }
+    }
+  },
+  "limits": [
+    "Disposable KVM guests only, no Hostinger or home hardware.",
+    "Ephemeral Tailscale test network and Cockpit account.",
+    "Local OCI switch. Live release signing, GHCR promotion and a production registry pull are untested.",
+    "A previous first-boot agent setup failed with no underlying error recorded. The final run succeeded without retry."
+  ]
+}

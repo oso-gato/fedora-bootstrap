@@ -83,9 +83,23 @@ jobs:
           sudo ci/build "$PROFILE" "$sequence" "$GITHUB_SHA"
       - name: Verify candidate boot and recovery before signing
         env:
+          VPS_TESTCONTROL: ${{ runner.temp }}/testnet/testcontrol
           VPS_TESTED_ARCHIVE: ${{ runner.temp }}/fedora-vps.oci.tar
         if: matrix.profile == 'vps'
-        run: ci/boot-vps localhost/oso-gato/vps:test
+        run: |
+          ci/build-controller "$RUNNER_TEMP/testnet"
+          ci/boot-vps localhost/oso-gato/vps:test
+      - name: Rehearse the installer and same-disk rollback for release changes
+        if: matrix.profile == 'vps' && github.event_name != 'schedule'
+        env:
+          VPS_CI_ENVIRONMENT: ${{ runner.environment }}
+          VPS_TESTCONTROL: ${{ runner.temp }}/testnet/testcontrol
+          VPS_CLOUD_ARCHIVE: ${{ runner.temp }}/fedora-vps.oci.tar
+        run: |
+          sudo apt-get -qq install -y cloud-image-utils
+          read -r TESTED_MANIFEST < "$VPS_CLOUD_ARCHIVE.digest"
+          export TESTED_MANIFEST
+          ci/boot-cloud
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: v3.1.6

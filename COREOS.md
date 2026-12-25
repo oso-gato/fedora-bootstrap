@@ -163,9 +163,14 @@ systemctl --user status codex-box-checks.service codex-box-refresh.timer --no-pa
 rpm-ostree status
 ```
 
-`codex-firstboot.service` is a oneshot. After success, an inactive or
-skipped state is normal. For a failed initial build, use
-`sudo systemctl restart codex-firstboot.service`. On stock CoreOS use
+`codex-firstboot.service` runs once. After success, an inactive or
+skipped state is normal. Check for `/var/lib/codex-coreos/ready` and
+run `codex-box image` as `core`. If the system service only reports a
+nonzero exit, the build runs in a separate user scope. Check recent
+user messages locally with `journalctl --user -b --no-pager -n 80`.
+Keep logs and node data private. After resolving a failed first build,
+run `sudo systemctl restart codex-firstboot.service` and check the
+agent again. This retries setup on the installed disk. On stock CoreOS use
 `sudo systemctl restart vps-tailscale.service` and `sudo tailscale join`.
 On the VPS image inspect the [importer and native daemon](host-image/docs/VPN.md#recovery).
 Do not start both daemons.

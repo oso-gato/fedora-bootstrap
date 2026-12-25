@@ -1,7 +1,45 @@
 # Integration evidence
 
-These tests use disposable local systems and scripted model responses.
-No customer server, tailnet, account or production data was used.
+These tests use disposable systems. Agent handoff exercises use scripted
+model responses. No Hostinger instance or production tailnet was used.
+
+## Fedora Cloud 44 to CoreOS 45
+
+On 25 December 2026, the [installer lab](host-image/ci/boot-cloud) used a
+fresh 28 GiB QEMU disk and a temporary SSH key. The primary system started
+from `Fedora-Cloud-Base-Generic-44-1.7.x86_64.qcow2`. The Fedora 44 key
+verified the signed checksum file. The installer verified Fedora 45's
+signatures on the kernel, initramfs and root filesystem for Stable
+`45.20261201.3.2`.
+
+| Check | Observation |
+|---|---|
+| Template | Cloud booted with SELinux disabled after a test-only kernel argument change. Its only physical disk was `vda`. Fedora also reported an 8 GiB `zram0` swap device as a disk. The installer now excludes only unpartitioned, idle or swap-only zram from its count. Additional data disks still block the write. |
+| RAM boot and cancellation | The original Cloud kernel handed over to the official live image. The live system enforced SELinux and accepted the disposable SSH key. Cancelling the install and rebooting returned to the original Cloud system, verified with its previous SSH host key. |
+| Confirmed install | After another verified RAM boot the installer wrote only the isolated test disk. The machine booted Fedora CoreOS 45 with enforcing SELinux and the official Stable manifest. The `vps-image` launcher and verifier were installed. |
+| Provider limits | This was a GitHub-hosted KVM test using the generic Cloud template. It does not establish the Hostinger template's kernel, partition layout, addressing, provider console behavior or authorization to replace its OS. |
+
+The [successful installer run](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51814974232)
+used the README dependency command and the exact candidate checkout in
+place of a clone of `main`. It waited for Zincati, the Tailscale container
+and the first-boot service to start on their own. The tests found a
+rootless host `codex-box`, the running host validation service and the
+refresh timer. The new VPN reported `NeedsLogin` because this test supplied
+no account. The installed OS had no local RPM layers or overrides.
+
+The [full one-disk run](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51818950035)
+also enrolled the disposable installation in a private test network,
+switched it to the downloaded image using a local OCI layout and rolled
+it back. The original stock image digest returned. The same `codex-box`
+image ran Codex CLI 0.180.0 on each deployment. Private SSH, the host
+validation service and the refresh timer worked across both changes.
+The [copy-and-paste test](tests/coreos.sh) separately verified that the
+root block stops before loading a kernel if the downloaded checkout lacks
+the new VPS image verifier.
+
+See the [image test record](host-image/VALIDATION.md) for the custom OS,
+private SSH, console login, rollback and release limitations. The earlier
+tests below used different fixtures.
 
 ## CoreOS transition
 
