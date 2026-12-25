@@ -23,6 +23,11 @@ cleanup() {
 trap cleanup EXIT
 cd "$lab"
 trap 'echo "Boot test failed at line $LINENO" >&2' ERR
+if [[ -z ${VPS_TESTCONTROL:-} ]]; then
+    "$ci/build-controller" "$lab/control"
+    VPS_TESTCONTROL="$lab/control/testcontrol"
+fi
+[[ -x $VPS_TESTCONTROL ]]
 installer=quay.io/coreos/coreos-installer@sha256:6f48c735dd84156672d756a9a43434e75ceea5114f128c07d680fdc3e2d6ed79
 sudo install -d -m755 -o root -g root disk
 sudo podman run --rm --cap-drop=all --security-opt=no-new-privileges -w /data \
@@ -75,18 +80,13 @@ sudo podman build --pull=missing --layers=false --force-rm -t localhost/vps-tail
     -f "$bootstrap/coreos/Tailscale.Containerfile" "$bootstrap/coreos"
 sudo podman save --format oci-archive localhost/vps-tailscale:1 | ssh_lab 'sudo podman load'
 ssh_lab sudo bash -seu <"$ci/guest-stock"
-if [[ -n ${VPS_TESTCONTROL:-} ]]; then
-    # shellcheck disable=SC1091
-    source "$ci/test-tailnet"
-    start_tailnet
-    private_login stock
-else
-    # Generate throwaway state even in the short test without a live peer.
-    ssh_lab 'timeout 8 sudo /usr/local/bin/tailscale up --login-server=http://127.0.0.1:9911 --accept-dns=false --timeout=3s || :'
-fi
+# shellcheck disable=SC1091
+source "$ci/test-tailnet"
+start_tailnet
+private_login stock
 ssh_lab sudo bash -seu <"$ci/guest-stage"
 wait_boot
-if [[ -n $peer ]]; then private_login native; fi
+private_login native
 ssh_lab sudo bash -seu <"$ci/guest-test"
 ssh_lab 'sudo bootc rollback && sudo systemd-run --unit=rollback-lab --on-active=3s systemctl reboot'
 wait_boot
@@ -94,12 +94,18 @@ ssh_lab sudo bash -seu <<'GUEST'
 [[ $(getenforce) == Enforcing ]]
 before=$(cat /var/tmp/vps-lab/before)
 [[ $(bootc status --json | jq -er .status.booted.image.imageDigest) == "$before" ]]
-systemctl is-active zincati.service
-systemctl is-active vps-tailscale.service
+for unit in zincati.service vps-tailscale.service; do
+    for _ in {1..45}; do
+        systemctl is-active --quiet "$unit" && break
+        systemctl is-failed --quiet "$unit" && break
+        sleep 1
+    done
+    systemctl is-active "$unit" || { journalctl -b -n 12 -u "$unit" --no-pager; exit 1; }
+done
 [[ ! -x /usr/libexec/fedora-vps-vpn ]]
 echo 'PASS rollback to exact stock digest, enforcing SELinux, stock updates and VPN Quadlet'
 GUEST
-if [[ -n $peer ]]; then private_login recovered; fi
+private_login recovered
 if [[ -n ${VPS_TESTED_ARCHIVE:-} ]]; then
     [[ $VPS_TESTED_ARCHIVE == /* && ! -e $VPS_TESTED_ARCHIVE ]]
     # The unprivileged workflow user owns the export.

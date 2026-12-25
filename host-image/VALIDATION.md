@@ -45,7 +45,7 @@ actionlint .github/workflows/images.yml
 For the full VM run, use a clean x86-64 Linux CI worker with KVM, Podman,
 Skopeo, QEMU, ACL tools, OpenSSH, a current Go toolchain and passwordless
 sudo. The test builds only local images on this disposable worker.
-The optional controller uses Go's checksum database and verifies the
+The disposable controller uses Go's checksum database and verifies the
 Tailscale module hash. No Tailscale or OpenAI account is required.
 
 ```sh

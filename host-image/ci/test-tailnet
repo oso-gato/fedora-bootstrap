@@ -3,7 +3,7 @@
 # userspace peer stay alive while the guest switches deployments twice.
 # shellcheck disable=SC2154
 start_tailnet() {
-    "$VPS_TESTCONTROL" -addr 127.0.0.1:9911 >controller.log 2>&1 &
+    env -i PATH=/usr/bin:/bin HOME="$lab" "$VPS_TESTCONTROL" -addr 127.0.0.1:9911 >controller.log 2>&1 &
     controller=$!
     for _ in {1..60}; do
         if grep -q 'listening on' controller.log; then break; fi

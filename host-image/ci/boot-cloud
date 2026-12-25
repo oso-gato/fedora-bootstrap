@@ -133,18 +133,35 @@ printf 'ERASE /dev/vda %s\n' "$uuid" | remote tty 'sudo install-coreos'
 remote 'sudo test -f /run/vps-coreos-installed && sudo systemd-run --on-active=3s systemctl reboot'
 alias=installed
 wait_boot
-remote 'set -eu
-test -e /run/ostree-booted && test ! -e /run/ostree-live
+remote 'bash -seu' <<'GUEST'
+test -e /run/ostree-booted
+test ! -e /run/ostree-live
 test "$(getenforce)" = Enforcing
 sudo bootc status
 test -x /usr/local/bin/vps-image
 test -x /usr/local/libexec/fedora-vps-image
-systemctl is-active zincati.service
-sudo systemctl start vps-tailscale.service
+echo 'PASS installed CoreOS with enforcing SELinux and Bootstrap image verifier'
+# SSH can become available while network-online and the first downloads
+# are still pending. Verify that the enabled services start on their own.
+for unit in zincati.service vps-tailscale.service codex-firstboot.service; do
+    deadline=$((SECONDS + 1000))
+    if [[ $unit == zincati.service ]]; then deadline=$((SECONDS + 100)); fi
+    while :; do
+        if [[ $unit == codex-firstboot.service ]]; then
+            [[ -e /var/lib/codex-coreos/ready ]] && break
+        else
+            systemctl is-active --quiet "$unit" && break
+        fi
+        if systemctl is-failed --quiet "$unit" || ((SECONDS >= deadline)); then
+            sudo systemctl --failed --no-pager
+            sudo journalctl -b -u "$unit" --no-pager -n 50
+            exit 1
+        fi
+        sleep 3
+    done
+    echo "PASS $unit ready"
+done
 sudo /usr/local/bin/tailscale status --json | jq -r .BackendState
-if ! sudo systemctl start codex-firstboot.service; then
-    sudo journalctl -b -u codex-firstboot --no-pager -n 40
-    exit 1
-fi'
+GUEST
 remote 'bash -s' <"$repo/tests/coreos-host.sh"
 echo 'PASS signed Cloud to signed CoreOS, no local layering, VPN and rootless host agent'
