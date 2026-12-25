@@ -27,7 +27,11 @@ case $cmd in
         case $1 in
             clone)
                 [[ $* == 'clone --depth 1 --branch main https://github.com/oso-gato/fedora-bootstrap.git /root/fedora-bootstrap' ]]
-                ln -s /repo /root/fedora-bootstrap ;;
+                if [[ -d /run/old-main ]]; then
+                    ln -s /run/old-main /root/fedora-bootstrap
+                else
+                    ln -s /repo /root/fedora-bootstrap
+                fi ;;
             rev-parse) echo test-checkout ;;
             *) exit 1 ;;
         esac ;;
@@ -129,6 +133,14 @@ export TS_AUTHKEY=test-never-embedded TS_AUTH_KEY=no-secret
 touch /run/ostree-booted
 if bash /first-run >/dev/null 2>&1 || [[ -f /run/calls ]]; then exit 1; fi
 rm /run/ostree-booted
+# A copied candidate README may still fetch an earlier release of main.
+mkdir /run/old-main
+if bash /first-run >/run/stale 2>&1; then exit 1; fi
+grep -q 'lacks the VPS image verifier' /run/stale
+! grep -q '^kexec ' /run/calls || exit 1
+test -L /root/fedora-bootstrap
+rm /root/fedora-bootstrap
+rmdir /run/old-main
 ./coreos.sh plan /operator.pub > /run/plan
 grep -q 'Cloud SELinux: Disabled' /run/plan
 ! grep -Eq '(^kexec |^systemctl |:rw,Z|:ro,Z)' /run/calls || exit 1

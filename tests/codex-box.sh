@@ -129,7 +129,7 @@ grep -F 'distrobox enter codex-box-next -- /usr/local/bin/codex-box-sessions hos
 script -qec 'codex-box session admin' /dev/null
 grep -F 'codex-box-sessions host codex-box-next session admin' "$HOME/log"
 grep -F 'codex-box-sessions host codex-box-next restore' "$HOME/log"
-grep -F 'podman exec --detach --user' "$HOME/log" | head -1 >/dev/null
+grep -Fq 'podman exec --detach --user' "$HOME/log"
 codex-box refresh
 grep '^codex-box ' "$state/current"
 codex-box resume --last

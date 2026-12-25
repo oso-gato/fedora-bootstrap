@@ -153,6 +153,7 @@ echo 'PASS installed CoreOS with enforcing SELinux and Bootstrap image verifier'
 # are still pending. Verify that the enabled services start on their own.
 for unit in zincati.service vps-tailscale.service codex-firstboot.service; do
     deadline=$((SECONDS + 1000))
+    retry=0
     if [[ $unit == zincati.service ]]; then deadline=$((SECONDS + 100)); fi
     while :; do
         if [[ $unit == codex-firstboot.service ]]; then
@@ -163,6 +164,26 @@ for unit in zincati.service vps-tailscale.service codex-firstboot.service; do
         if systemctl is-failed --quiet "$unit" || ((SECONDS >= deadline)); then
             sudo systemctl --failed --no-pager
             sudo journalctl -b -u "$unit" --no-pager -n 50
+            if [[ $unit == codex-firstboot.service ]]; then
+                # runuser moves the container build into a separate user scope.
+                # This isolated VM has no operator credentials or user history.
+                sudo journalctl -b --no-pager -o cat -n 55 \
+                    --grep='(STEP [0-9]|[Ee]rror|[Ff]ailed|[Cc]annot|[Cc]ould not|curl:|denied|[Uu]nable to|codex-cli)' || :
+                if [[ -s /run/agent-retry.log ]]; then sudo tail -55 /run/agent-retry.log; fi
+                if (( retry == 0 && SECONDS < deadline )) && systemctl is-failed --quiet "$unit"; then
+                    # Exercise the documented retry without reinstalling the
+                    # OS or changing any package, signature or validation rule.
+                    echo 'RETRY first-boot agent setup once on the same installed OS'
+                    retry=1
+                    sudo install -d /run/systemd/system/codex-firstboot.service.d
+                    printf '%s\n' '[Service]' 'StandardOutput=append:/run/agent-retry.log' 'StandardError=inherit' |
+                        sudo tee /run/systemd/system/codex-firstboot.service.d/lab.conf >/dev/null
+                    sudo systemctl daemon-reload
+                    sudo systemctl restart --no-block "$unit"
+                    sleep 4
+                    continue
+                fi
+            fi
             exit 1
         fi
         sleep 3

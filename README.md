@@ -9,7 +9,8 @@ Cockpit to Fedora CoreOS Stable. No RPM installation runs on CoreOS.
 > require this revision on `main` and a signed, publicly readable VPS
 > release. An Actions test archive cannot satisfy the release check.
 > Confirm release availability before replacing a VPS disk. This branch
-> neither publishes the image nor changes a live machine.
+> does not publish the image or change a live machine.
+> [Review the candidate and test results](host-image/VALIDATION.md).
 
 | Host you want | Start here | What happens to the Cloud installation |
 |---|---|---|
@@ -41,6 +42,8 @@ Paste this block in Bash as root. It prepares only the disposable Cloud
 template, prints the detected disk and network, verifies Fedora's boot
 artifacts and asks before switching kernels. Paste the single line of
 your **public** key when prompted. Keep the private key on your device.
+The block stops before the RAM boot if `main` lacks the VPS image verifier.
+This file check does not establish that a signed release is available.
 
 ```bash
 (
@@ -57,6 +60,8 @@ your **public** key when prompted. Keep the private key on your device.
   git clone --depth 1 --branch main https://github.com/oso-gato/fedora-bootstrap.git /root/fedora-bootstrap
   cd /root/fedora-bootstrap
   git rev-parse HEAD
+  [[ -x coreos/vps-image && -x host-image/vps/rootfs/usr/libexec/fedora-vps-image ]] ||
+    { echo 'This main checkout lacks the VPS image verifier. Stay on Cloud.' >&2; exit 1; }
   ./coreos.sh live
 )
 ```
