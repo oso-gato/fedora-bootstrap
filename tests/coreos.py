@@ -27,6 +27,16 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(decision, {"device": "/dev/vda", "bytes": self.disk["size"],
                                     "root_partuuid": self.root["partuuid"], "parts": 1})
 
+    def test_ram_swap_is_never_an_install_target(self):
+        ram = {"type": "disk", "name": "zram0", "mountpoints": ["[SWAP]"]}
+        self.assertEqual(plan.disk_plan([ram, self.disk], "/dev/vda4")["device"], "/dev/vda")
+        for extra in ({"name": "vdb"}, {"name": "zram0-test"}, {"mountpoints": ["/srv"]},
+                      {"children": [self.root]}):
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                plan.disk_plan([self.disk, {**ram, **extra}], "/dev/vda4")
+        with self.assertRaises(ValueError):
+            plan.disk_plan([ram], "/dev/zram0")
+
     def test_rejects_uncertain_or_busy_storage(self):
         for changes in [{"size": 1}, {"name": "../vda"}, {"rm": True}, {"ro": True},
                         {"log-sec": 4096}, {"type": "raid"}, {"children": []},

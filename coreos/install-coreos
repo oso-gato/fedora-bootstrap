@@ -39,7 +39,9 @@ check() {
     ss -Htn state established '( sport = :22 )' | grep -q . || stop 'Reconnect to the live environment via SSH first.'
     lsblk --json --bytes --output NAME,TYPE,SIZE,LOG-SEC,RO,RM,PARTUUID,MOUNTPOINTS |
         jq -e --slurpfile expected "$identity" '
-        $expected[0] as $e | [.blockdevices[] | select(.type=="disk")] |
+        $expected[0] as $e | [.blockdevices[] | select(.type=="disk") |
+          select(((.name | test("^zram[0-9]+$")) and (.children|length)==0
+            and all(.mountpoints[]?; .==null or .=="[SWAP]")) | not)] |
         length == 1 and (.[0] |
           ("/dev/" + .name) == $e.device and .size == $e.bytes and ."log-sec" == 512
           and (.ro|not) and (.rm|not) and (.children|length) == $e.parts

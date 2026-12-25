@@ -123,7 +123,7 @@ echo 'root=/dev/vda4 selinux=0 enforcing=0' > /proc/cmdline
 echo 0 > /proc/sys/kernel/kexec_load_disabled
 echo 0 > /sys/kernel/kexec_loaded
 echo '[{"address":"52:54:00:12:ab:10","mtu":1500,"addr_info":[{"family":"inet","local":"192.0.2.44","prefixlen":24,"scope":"global"}]}]' > /run/addresses
-echo '{"blockdevices":[{"name":"vda","type":"disk","size":214748364800,"ro":false,"rm":false,"log-sec":512,"mountpoints":[null],"children":[{"name":"vda4","partuuid":"12345678-04","type":"part","mountpoints":["/"]}]}]}' > /run/blocks
+echo '{"blockdevices":[{"name":"zram0","type":"disk","mountpoints":["[SWAP]"]},{"name":"vda","type":"disk","size":214748364800,"ro":false,"rm":false,"log-sec":512,"mountpoints":[null],"children":[{"name":"vda4","partuuid":"12345678-04","type":"part","mountpoints":["/"]}]}]}' > /run/blocks
 export TS_AUTHKEY=test-never-embedded TS_AUTH_KEY=no-secret
 touch /run/ostree-booted
 if bash /first-run >/dev/null 2>&1 || [[ -f /run/calls ]]; then exit 1; fi

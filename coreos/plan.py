@@ -42,7 +42,13 @@ def only(items, message):
 
 
 def disk_plan(blocks, root):
-    disk = only((b for b in blocks if b["type"] == "disk"),
+    # Fedora Cloud reports its compressed RAM swap as a disk in lsblk.
+    # Continue to reject every unrecognized disk or extra physical drive.
+    def ram_swap(b):
+        return (re.fullmatch(r"zram[0-9]+", b.get("name", "")) and not b.get("children")
+                and all(m in (None, "[SWAP]") for m in b.get("mountpoints", [])))
+
+    disk = only((b for b in blocks if b["type"] == "disk" and not ram_swap(b)),
                 "Expected exactly one whole disk. Detach extra disks before preparing.")
     name = disk["name"]
     require(re.fullmatch(r"(?:vd[a-z]|sd[a-z]|nvme[0-9]+n[0-9]+)", name)

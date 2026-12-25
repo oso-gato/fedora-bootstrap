@@ -3,7 +3,7 @@
 # key or credentials from its caller. It owns only a fresh QEMU overlay.
 # Command substitutions inside remote quotes must run in the guest.
 # shellcheck disable=SC2016
-set -euo pipefail
+set -Eeuo pipefail
 [[ $# == 0 && $EUID != 0 && ${VPS_CI_ENVIRONMENT:-} == github-hosted && -c /dev/kvm ]] || exit 2
 ci=$(dirname "$(realpath "$0")")
 repo=$(realpath "$ci/../..")
@@ -13,7 +13,7 @@ lab=$(mktemp -d)
 pid=''
 cleanup() {
     status=$?
-    if [[ $status != 0 && -f $lab/console ]]; then tail -30 "$lab/console"; fi
+    if [[ $status != 0 && -f $lab/console ]]; then echo 'Last guest console lines'; tail -30 "$lab/console"; fi
     if [[ -n $pid ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
     if [[ -f $lab/kvm.acl ]]; then sudo setfacl --restore="$lab/kvm.acl"; fi
     rm -r -- "$lab"
@@ -96,6 +96,7 @@ remote 'sudo bash -seu' <deps
 remote 'sudo mkdir /root/fedora-bootstrap'
 git -C "$repo" archive HEAD | remote 'sudo tar -xf - -C /root/fedora-bootstrap'
 remote 'sudo tee /root/operator.pub >/dev/null' <operator.pub
+remote 'sudo lsblk --bytes -o NAME,TYPE,SIZE,LOG-SEC,RO,RM,MOUNTPOINTS; ip -br address'
 remote 'sudo /root/fedora-bootstrap/coreos.sh plan /root/operator.pub'
 uuid=$(remote 'sudo lsblk -nro PARTUUID "$(findmnt --nofsroot -no SOURCE /)"')
 [[ $uuid =~ ^[0-9a-f-]{10,36}$ ]]
