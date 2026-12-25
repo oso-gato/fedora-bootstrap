@@ -1,0 +1,49 @@
+#!/usr/bin/bash
+# Input to the disposable QEMU guest, never the build host.
+set -euo pipefail
+cd /var/tmp/vps-lab
+[[ $(systemd-detect-virt --vm) =~ ^(kvm|qemu)$ && $(getenforce) == Enforcing ]]
+[[ -d os/blobs && -s coreos/vps-tailscale.container && ! -e /usr/libexec/fedora-vps-vpn ]]
+trap 'echo "Guest staging failed, line $LINENO"; journalctl -n 20 -u vps-tailscale --no-pager' ERR
+bootc status --json | jq -er '.status.booted.image.imageDigest' > before
+# No automated OS pulls in the isolated guest. Use only our local OCI layout.
+touch /var/lib/fedora-vps-image.hold
+install -D -m755 coreos/tailscale /var/usrlocal/bin/tailscale
+install -D -m644 coreos/vps-tailscale.container /etc/containers/systemd/vps-tailscale.container
+restorecon -RF /var/usrlocal/bin /etc/containers/systemd
+# Reuse the candidate's signed Tailscale binaries for the old-style service.
+# This exercises the stock Quadlet, its mount, and the new migration path.
+skopeo copy --quiet "oci:$PWD/os" containers-storage:localhost/os-base:lab
+podman build --pull=never --network=none -t localhost/vps-tailscale:1 -f - . <<'FILE'
+FROM localhost/os-base:lab
+LABEL io.codex-box.vpn="1"
+ENTRYPOINT ["/bin/sh","-c","exec tailscaled --no-logs-no-support --tun=tailscale0 --state=/var/lib/tailscale/tailscaled.state --socket=/run/tailscale/tailscaled.sock"]
+FILE
+systemctl daemon-reload
+systemctl start vps-tailscale.service
+for _ in {1..40}; do
+    if /usr/local/bin/tailscale status --json 2>/dev/null | jq -e '.BackendState=="NeedsLogin"' >/dev/null; then break; fi
+    sleep 1
+done
+/usr/local/bin/tailscale status --json | jq -e '.BackendState=="NeedsLogin"' >/dev/null
+# Trigger local key creation with an unreachable loopback control service.
+# The exercise uses no external authentication or credentials.
+timeout 8 /usr/local/bin/tailscale up --login-server=http://127.0.0.1:9911 --accept-dns=false --timeout=3s || :
+systemctl stop vps-tailscale.service
+state=$(podman volume inspect --format '{{.Mountpoint}}' vps-tailscale-state)/tailscaled.state
+test -s "$state"
+sha256sum "$state" > source.sha256
+# Check the migrated key before the native daemon opens or rotates it.
+mkdir -p /etc/systemd/system/tailscaled.service.d
+cat >/etc/systemd/system/tailscaled.service.d/80-disposable-test.conf <<UNIT
+[Service]
+ExecStartPre=+/usr/bin/cmp $state /var/lib/tailscale/tailscaled.state
+ExecStartPre=+/usr/bin/touch /run/state-matched
+UNIT
+restorecon -RF /etc/systemd/system/tailscaled.service.d
+ostree admin pin 0
+bootc switch --transport oci "$PWD/os"
+bootc status --json | jq -er .status.staged.image.imageDigest > after
+test "$(cat after)" != "$(cat before)"
+echo 'PASS stage new image with pinned stock rollback'
+systemd-run --unit=reboot-lab --on-active=3s systemctl reboot

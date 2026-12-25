@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Run only on an isolated Linux worker. All disk writes target a temporary VM.
+set -euo pipefail
+[[ $EUID != 0 && $# == 1 && $1 == localhost/oso-gato/vps:test ]] || exit 2
+ci=$(dirname "$(realpath "$0")")
+bootstrap=$(realpath "$ci/../..")
+[[ -f $bootstrap/coreos/vps-tailscale.container ]] || { echo 'Use the integrated Bootstrap checkout.' >&2; exit 1; }
+umask 077
+lab=$(mktemp -d)
+pid=
+cleanup() {
+    status=$?
+    if [[ $status != 0 && -f $lab/console ]]; then tail -50 "$lab/console"; fi
+    if [[ -n $pid ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
+    sudo rm -r -- "$lab"
+}
+trap cleanup EXIT
+cd "$lab"
+installer=quay.io/coreos/coreos-installer@sha256:6f48c735dd84156672d756a9a43434e75ceea5114f128c07d680fdc3e2d6ed79
+mkdir disk
+sudo podman run --rm --cap-drop=all --security-opt=no-new-privileges -w /data \
+    -v "$lab/disk:/data:rw" "$installer" download -s stable -p qemu -a x86_64 -f qcow2.xz \
+    --decompress --fetch-retries 3
+stock=(disk/*.qcow2)
+[[ -f ${stock[0]} && ${#stock[@]} == 1 ]]
+sudo chmod a+r "${stock[0]}"
+qemu-img create -q -f qcow2 -F qcow2 -b "$lab/${stock[0]}" test.qcow2 24G
+ssh-keygen -q -t ed25519 -N '' -f key
+jq -n --arg pub "$(cat key.pub)" '{
+   ignition:{version:"3.5.0"}, passwd:{users:[{name:"core",sshAuthorizedKeys:[$pub]}]}
+}' > ignition.json
+port=$(python3 -c 'import socket; s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')
+vm=(qemu-system-x86_64 -accel 'tcg,thread=multi' -cpu max)
+if [[ -c /dev/kvm ]]; then
+    vm=(sudo -n -g kvm -- qemu-system-x86_64 -accel kvm -cpu host)
+fi
+"${vm[@]}" -machine q35 -smp 2 -m 4096 -display none -serial file:console \
+    -drive file=test.qcow2,format=qcow2,if=virtio -fw_cfg name=opt/com.coreos/config,file=ignition.json \
+    -netdev "user,id=n,restrict=on,hostfwd=tcp:127.0.0.1:$port-:22" -device virtio-net-pci,netdev=n &
+pid=$!
+ssh_lab() {
+    ssh -T -i key -p "$port" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=5 \
+        -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$lab/known_hosts" core@127.0.0.1 "$@"
+}
+wait_boot() {
+    for _ in {1..130}; do
+        kill -0 "$pid" || return 1
+        current=$(ssh_lab cat /proc/sys/kernel/random/boot_id </dev/null 2>/dev/null || :)
+        if [[ -n $current && $current != "${last:-}" ]]; then last=$current; return 0; fi
+        sleep 3
+    done
+    echo 'Guest did not reach SSH.' >&2
+    return 1
+}
+wait_boot
+ssh_lab 'sudo install -d -m700 /var/tmp/vps-lab && sudo systemctl stop zincati.service'
+sudo skopeo copy --quiet "containers-storage:$1" "oci:$lab/os"
+sudo tar -cf - os | ssh_lab 'sudo tar -xf - -C /var/tmp/vps-lab'
+tar -C "$bootstrap" -cf - coreos/tailscale coreos/vps-tailscale.container |
+    ssh_lab 'sudo tar -xf - -C /var/tmp/vps-lab'
+ssh_lab sudo bash -seu <"$ci/guest-stage"
+wait_boot
+ssh_lab sudo bash -seu <"$ci/guest-test"
+wait_boot
+ssh_lab sudo bash -seu <<'GUEST'
+[[ $(getenforce) == Enforcing ]]
+before=$(cat /var/tmp/vps-lab/before)
+[[ $(bootc status --json | jq -er .status.booted.image.imageDigest) == "$before" ]]
+systemctl is-active zincati.service vps-tailscale.service
+[[ ! -x /usr/libexec/fedora-vps-vpn ]]
+echo 'PASS rollback to exact stock digest, enforcing SELinux, stock updates and VPN Quadlet'
+GUEST

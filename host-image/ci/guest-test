@@ -1,0 +1,46 @@
+#!/usr/bin/bash
+set -euo pipefail
+cd /var/tmp/vps-lab
+[[ $(systemd-detect-virt --vm) =~ ^(kvm|qemu)$ && -s after ]]
+diagnose() {
+    echo "Native boot test failed at line $1"
+    systemctl --failed --no-pager || true
+    journalctl -b --no-pager -n 40 -u fedora-vps-vpn -u tailscaled -u cockpit.socket -u cockpit.service || true
+}
+trap 'diagnose "$LINENO"' ERR
+[[ $(getenforce) == Enforcing && -d /sysroot/ostree ]]
+[[ $(bootc status --json | jq -er .status.booted.image.imageDigest) == "$(cat after)" ]]
+rpm-ostree status --json | jq -e '
+    [.deployments[] | select(.booted)] |
+    length == 1 and (.[0].unlocked == "none") and ((.[0].packages|length)==0)' >/dev/null
+sha256sum -c source.sha256
+[[ -e /var/lib/fedora-vps-vpn.imported && -e /run/state-matched ]]
+[[ $(systemctl is-enabled zincati) == masked && $(systemctl is-enabled bootc-fetch-apply-updates.timer) == masked ]]
+systemctl is-active --quiet cockpit.socket
+systemctl is-active --quiet fedora-vps-image.timer
+systemctl is-active --quiet tailscaled.service
+if systemctl is-active --quiet vps-tailscale.service; then exit 1; fi
+ip link show tailscale0 >/dev/null
+/usr/bin/tailscale status --json | jq -er '.BackendState'
+echo 'PASS migrated state before native daemon start, intact original, enforcing SELinux, no overlays'
+systemctl start cockpit.socket
+[[ $(ss -H -lnt 'sport = :9090' | awk '{print $4}') == 127.0.0.1:9090 ]]
+sshd -T >/run/effective-ssh
+grep -iqx 'passwordauthentication no' /run/effective-ssh
+grep -iqx 'kbdinteractiveauthentication no' /run/effective-ssh
+grep -iqx 'permitrootlogin no' /run/effective-ssh
+url=http://127.0.0.1:9090
+curl --silent --show-error --fail --retry-connrefused --retry 5 "$url/ping" |
+    jq -e '.service == "cockpit"' >/dev/null
+curl -fsS "$url/" -o /run/login.html
+grep -qi login /run/login.html
+# One ephemeral PAM login in this disposable guest. No published image or port is modified.
+useradd -m console-test
+secret=$(openssl rand -hex 24)
+printf 'console-test:%s\n' "$secret" | chpasswd
+printf 'user = "console-test:%s"\n' "$secret" |
+    curl -fsS --config - "$url/cockpit/login" | jq -e '.user == "console-test"' >/dev/null
+unset secret
+echo 'PASS Cockpit socket, key-only SSH and local login'
+bootc rollback
+systemd-run --unit=rollback-lab --on-active=3s systemctl reboot

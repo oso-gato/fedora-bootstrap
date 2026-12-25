@@ -1,38 +1,15 @@
 #!/usr/bin/env bash
-# Exercise the actual image with its own PID 1 on a private network.
+# This stage verifies the filesystem with no network, writable OS, or host bus.
+# Service activation and PAM login run on the booted OS in ci/boot-vps.
 set -euo pipefail
 [[ $# == 2 && $1 == localhost/oso-gato/vps:test && $2 =~ ^[1-9][0-9]{0,14}$ ]]
-name=vps-check-$$
-cleanup() {
-    if (( $? )); then
-        podman inspect --format 'PID 1 status={{.State.Status}} exit={{.State.ExitCode}} error={{.State.Error}}' "$name" || true
-        podman logs --tail=100 "$name" || true
-        podman exec "$name" systemctl --failed --no-pager || true
-        podman exec "$name" journalctl --no-pager -n 60 -u cockpit.service -u cockpit.socket \
-            -u cockpit-wsinstance-http.service -u systemd-logind.service -u 'cockpit-session@*.service' || true
-    fi
-    podman rm -f "$name" >/dev/null
-}
-# Give the disposable manager its own ID and console. CoreOS ships no
-# /etc/machine-id and the caller must never supply its own host identity.
-machine_id=$(tr -d '-' </proc/sys/kernel/random/uuid)
-podman run -d --tty --name "$name" --pull=never --network=none --systemd=always --cap-add=SYS_ADMIN \
-    "$1" /usr/lib/systemd/systemd --system --unit=multi-user.target --machine-id="$machine_id" \
-    --log-target=console --log-color=no >/dev/null
-trap cleanup EXIT
-timeout 180 podman exec -i "$name" bash -seu -- "$2" <<'CHECK'
+timeout 120 podman run --rm -i --pull=never --read-only --network=none --cap-drop=all \
+    "$1" bash -seu -- "$2" <<'CHECK'
 set -o pipefail
-trap 'echo "In-container check failed at line $LINENO" >&2' ERR
-for _ in {1..45}; do
-    if [[ -S /run/systemd/private ]]; then break; fi
-    sleep 1
-done
-[[ -S /run/systemd/private ]]
-state=$(systemctl is-system-running --wait || :)
-[[ $state == running || $state == degraded ]]
+trap 'echo "Filesystem check failed at line $LINENO" >&2' ERR
 [[ $(cat /usr/share/fedora-vps/sequence) == "$1" ]]
 # An unbooted OCI filesystem does not expose /sysroot/ostree. Check all
-# installed page manifests here, then exercise the real console login.
+# installed page manifests here, test login in the guest.
 for package in cockpit-system cockpit-files cockpit-podman cockpit-networkmanager cockpit-selinux cockpit-ostree; do
     echo "Checking $package page manifests"
     pages=$(rpm -ql "$package" | grep -E '^/usr/share/cockpit/[^/]+/manifest\.json$')
@@ -42,11 +19,11 @@ for package in cockpit-system cockpit-files cockpit-podman cockpit-networkmanage
 done
 test -x /usr/libexec/cockpit-session
 test -x /usr/libexec/fedora-vps-image
-[[ $(systemctl is-enabled zincati.service) == masked ]]
-[[ $(systemctl is-enabled bootc-fetch-apply-updates.timer) == masked ]]
-systemctl is-enabled cockpit.socket
-systemctl is-enabled fedora-vps-image.timer
-systemctl is-enabled tailscaled.service
+[[ $(systemctl --root=/ is-enabled zincati.service) == masked ]]
+[[ $(systemctl --root=/ is-enabled bootc-fetch-apply-updates.timer) == masked ]]
+systemctl --root=/ is-enabled cockpit.socket
+systemctl --root=/ is-enabled fedora-vps-image.timer
+systemctl --root=/ is-enabled tailscaled.service
 test ! -e /var/lib/tailscale/tailscaled.state
 
 # Use the installed daemon and CLI with a private socket, no TUN, no
@@ -67,26 +44,4 @@ done
 kill "$pid"
 wait "$pid" || true
 echo 'PASS Cockpit package manifests and native Tailscale without enrollment'
-
-systemctl start cockpit.socket
-[[ $(ss -H -lnt 'sport = :9090' | awk '{print $4}') == 127.0.0.1:9090 ]]
-ssh-keygen -A
-mkdir -p /run/sshd
-sshd -T >/run/effective-ssh
-grep -iqx 'passwordauthentication no' /run/effective-ssh
-grep -iqx 'kbdinteractiveauthentication no' /run/effective-ssh
-grep -iqx 'permitrootlogin no' /run/effective-ssh
-url=http://127.0.0.1:9090
-curl --silent --show-error --fail --retry-connrefused --retry 5 "$url/ping" |
-    jq -e '.service == "cockpit"' >/dev/null
-curl -fsS "$url/" -o /run/login.html
-grep -qi login /run/login.html
-# One ephemeral PAM login in this disposable container. No published image or port is modified.
-useradd -m console-test
-secret=$(openssl rand -hex 24)
-printf 'console-test:%s\n' "$secret" | chpasswd
-printf 'user = "console-test:%s"\n' "$secret" |
-    curl -fsS --config - "$url/cockpit/login" | jq -e '.user == "console-test"' >/dev/null
-unset secret
-echo 'PASS Cockpit socket, key-only SSH and local login'
 CHECK
