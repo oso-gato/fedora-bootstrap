@@ -112,7 +112,8 @@ if [[ ${VPS_TEST_NETWORK:-dhcp} == routed ]]; then
     remote sudo bash -seu <<'ROUTED'
 set -o pipefail
 [[ $(cat /sys/block/vda/serial) == FCOS_CI_ONLY ]]
-dev=$(ip -j -4 route show default | jq -er 'select(length == 1 and .[0].gateway == "10.0.2.2") | .[0].dev')
+dev=$(ip -4 route show default | awk '$1 == "default" && $3 == "10.0.2.2" && $4 == "dev" {print $5}')
+[[ $dev =~ ^[a-zA-Z0-9_-]{1,15}$ ]]
 uuid=$(nmcli -g GENERAL.CON-UUID device show "$dev")
 nmcli con mod uuid "$uuid" ipv4.method manual ipv4.addresses 10.0.2.15/32 \
     ipv4.gateway '' ipv4.routes '0.0.0.0/0 10.0.2.2 onlink=true' ipv4.dns 10.0.2.3
