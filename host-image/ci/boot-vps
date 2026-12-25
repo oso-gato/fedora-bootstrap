@@ -12,13 +12,13 @@ cleanup() {
     status=$?
     if [[ $status != 0 && -f $lab/console ]]; then tail -50 "$lab/console"; fi
     if [[ -n $pid ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
+    if [[ -e $lab/kvm.acl ]]; then sudo setfacl --restore="$lab/kvm.acl"; fi
     sudo rm -r -- "$lab"
 }
 trap cleanup EXIT
 cd "$lab"
 installer=quay.io/coreos/coreos-installer@sha256:6f48c735dd84156672d756a9a43434e75ceea5114f128c07d680fdc3e2d6ed79
 sudo install -d -m755 -o root -g root disk
-sudo chown root:root disk
 sudo podman run --rm --cap-drop=all --security-opt=no-new-privileges -w /data \
     -v "$lab/disk:/data:rw" "$installer" download --stream stable --platform qemu --architecture x86_64 --format qcow2.xz \
     --decompress --fetch-retries 3
@@ -33,7 +33,11 @@ jq -n --arg pub "$(cat key.pub)" '{
 port=$(python3 -c 'import socket; s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')
 vm=(qemu-system-x86_64 -accel 'tcg,thread=multi' -cpu max)
 if [[ -c /dev/kvm ]]; then
-    vm=(sudo -n -g kvm -- qemu-system-x86_64 -accel kvm -cpu host)
+    if [[ ! -w /dev/kvm || ! -r /dev/kvm ]]; then
+        getfacl -p /dev/kvm > kvm.acl
+        sudo setfacl -m "u:$(id -u):rw" /dev/kvm
+    fi
+    vm=(qemu-system-x86_64 -accel kvm -cpu host)
 fi
 "${vm[@]}" -machine q35 -smp 2 -m 4096 -display none -serial file:console \
     -drive file=test.qcow2,format=qcow2,if=virtio -fw_cfg name=opt/com.coreos/config,file=ignition.json \
@@ -71,3 +75,11 @@ systemctl is-active zincati.service vps-tailscale.service
 [[ ! -x /usr/libexec/fedora-vps-vpn ]]
 echo 'PASS rollback to exact stock digest, enforcing SELinux, stock updates and VPN Quadlet'
 GUEST
+if [[ -n ${VPS_TESTED_ARCHIVE:-} ]]; then
+    [[ $VPS_TESTED_ARCHIVE == /* && ! -e $VPS_TESTED_ARCHIVE ]]
+    sudo tar --format=ustar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 \
+        -C "$lab/os" -cf - blobs index.json oci-layout > "$VPS_TESTED_ARCHIVE"
+    digest=$(skopeo inspect --raw "oci-archive:$VPS_TESTED_ARCHIVE" | sha256sum | cut -d' ' -f1)
+    [[ "sha256:$digest" == "$(sudo jq -er '.manifests[0].digest' os/index.json)" ]]
+    echo "PASS exported the tested OCI manifest sha256:$digest"
+fi

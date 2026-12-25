@@ -18,9 +18,11 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get -qq update
-          sudo apt-get -qq install -y skopeo podman qemu-system-x86 qemu-utils
+          sudo apt-get -qq install -y acl skopeo podman qemu-system-x86 qemu-utils
           sudo ci/build vps 1 "$GITHUB_SHA"
       - name: Boot stock CoreOS, switch, test and roll back in QEMU
+        env:
+          VPS_TESTED_ARCHIVE: ${{ runner.temp }}/fedora-vps.oci.tar
         run: host-image/ci/boot-vps localhost/oso-gato/vps:test
       - name: Export a local bootc OCI archive without publishing a release
         run: |
@@ -28,7 +30,7 @@ jobs:
           mkdir candidate
           cd candidate
           image=localhost/oso-gato/vps:test
-          sudo podman save --format oci-archive "$image" > fedora-vps.oci.tar
+          mv "$RUNNER_TEMP/fedora-vps.oci.tar" .
           sudo podman run --rm --network none --pull=never "$image" rpm -qa | sort > packages.txt
           sudo skopeo inspect 'oci-archive:fedora-vps.oci.tar' > image.json
           sha256sum fedora-vps.oci.tar packages.txt image.json | tee SHA256SUMS

@@ -35,12 +35,30 @@ curl --silent --show-error --fail --retry-connrefused --retry 5 "$url/ping" |
 curl -fsS "$url/" -o /run/login.html
 grep -qi login /run/login.html
 # One ephemeral PAM login in this disposable guest. No published image or port is modified.
-useradd -m console-test
+umask 077
+useradd -m -G wheel console-test
 secret=$(openssl rand -hex 24)
 printf 'console-test:%s\n' "$secret" | chpasswd
 printf 'user = "console-test:%s"\n' "$secret" |
-    curl -fsS --config - "$url/cockpit/login" | jq -e '.user == "console-test"' >/dev/null
+    curl -fsS --cookie-jar /run/console.cookie --config - "$url/cockpit/login" |
+    jq -e '.user == "console-test"' >/dev/null
 unset secret
 echo 'PASS Cockpit socket, key-only SSH and local login'
+curl -fsS --cookie /run/console.cookie "$url/cockpit/@localhost/manifests.json" > /run/console.pages
+jq -r 'keys | join(", ")' /run/console.pages
+for package in cockpit-system cockpit-files cockpit-networkmanager cockpit-podman cockpit-selinux cockpit-ostree; do
+    shown=false
+    while read -r path; do
+        page=$(basename "$(dirname "$path")")
+        key=$(jq -r --arg name "$page" '.name // $name' "$path")
+        if jq -e --arg id "$key" 'has($id)' /run/console.pages >/dev/null; then
+            shown=true
+            break
+        fi
+    done < <(rpm -ql "$package" | grep -E '^/usr/share/cockpit/[^/]+/manifest\.json$')
+    [[ $shown == true ]] || { echo "Missing console component: $package"; exit 1; }
+done
+jq -e 'has("storaged") | not' /run/console.pages >/dev/null
+echo 'PASS all six console components advertised, Storage excluded'
 bootc rollback
 systemd-run --unit=rollback-lab --on-active=3s systemctl reboot
