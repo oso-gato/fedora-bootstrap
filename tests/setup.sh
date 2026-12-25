@@ -95,13 +95,13 @@ if compgen -G '/run/codex-box-key.*' || grep -q '^grubby ' /run/events; then exi
 rm /run/reject
 # Run the paste block in a terminal with a real offline Git clone.
 # Simulate initially missing Git and let setup read the key from the PTY.
-git init -qb main /run/upstream
+git -C /run init -qb main /run/upstream
 for file in /src/*; do
     if [[ -f $file ]]; then cp "$file" /run/upstream/; fi
 done
 git -C /run/upstream add .
 git -C /run/upstream -c user.name=Lab -c user.email=lab@example.invalid commit -qm main
-git config --global url.file:///run/upstream.insteadOf https://github.com/oso-gato/fedora-bootstrap.git
+git -C /run config --global url.file:///run/upstream.insteadOf https://github.com/oso-gato/fedora-bootstrap.git
 printf '%s\n' test-only-value | SHELL=/bin/bash script -q -e -E never -c '
     cd /root || exit 1
     command() { [[ $* != "-v git" ]] && builtin command "$@"; }

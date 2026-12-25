@@ -1,0 +1,103 @@
+name: Fedora Bootstrap host images
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+    inputs:
+      strix:
+        description: Also build the pinned Strix recipe in its independent channel
+        type: boolean
+        default: false
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: host-image
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: tests/run
+      - name: Verify the Bootstrap installer and both Tailscale modes
+        working-directory: .
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y bubblewrap
+          python3 -B tests/coreos.py
+          # Bubblewrap drops all capabilities. Give the isolated root
+          # a private checkout outside the runner's private home.
+          fixture=$(sudo mktemp -d)
+          trap 'sudo rm -r -- "$fixture"' EXIT
+          git archive HEAD | sudo tar --no-same-owner -xf - -C "$fixture"
+          sudo "$fixture/tests/coreos.sh"
+  preview:
+    if: github.event_name == 'pull_request'
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Prepare a disposable worker
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y acl skopeo podman qemu-system-x86 qemu-utils
+      - run: sudo ci/build vps "$GITHUB_RUN_NUMBER" "$GITHUB_SHA"
+      - run: ci/boot-vps localhost/oso-gato/vps:test
+  release:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'oso-gato/fedora-bootstrap'
+    needs: test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      packages: write
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: ${{ fromJSON((inputs.strix || vars.BUILD_STRIX == 'true') && '["vps","strix"]' || '["vps"]') }}
+    concurrency:
+      group: release-${{ matrix.profile }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Build and test before using registry credentials
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y acl skopeo podman qemu-system-x86 qemu-utils
+          sequence=$((GITHUB_RUN_NUMBER * 1000 + GITHUB_RUN_ATTEMPT))
+          echo "SEQUENCE=$sequence" >>"$GITHUB_ENV"
+          sudo ci/build "$PROFILE" "$sequence" "$GITHUB_SHA"
+      - name: Verify candidate boot and recovery before signing
+        env:
+          VPS_TESTED_ARCHIVE: ${{ runner.temp }}/fedora-vps.oci.tar
+        if: matrix.profile == 'vps'
+        run: ci/boot-vps localhost/oso-gato/vps:test
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+      - name: Publish only changed, tested images
+        env:
+          VPS_TESTED_ARCHIVE: ${{ runner.temp }}/fedora-vps.oci.tar
+          REGISTRY_TOKEN: ${{ github.token }}
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          export DOCKER_CONFIG="$RUNNER_TEMP/ghcr"
+          mkdir -m700 "$DOCKER_CONFIG"
+          trap 'docker logout ghcr.io >/dev/null' EXIT
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          unset REGISTRY_TOKEN
+          ci/publish "$PROFILE" "$SEQUENCE"

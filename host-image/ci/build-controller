@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Build on the disposable runner, never in the image.
+set -euo pipefail
+umask 077
+[[ $# == 1 ]] || { echo 'Pass a writable test directory.' >&2; exit 2; }
+mkdir -p "$1"
+export GOBIN
+GOBIN=$(realpath "$1")
+# Leave Go's public checksum database enabled.
+export GOTOOLCHAIN=auto CGO_ENABLED=0 GOSUMDB=sum.golang.org
+go install -trimpath -ldflags='-s -w' tailscale.com/cmd/testcontrol@v1.106.6
+go version -m "$GOBIN/testcontrol" |
+    awk '$1 == "mod" && $2 == "tailscale.com" && $3 == "v1.106.6" && $4 == "h1:B74p2QKw74hoeP8ZMTW33+xxdfD81ZA6IQrC5pWStM4=" {ok=1} END {exit !ok}'

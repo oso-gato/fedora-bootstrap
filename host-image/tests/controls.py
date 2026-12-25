@@ -43,7 +43,14 @@ case "$cmd $1" in
     'ostree admin') [[ $* == "admin pin 1" && $CASE != pinfail ]] ;;
     'podman run'|'cosign verify') [[ $CASE != unsigned && " $* " == *" --annotations profile=vps "* && " $* " == *" --certificate-identity https://github.com/oso-gato/fedora-bootstrap/.github/workflows/images.yml@refs/heads/main "* && " $* " == *" --certificate-oidc-issuer https://token.actions.githubusercontent.com "* && ${!#} == "$TARGET" ]] ;;
     'skopeo inspect')
-        if [[ " $* " == *" --raw "* ]]; then printf manifest;exit;fi
+        if [[ " $* " == *" --raw "* ]]; then
+            if [[ $CASE == corrupt || ( $CASE == changed_remote && ${!#} == *:build-9001 ) ]]; then
+                printf unexpected
+            else
+                printf manifest
+            fi
+            exit
+        fi
         [[ $CASE != new ]] || { echo 'manifest unknown' >&2;exit 1; }
         [[ $CASE != denied ]] || { echo denied >&2;exit 1; }
         profile=vps; seq=8001; inputs=0
@@ -72,19 +79,28 @@ esac
             (lab / f).unlink(missing_ok=True)
         if case == "hold":
             (lab / "fedora-vps-image.hold").touch()
+        archive = lab / "tested.tar"
+        archive.write_text("manifest")
+        archive.with_suffix(".tar.digest").write_text(reference.split("@")[1] + "\n")
+        if case == "missing":
+            archive.unlink()
         pub = role == "publish"
         cmd = ["bash", "-c", publisher if pub else host, "test"] + (["vps", "9001"] if pub else [role])
         env = dict(STATE=directory, PATH=f"{lab}:/usr/bin:/bin", CASE=case, ROLE=role,
-                   IMAGE=image, TARGET=reference, DOCKER_CONFIG=directory, GITHUB_REF="refs/heads/main",
+                   IMAGE=image, TARGET=reference, VPS_TESTED_ARCHIVE=str(archive), DOCKER_CONFIG=directory, GITHUB_REF="refs/heads/main",
                    GITHUB_REPOSITORY="oso-gato/fedora-bootstrap", GITHUB_EVENT_NAME="schedule")
         res = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=10)
         log = (lab / "log").read_text()
         assert (res.returncode == 0) == expect, (role, case, res.stderr, log)
         assert "systemctl reboot" not in log and "--apply" not in log
         if pub:
-            assert ("skopeo copy" in log) == (case in ("new", "changed")), log
-            if "skopeo copy" in log:
-                assert log.index("cosign sign") < log.index("cosign verify") < log.index("skopeo copy")
+            assert log.count("skopeo copy") == (2 if expect and case != "same" else
+                                                1 if case in ("changed_remote", "unsigned") else 0), log
+            assert ("cosign sign" in log) == (case in ("new", "changed", "unsigned")), log
+            assert "podman build" not in log
+            if log.count("skopeo copy") == 2:
+                assert log.index("skopeo copy") < log.index("cosign sign") < log.index("cosign verify") < log.rindex("skopeo copy")
+                assert "oci-archive:" + str(archive) in log
                 assert "docker://" + reference in log
         else:
             assert ("bootc switch" in log) == (case in ("ok", "failed") and role != "check"), log
@@ -107,5 +123,5 @@ esac
     run("switch", "ambiguous", False)
     run("switch", "pinfail", False)
     run("switch", "failed", False)
-    for name in ("new", "changed", "same", "denied", "unsigned"):
+    for name in ("new", "changed", "same", "denied", "unsigned", "missing", "corrupt", "changed_remote"):
         run("publish", name, name in ("new", "changed", "same"))

@@ -5,21 +5,6 @@ cd /var/tmp/vps-lab
 [[ $(systemd-detect-virt --vm) =~ ^(kvm|qemu)$ && $(getenforce) == Enforcing ]]
 [[ -d os/blobs && -s /etc/containers/systemd/vps-tailscale.container && ! -e /usr/libexec/fedora-vps-vpn ]]
 trap 'echo "Guest staging failed, line $LINENO"; journalctl -n 20 -u vps-tailscale --no-pager' ERR
-bootc status --json | jq -er '.status.booted.image.imageDigest' > before
-# No automated OS pulls in the isolated guest. Use only our local OCI layout.
-touch /var/lib/fedora-vps-image.hold
-podman image exists localhost/vps-tailscale:1
-test -x /usr/local/libexec/fedora-vps-image
-touch ready
-systemctl start vps-tailscale.service
-for _ in {1..40}; do
-    if /usr/local/bin/tailscale status --json 2>/dev/null | jq -e '.BackendState=="NeedsLogin"' >/dev/null; then break; fi
-    sleep 1
-done
-/usr/local/bin/tailscale status --json | jq -e '.BackendState=="NeedsLogin"' >/dev/null
-# Trigger local key creation with an unreachable loopback control service.
-# The exercise uses no external authentication or credentials.
-timeout 8 /usr/local/bin/tailscale up --login-server=http://127.0.0.1:9911 --accept-dns=false --timeout=3s || :
 systemctl stop vps-tailscale.service
 state=$(podman volume inspect --format '{{.Mountpoint}}' vps-tailscale-state)/tailscaled.state
 test -s "$state"
@@ -28,6 +13,9 @@ sha256sum "$state" > source.sha256
 mkdir -p /etc/systemd/system/tailscaled.service.d
 cat >/etc/systemd/system/tailscaled.service.d/80-disposable-test.conf <<UNIT
 [Service]
+Environment=TS_NO_LOGS_NO_SUPPORT=true
+Environment=TS_DISABLE_PORTMAPPER=true
+Environment=TS_NETCHECK_GENERATE_204_URL=http://127.0.0.1:9911/generate_204
 ExecStartPre=+/usr/bin/cmp $state /var/lib/tailscale/tailscaled.state
 ExecStartPre=+/usr/bin/touch /run/state-matched
 UNIT
@@ -36,5 +24,6 @@ ostree admin pin 0
 bootc switch --transport oci "$PWD/os"
 bootc status --json | jq -er .status.staged.image.imageDigest > after
 test "$(cat after)" != "$(cat before)"
+test "$(cat after)" == "$(jq -er '.manifests[0].digest' os/index.json)"
 echo 'PASS stage new image with pinned stock rollback'
 systemd-run --unit=reboot-lab --on-active=3s systemctl reboot

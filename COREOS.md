@@ -4,10 +4,10 @@
 
 ## Why a new installation
 
-Use **stock Fedora CoreOS Stable**. The supplied Fedora Cloud 44 template
+Install **stock Fedora CoreOS Stable** first. The supplied Fedora Cloud 44 template
 is a temporary place to download and verify the installer. The Stable OCI
-index checked on 17 December 2026 identified x86-64 Fedora CoreOS
-`45.20261118.3.1`. At install time `coreos-installer` resolves the current
+index checked on 25 December 2026 identified x86-64 Fedora CoreOS
+`45.20261201.3.2`. At install time `coreos-installer` resolves the current
 Stable **metal** PXE release. The version of the starting template does
 not select the installed release.
 
@@ -22,13 +22,14 @@ out-of-band recovery work on your plan. Hostinger support for this
 self-managed route has not been established.
 
 Fedora's [CoreOS software guidance](https://github.com/coreos/fedora-coreos-docs/blob/68923087a18ea33a225f6faa945ef3a180d8db71/modules/ROOT/pages/os-extensions.adoc)
-prefers containers. A custom bootable OCI image would make the operator
-responsible for maintaining and distributing the modified OS.
+prefers containers. The [VPS build](host-image/README.md) takes responsibility for updating
+and signing the complete OS once you switch to the custom image.
 [bootc install to-existing-root](https://github.com/bootc-dev/bootc/blob/afa4b484b3ec5696856a15b202aed3ed56675fc9/docs/src/man/bootc-install-to-existing-root.8.md)
 changes the boot filesystem and can leave the original root contents
 behind. A dedicated live environment lets you confirm access before
 replacement and leaves Fedora responsible for the disk layout, first
-boot, bootloader and OS updates.
+boot and bootloader. The working, unmodified system provides the
+recovery deployment when you later select the signed VPS image.
 
 ## What the script does
 
@@ -79,9 +80,10 @@ boot, bootloader and OS updates.
 
 | Component | Location and responsibility |
 |---|---|
-| Fedora CoreOS | Stock kernel, enforcing SELinux, OpenSSH, NetworkManager, Podman, flatpak-session-helper and Zincati. No RPM overlays, custom image update server or changes to `/usr`. |
+| CoreOS Stable | Fedora supplies the kernel, enforcing SELinux, OpenSSH, NetworkManager and Podman. The stock installation uses Zincati. |
+| [VPS image](host-image/README.md) | The same Fedora base with native Tailscale, Cockpit and a signed image updater. No local RPM overlays. |
 | Ignition | Deploys host settings under `/etc` and local launchers under `/var/usrlocal`, the writable target of CoreOS's `/usr/local` link. |
-| [Tailscale Quadlet](coreos/vps-tailscale.container) | A rootful, read-only container uses host networking, `/dev/net/tun`, `NET_ADMIN` and `NET_RAW`. Its identity lives in the private Podman volume `vps-tailscale-state`. The service builds its own Fedora image with the [package hierarchy](PACKAGE-SOURCES.md). No VPN token is saved in a unit, image, argument or environment. |
+| Stock [Tailscale Quadlet](coreos/vps-tailscale.container) | A rootful, read-only container uses host networking, `/dev/net/tun`, `NET_ADMIN` and `NET_RAW`. Its identity lives in the private Podman volume `vps-tailscale-state`. The service builds its own Fedora image with the [package hierarchy](PACKAGE-SOURCES.md). No VPN token is saved in a unit, image, argument or environment. |
 | [First boot](coreos/firstboot) | Checks host policy and ID maps, enables linger for `core` and provisions the agent and its user services. The success marker is `/var/lib/codex-coreos/ready`. The VPN can be enrolled independently of agent-image builds. |
 | [Host tools](coreos/tools) | A separate rootless Fedora image provides Python and tmux. The launcher extracts only the Fedora Distrobox front end to a private user directory. The host runs Podman directly. No system Python wrapper replaces `/usr/bin/python3`. |
 | Host `codex-box` | Daily replacement and conversation resumption use the same code as on Cloud. This trusted box and the management helpers can invoke the operator's host commands. On stock CoreOS `core` normally has passwordless sudo. Treat access to this box as administrator access. |
@@ -97,38 +99,33 @@ session before doing so.
 
 ### When to use the Cockpit image
 
-Keep stock CoreOS while the workload can run as a service container,
-in an agent box or through a small launcher in writable storage. Fedora
-ships and updates the kernel, network stack, SSH server and container
-engine. DNF is used only on the disposable Cloud system and inside
-image builds. There is no host package install or `rpm-ostree install`
-step on CoreOS.
+The intended VPS setup uses the [signed custom image](host-image/README.md)
+after the stock installation passes the [host checks](tests/coreos-host.sh).
+Until a release is published, stock CoreOS continues receiving its normal
+updates from Fedora. The custom image stays on CoreOS Stable. DNF runs only
+on the disposable Cloud template and inside isolated image builds.
 
-- Fedora lists VPNs as *possible* exceptions. Here the
-  [Tailscale daemon supports a kernel tunnel in a container](https://github.com/tailscale/tailscale/blob/ae1087cf61604eb266c60bb522fa688a9b90e78e/cmd/containerboot/main.go#L46-L50).
-  Host networking and `NET_ADMIN` let it change host routes and firewall
-  rules. Treat it as trusted network infrastructure. The
-  [lab test](VALIDATION.md#coreos-transition) reached host OpenSSH
-  across that tunnel before and after replacing the running container.
-- The [terminal](SESSIONS.md#ordinary-shells) and management helpers
-  run as the operator. The helpers that call host commands use the
-  operator session bus with per-container SELinux labeling disabled.
-  This does not turn off host enforcement. Do not grant that bus to Dev.
-- Cockpit needs host packages under its [documented CoreOS setup](https://cockpit-project.org/running.html#coreos).
-  A web container alone leaves those missing. Stock Bootstrap keeps
-  key-only SSH and port 9090 closed. The separate `fedora-host-images`
-  VPS profile builds the web service, bridge, system, Podman, network
-  and file management pages into a CoreOS-derived bootable image in CI.
-  No local RPM transaction occurs. No Strix firmware or VM stack is needed.
+- [Cockpit needs host packages](https://cockpit-project.org/running.html#coreos).
+  We build in the web service, bridge, System, Files, Podman, NetworkManager,
+  SELinux and OSTree. The latter shows deployments. Use the signed image
+  updater to select a release. Storage, session recording, VM management,
+  and Strix-specific drivers are excluded.
+- [Tailscale supports a kernel tunnel in a container](https://github.com/tailscale/tailscale/blob/ae1087cf61604eb266c60bb522fa688a9b90e78e/cmd/containerboot/main.go#L46-L50).
+  The stock Quadlet needs host networking and permission to change routes.
+  Native Tailscale on the VPS image removes the dependency on Podman for
+  ongoing recovery access. [Migration](host-image/docs/VPN.md) copies its
+  identity once, without changing the old volume. The original Quadlet
+  stays stopped on the custom image.
+- The [terminal](SESSIONS.md#ordinary-shells), Distrobox, both agents, Dev
+  and Desktop keep independent container lifecycles. Only trusted host
+  helpers can use the operator's session bus. Keep that bus out of Dev.
 
-Begin with the stock install. Only switch after a tested, signed VPS
-release is available and the independent host check passes. Use the
-profile's `check` and `switch` commands, review `sudo bootc status`
-and reboot in a maintenance window. The initial deployment is the rollback
-target. After the switch, `fedora-vps-image.timer` verifies and stages
-new releases. Zincati and the generic bootc timer must remain masked in
-that profile. Stock installations retain Zincati. Fedora explains the
-[difference between its release stream and maintaining a bootable image](https://github.com/coreos/fedora-coreos-docs/blob/68923087a18ea33a225f6faa945ef3a180d8db71/modules/ROOT/pages/faq.adoc#L26-L46).
+Follow [the private SSH and image steps](README.md#4-stage-the-signed-vps-image).
+`vps-image check` verifies an available release. `vps-image switch` verifies
+the current session and release, pins the stock deployment and stages the
+new digest. Run both as `core` without a sudo prefix. No key, password or
+Tailscale identity is embedded in the image. A test build does not have
+the release signature. Never bypass verification to install it.
 
 The console binds only to `127.0.0.1:9090`. On the Cockpit image,
 set a local password for `core` from your existing SSH session with
@@ -153,10 +150,12 @@ password grants administrative access. Keep it out of images and Git.
 | SSH drops **during** the write | Reconnect to the live boot and run `sudo install-coreos status`. Inspect `sudo journalctl -b -u vps-write-coreos`. Leave the machine powered on. Wait for confirmed completion. |
 | Write fails or installed boot is unreachable | Preserve the live session if available. A partial install may already have destroyed Cloud. Use out-of-band recovery and the independent backup. Hostinger's [recovery API](https://github.com/hostinger/api-cli/blob/b8e3d86055c9afff4389356eb8cba0029043ea8a/client/client.gen.go#L42220-L42277) describes the original disk mounted under `/mnt` and warns that provider reinstallation deletes snapshots. Do not write a mounted disk. |
 | A host fingerprint changes unexpectedly | Stop. Compare the exact SHA-256 fingerprint with the trusted console. Never use `StrictHostKeyChecking=no`. The expected changes occur only at the two fresh boots. |
+| Image verification fails before switching | Keep using stock CoreOS. Check the signed release, the private SSH session, the current deployment and `systemctl is-active zincati`. |
+| The new image will not boot or private access fails | Use the provider console to choose the pinned stock deployment. Check Zincati, the stock Quadlet and your original private login. The retained VPN state may need reauthorization after a key rotation. |
 | The VPN or box fails on installed CoreOS | Use the diagnostics below. Resolve network, signature, storage or build errors, then restart only the affected service. Do not rerun the migration. |
 
 ```sh
-sudo journalctl -b -u vps-tailscale -u codex-firstboot --no-pager -n 100
+sudo journalctl -b -u vps-tailscale -u fedora-vps-vpn -u tailscaled -u codex-firstboot --no-pager -n 100
 sudo systemctl status vps-tailscale.service codex-firstboot.service --no-pager
 systemctl --user status codex-box-checks.service codex-box-refresh.timer --no-pager
 rpm-ostree status
@@ -164,16 +163,38 @@ rpm-ostree status
 
 `codex-firstboot.service` is a oneshot. After success, an inactive or
 skipped state is normal. For a failed initial build, use
-`sudo systemctl restart codex-firstboot.service`. For VPN startup use
+`sudo systemctl restart codex-firstboot.service`. On stock CoreOS use
 `sudo systemctl restart vps-tailscale.service` and `sudo tailscale join`.
+On the VPS image inspect the [importer and native daemon](host-image/docs/VPN.md#recovery).
+Do not start both daemons.
+
+### Roll back a booted image
+
+Use the console or a working admin shell. First review `sudo bootc status`.
+For the first switch, the previous deployment should be stock. After more
+updates it can be a previous custom build. For an older pinned deployment
+use the boot menu. To boot the previous deployment run
+
+```sh
+sudo touch /var/lib/fedora-vps-image.hold
+sudo bootc rollback
+sudo bootc status
+```
+
+Verify the next boot selection, then run `sudo systemctl reboot`. Recheck
+the digest and verify private SSH from a second terminal. Rollback retains
+application data in `/var`. Stock uses its original VPN volume. The hold
+only stops custom image staging. After resolving the problem on a known
+good custom build, remove it with `sudo rm /var/lib/fedora-vps-image.hold`.
 
 ## Updates and access
 
 On stock CoreOS,
 [Zincati](https://github.com/coreos/fedora-coreos-docs/blob/68923087a18ea33a225f6faa945ef3a180d8db71/modules/ROOT/pages/auto-updates.adoc)
 retains Fedora's default update and reboot policy. On the Cockpit image,
-the separate signed update channel stages releases and waits for a planned
-reboot. A reboot ends running
+`fedora-vps-image.timer` verifies and stages releases and waits for a planned
+reboot. Use `vps-image check` or `vps-image update` as `core` for a manual
+check or stage. Zincati and the generic bootc update timer stay masked. A reboot ends running
 shell processes and desktop applications. Registered agent conversations
 reopen by thread ID through the user services. Save unsent edits and plan
 a maintenance window if automatic reboots would interrupt work.
@@ -189,8 +210,11 @@ cd /usr/local/share/codex-coreos
 podman build --pull=always --no-cache --layers=false -t localhost/codex-tools:1 -f Tools.Containerfile . &&
   /usr/local/libexec/codex-tools prepare &&
   systemctl --user restart codex-box-checks.service
-sudo podman build --pull=always --no-cache --layers=false -t localhost/vps-tailscale:1 -f Tailscale.Containerfile . &&
-  sudo systemctl restart vps-tailscale.service
+# Rebuild the VPN container only on stock CoreOS.
+if [ ! -x /usr/libexec/fedora-vps-vpn ]; then
+  sudo podman build --pull=always --no-cache --layers=false -t localhost/vps-tailscale:1 -f Tailscale.Containerfile . &&
+    sudo systemctl restart vps-tailscale.service
+fi
 ```
 
 These commands use the installed recipe versions. Review later Bootstrap

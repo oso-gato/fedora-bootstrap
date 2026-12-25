@@ -8,10 +8,9 @@ cd "$(dirname "$(realpath "$0")")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 local_image=localhost/oso-gato/$profile:test
-source_url=https://github.com/oso-gato/fedora-host-images
+source_url=https://github.com/oso-gato/fedora-bootstrap
 case $profile in
     vps)
-        source_url=https://github.com/oso-gato/fedora-bootstrap
         base=$(ci/import-fcos)
         # Include symlink targets and executable bits. Use a copy to normalize
         # private checkout modes, keeping /usr traversable in the result.
@@ -44,8 +43,20 @@ podman build --format oci --pull=never --no-cache --layers=false \
     --label "org.opencontainers.image.base.digest=$base" \
     --label "io.oso-gato.profile=$profile" --label "io.oso-gato.sequence=$sequence" \
     --label "io.oso-gato.recipe=$source_tree" "${args[@]}" \
-    -t "$local_image" "$context"
+    -t "localhost/oso-gato/$profile:base" "$context"
 isolated=(podman run --pull=never --rm --network=none --read-only --cap-drop=all)
+# Include the installed versions before validation. Build IDs and timestamps
+# should never cause a new deployment when the actual inputs were unchanged.
+{
+    printf '%s\n' "$base" "$source_tree"
+    "${isolated[@]}" "localhost/oso-gato/$profile:base" rpm -qa \
+        --qf '%{NAME}-%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\n' | LC_ALL=C sort
+} | sha256sum | cut -d' ' -f1 >"/run/oso-gato-$profile.inputs"
+read -r inputs <"/run/oso-gato-$profile.inputs"
+[[ $inputs =~ ^[0-9a-f]{64}$ ]]
+mkdir "$tmp/metadata"
+printf 'FROM localhost/oso-gato/%s:base\nLABEL io.oso-gato.inputs="%s"\n' "$profile" "$inputs" >"$tmp/metadata/Containerfile"
+podman build --format oci --pull=never --layers=false --network=none -t "$local_image" "$tmp/metadata"
 # lint traverses root-only RPM directories. Grant access only for that check
 # and retain the read-only filesystem and disconnected network.
 "${isolated[@]}" --cap-add=DAC_OVERRIDE "$local_image" bootc container lint
@@ -61,8 +72,3 @@ else
     podman run --pull=never --rm --network=none --read-only --cap-drop=all \
         -v "$context:/checks:ro,Z" -w /checks "$local_image" bash validation/unit-tests.sh
 fi
-# Compare only real inputs. A new CI timestamp must not force an OS reboot.
-{
-    printf '%s\n' "$base" "$source_tree"
-    "${isolated[@]}" rpm -qa --qf '%{NAME}-%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\n' | LC_ALL=C sort
-} | sha256sum | cut -d' ' -f1 >"/run/oso-gato-$profile.inputs"

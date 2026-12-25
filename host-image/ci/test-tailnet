@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Sourced by boot-vps on an isolated worker. The controller and a distinct
+# userspace peer stay alive while the guest switches deployments twice.
+# shellcheck disable=SC2154
+start_tailnet() {
+    "$VPS_TESTCONTROL" -addr 127.0.0.1:9911 >controller.log 2>&1 &
+    controller=$!
+    for _ in {1..60}; do
+        if grep -q 'listening on' controller.log; then break; fi
+        kill -0 "$controller"
+        sleep 0.2
+    done
+    relay=$(ss -Hlntp4 | awk -v pid="pid=$controller," 'index($0,pid) && $4!="127.0.0.1:9911"{print $4}')
+    [[ $relay =~ ^127\.0\.0\.1:[0-9]+$ ]]
+    peer=$(sudo podman run --rm -d --network host --read-only --cap-drop=all --pull=never \
+        --security-opt=no-new-privileges --env TS_PANIC_IF_HIT_MAIN_CONTROL=1 \
+        --env TS_DEBUG_NEVER_DIRECT_UDP=1 --env TS_DISABLE_PORTMAPPER=1 \
+        --env TS_NETCHECK_GENERATE_204_URL=http://127.0.0.1:9911/generate_204 \
+        --entrypoint /usr/bin/tailscaled localhost/vps-tailscale:1 --no-logs-no-support \
+        --tun=userspace-networking --state=mem: --statedir=/tmp/peer --socket=/run/peer.sock)
+    [[ $peer =~ ^[a-f0-9]{64}$ ]]
+    for _ in {1..60}; do
+        if sudo podman exec "$peer" test -S /run/peer.sock; then break; fi
+        sleep 0.25
+    done
+    sudo podman exec "$peer" /usr/bin/tailscale --socket=/run/peer.sock up \
+        --accept-dns=false --timeout=35s --hostname=test-peer --login-server=http://127.0.0.1:9911
+}
+private_login() {
+    local mode=$1 answer address key
+    # Forward only the test coordinator and its TLS relay. The guest has no
+    # outside route and never receives a real account or operator credential.
+    ssh -fNM -S "$lab/$mode.sock" -i key -p "$port" -o BatchMode=yes -o IdentitiesOnly=yes \
+        -o ExitOnForwardFailure=yes -o UserKnownHostsFile="$lab/known_hosts" -o StrictHostKeyChecking=yes \
+        -R 127.0.0.1:9911:127.0.0.1:9911 -R "$relay:$relay" core@127.0.0.1
+    if [[ $mode == stock ]]; then
+        ssh_lab sudo /usr/local/bin/tailscale up --login-server=http://127.0.0.1:9911 --accept-dns=false --timeout=45s
+    fi
+    ssh_lab 'sudo /usr/local/bin/tailscale wait --timeout=60s'
+    key=$(ssh_lab 'sudo /usr/local/bin/tailscale status --json' |
+        jq -er '.Self | select(.ID and .PublicKey and .TailscaleIPs[0]) | [.ID,.PublicKey,.TailscaleIPs[0]] | @tsv')
+    if [[ $mode == stock ]]; then printf '%s\n' "$key" >identity; fi
+    [[ $(cat identity) == "$key" ]]
+    address=$(cut -f3 identity)
+    [[ $address =~ ^100\.[0-9]+\.[0-9]+\.[0-9]+$ ]]
+    # Authenticate through the peer using the SAME host key as the original
+    # boot. Verify both the operator key and the managed connection path.
+    local -a private=(ssh -T -i key -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=12
+        -o "HostKeyAlias=[127.0.0.1]:$port" -o UserKnownHostsFile="$lab/known_hosts" -o StrictHostKeyChecking=yes
+        -o "ProxyCommand=sudo -n podman exec -i $peer /usr/bin/tailscale --socket=/run/peer.sock nc %h %p"
+        "core@$address")
+    local logged_in=no
+    for _ in {1..4}; do
+        if [[ $("${private[@]}" 'id -un && getenforce') == $'core\nEnforcing' ]]; then
+            logged_in=yes
+            break
+        fi
+        sleep 2
+    done
+    [[ $logged_in == yes ]]
+    if [[ $mode == stock ]]; then
+        # The offline lab deliberately omits Codex setup, so the real verifier
+        # must stop at the readiness check after the VPN preflight succeeds.
+        if answer=$("${private[@]}" /usr/local/bin/vps-image switch 2>&1); then return 1; fi
+        printf '%s\n' "$answer"
+        [[ $answer == *"Verified private SSH"* && $answer == *"Finish Bootstrap first"* ]]
+    elif [[ $mode == native ]]; then
+        "${private[@]}" 'curl -fsS http://127.0.0.1:9090/ping' | jq -e '.service=="cockpit"' >/dev/null
+    fi
+    echo "PASS $mode authenticated SSH through the isolated peer with same node ID, public key and $address"
+}

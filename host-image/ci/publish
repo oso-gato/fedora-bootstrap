@@ -24,13 +24,24 @@ elif ! grep -Eiq 'MANIFEST_UNKNOWN|manifest unknown|NAME_UNKNOWN|name unknown' "
     cat "$tmp/err" >&2
     exit 1
 fi
-# Metadata only. The tested filesystem remains identical.
-printf 'FROM localhost/oso-gato/%s:test\nLABEL io.oso-gato.inputs="%s"\n' "$profile" "$inputs" >"$tmp/Containerfile"
-sudo podman build --format oci --pull=never --layers=false -t "localhost/oso-gato/$profile:release" "$tmp"
-sudo podman push --authfile "$auth" --format oci --digestfile "$tmp/digest" \
-    "localhost/oso-gato/$profile:release" "docker://$reference:build-$sequence"
-digest=$(sudo cat "$tmp/digest")
-[[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+if [[ $profile == vps ]]; then
+    # Copy the exact archive booted by QEMU. No further builds or retagging
+    # may alter the manifest between system tests and signature verification.
+    archive=${VPS_TESTED_ARCHIVE:?missing boot-tested image}
+    [[ -s $archive && -s $archive.digest ]]
+    read -r digest < "$archive.digest"
+    [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+    [[ $(skopeo inspect --raw "oci-archive:$archive" | sha256sum | cut -d' ' -f1) == "${digest#sha256:}" ]]
+    skopeo copy --authfile "$auth" --retry-times=3 --preserve-digests \
+        "oci-archive:$archive" "docker://$reference:build-$sequence"
+    [[ $(skopeo inspect --authfile "$auth" --raw "docker://$reference:build-$sequence" |
+          sha256sum | cut -d' ' -f1) == "${digest#sha256:}" ]]
+else
+    sudo podman push --authfile "$auth" --format oci --digestfile "$tmp/digest" \
+        "localhost/oso-gato/$profile:test" "docker://$reference:build-$sequence"
+    digest=$(sudo cat "$tmp/digest")
+    [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+fi
 cosign sign --yes --annotations "profile=$profile" "$reference@$digest"
 cosign verify --certificate-identity "$workflow" --certificate-oidc-issuer https://token.actions.githubusercontent.com \
     --annotations "profile=$profile" "$reference@$digest" >/dev/null

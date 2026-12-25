@@ -1,0 +1,38 @@
+#!/usr/bin/bash
+# Input to the disposable QEMU guest, never the build host.
+set -euo pipefail
+cd /var/tmp/vps-lab
+[[ $(systemd-detect-virt --vm) =~ ^(kvm|qemu)$ && $(getenforce) == Enforcing ]]
+[[ -d os/blobs && -s /etc/containers/systemd/vps-tailscale.container && ! -e /usr/libexec/fedora-vps-vpn ]]
+diagnose() {
+    echo "Stock VPN failed at line $1"
+    systemctl status vps-tailscale -n 3 --no-pager || true
+    journalctl -b -u vps-tailscale --no-pager | grep -vE 'bootstrapDNS|log.tailscale.com' | tail -n 45 || true
+    journalctl -b --no-pager -g 'avc: *denied' -n 5 || true
+}
+trap 'diagnose "$LINENO"' ERR
+bootc status --json | jq -er '.status.booted.image.imageDigest' > before
+# No automated OS pulls in the isolated guest. Use only our local OCI layout.
+touch /var/lib/fedora-vps-image.hold
+podman image exists localhost/vps-tailscale:1
+test -x /usr/local/libexec/fedora-vps-image
+# Keep the private test service silent and limited to the local coordinator.
+install -d /etc/containers/systemd/vps-tailscale.container.d
+cat > /etc/containers/systemd/vps-tailscale.container.d/offline.conf <<'UNIT'
+[Container]
+Environment=TS_NO_LOGS_NO_SUPPORT=true
+Environment=TS_DISABLE_PORTMAPPER=true
+Environment=TS_NETCHECK_GENERATE_204_URL=http://127.0.0.1:9911/generate_204
+UNIT
+restorecon -RF /etc/containers/systemd
+systemctl daemon-reload
+touch ready
+systemctl start vps-tailscale.service
+for _ in {1..30}; do
+    if /usr/local/bin/tailscale status --json 2>/dev/null | jq -e '.BackendState | IN("NeedsLogin","Stopped")' >/dev/null; then break; fi
+    sleep 1
+done
+/usr/local/bin/tailscale status --json |
+    jq -e '{BackendState, enrolled:((.Self.ID // "") != "")} | ., (.enrolled == false and (.BackendState | IN("NeedsLogin","Stopped")))'
+ip link show tailscale0 >/dev/null
+echo 'PASS stock Quadlet and new, unenrolled kernel tunnel'

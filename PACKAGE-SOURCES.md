@@ -18,6 +18,16 @@ Host package installation and rpm-ostree layering are excluded.
 Fedora 44 remains the supported, independent user space for both
 agents and the outer Dev container.
 
+The [VPS image build](host-image/vps/install-cockpit) verifies Fedora's
+signed CoreOS Stable manifest and keeps every installed base RPM at its
+original version. New Cockpit and Tailscale packages come from signed
+Fedora repositories. For the SELinux page only, the build can retrieve
+the matching signed `python3-audit` build from Fedora's `updates-archive`.
+If Fedora has no Tailscale provider, the pinned, signed vendor repository
+is scoped to that RPM and the build removes its temporary trust. A failed
+query, incompatible transaction or invalid signature blocks publication.
+There is no downloaded-binary fallback for host services.
+
 Build a fresh candidate using the newest available stable release, then
 test it before switching. Use this order for each required capability.
 

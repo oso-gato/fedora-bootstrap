@@ -1,6 +1,15 @@
 # Fedora VPS bootstrap
 
-Start from the **Fedora Cloud 44** template with root access. Choose one path.
+Start from a fresh **Fedora Cloud 44** template with root access. For the
+Hostinger VPS use CoreOS. The stock installation is the recovery system.
+The [VPS image](host-image/README.md) adds native Tailscale and private
+Cockpit to Fedora CoreOS Stable. No RPM installation runs on CoreOS.
+
+> **Release status** · The root block downloads `main`. The image steps
+> require this revision on `main` and a signed, publicly readable VPS
+> release. An Actions test archive cannot satisfy the release check.
+> Confirm release availability before replacing a VPS disk. This branch
+> neither publishes the image nor changes a live machine.
 
 | Host you want | Start here | What happens to the Cloud installation |
 |---|---|---|
@@ -22,8 +31,8 @@ before using it. A real Hostinger installation remains unverified.
 **The final install erases every partition on the VPS disk.** Have a verified
 backup outside Hostinger, working recovery access, a way to check SSH host
 fingerprints independently, and your SSH key pair. Restrict SSH port 22 to
-your trusted client IP in the provider firewall. Keep that access through
-both reboots and until the private SSH connection works. If any prerequisite
+your trusted client IP in the provider firewall. Keep console and trusted fallback access through
+the final image reboot and a successful private login. If any prerequisite
 is missing, stop at the plan.
 
 ### 1. Start from the Cloud root shell
@@ -119,8 +128,8 @@ Expect Fedora CoreOS, `Enforcing`, a tailnet address, four active services,
 `true` and an image ID. [Troubleshooting and updates](COREOS.md#recovery).
 From another terminal use `ssh core@100.x.y.z` with the printed address
 and the same installed host fingerprint. OpenSSH authenticates your key
-over the tailnet. Keep Tailscale SSH off in the VPN container. After you
-verify private access, restrict public SSH at the provider firewall.
+over the tailnet. Keep Tailscale SSH off in the VPN container. Keep the provider console available and leave the trusted-IP
+fallback in place until the final private login succeeds.
 
 For an independent check from a trusted Bootstrap checkout on your
 computer, use the installed host alias and public address from above.
@@ -132,12 +141,71 @@ layered RPMs and overrides, verifies the VPN and inspects agent services.
 ssh -o HostKeyAlias=VPS_IP-coreos-installed core@VPS_IP 'bash -s' < tests/coreos-host.sh
 ```
 
-Continue with [Codex sign-in](#4-sign-in-and-start-codex-box).
-**Skip the Cloud-only instructions below.** CoreOS uses stock Podman,
-Ignition, Quadlet and Zincati. The host receives no layered RPMs.
-For the web console, first verify this stock installation. The separate
-[Cockpit image](COREOS.md#when-to-use-the-cockpit-image) requires a
-signed release and a second boot. It keeps the agent boxes and VPN intact.
+### 4. Stage the signed VPS image
+
+Only proceed with a working provider console, a backup and a **second
+SSH session over Tailscale**. Connect as `core` to the private address
+printed in step 3. Use the original key. Compare the node ID and private
+addresses before and after the reboot.
+
+```sh
+ssh core@100.x.y.z
+```
+
+Run these commands as `core` in that private session. The first command
+shows what to compare. The second verifies the release without staging it.
+
+```sh
+sudo tailscale status --json | jq -er '[.Self.ID, (.TailscaleIPs | join(","))] | @tsv'
+vps-image check
+```
+
+Review the build number and digest. If the check fails, stay on stock
+CoreOS. To stage the release, run
+
+```sh
+vps-image switch
+sudo bootc status
+```
+
+The launcher checks the live private SSH connection and VPN volume. The
+updater verifies the signed digest again, pins the running Fedora deployment
+for recovery and stages the new image. It leaves the disk layout alone.
+Confirm that the staged digest matches the reviewed release. Reboot with
+`sudo systemctl reboot` only when ready.
+
+### 5. Check the new boot and open Cockpit
+
+Reconnect privately as `core`. The new image copies the VPN identity once,
+keeps the original volume for recovery and starts native Tailscale. Check
+the booted digest, `Enforcing`, three active services and the same identity.
+
+```sh
+sudo bootc status
+getenforce
+systemctl is-active tailscaled.service cockpit.socket fedora-vps-image.timer
+sudo /usr/bin/tailscale status --json | jq -er 'select(.BackendState=="Running") | [.Self.ID, (.TailscaleIPs | join(","))] | @tsv'
+```
+
+Repeat the [host check](tests/coreos-host.sh) from your checkout over
+the private connection. After a successful new private login, close
+public SSH in the provider firewall. Keep independent recovery access.
+
+Set a local web password with `sudo passwd core` in the private shell.
+SSH remains key-only. On your client run
+
+```sh
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:9090:127.0.0.1:9090 core@100.x.y.z
+```
+
+Keep the tunnel open and visit [Cockpit](http://127.0.0.1:9090/) as
+`core`. Leave public port 9090 closed. Files manages directories. Storage
+is excluded. Podman shows the signed-in user's containers. See the
+[image guide](COREOS.md#when-to-use-the-cockpit-image) for OS updates,
+[recovery](COREOS.md#recovery) and [VPN state](host-image/docs/VPN.md).
+
+Continue with [Codex sign-in](#sign-in-and-start-codex-box).
+**Skip the Cloud-only instructions below.**
 
 ## Keep Fedora Cloud
 
@@ -238,7 +306,7 @@ Expect `Enforcing`, the VPS's Tailscale address, `true`, two `active` lines and
 an image ID. SSH may return while the image is still building.
 If the image is missing, [check setup progress](#check-setup-progress).
 
-## 4. Sign in and start codex-box
+## Sign in and start codex-box
 
 Run this once as the operator and follow the device login instructions
 in your browser. This signs in to OpenAI separately from Tailscale.

@@ -32,8 +32,11 @@ jobs:
           set -euo pipefail
           sudo apt-get -qq install -y acl skopeo podman qemu-system-x86 qemu-utils
           sudo ci/build vps 1 "$GITHUB_SHA"
+      - name: Prepare Tailscale's loopback test server
+        run: host-image/ci/build-controller "$RUNNER_TEMP/testnet"
       - name: Boot stock CoreOS, switch, test and roll back in QEMU
         env:
+          VPS_TESTCONTROL: ${{ runner.temp }}/testnet/testcontrol
           VPS_TESTED_ARCHIVE: ${{ runner.temp }}/fedora-vps.oci.tar
         run: host-image/ci/boot-vps localhost/oso-gato/vps:test
       - name: Export a local bootc OCI archive without publishing a release

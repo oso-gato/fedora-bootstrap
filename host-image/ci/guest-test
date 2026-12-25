@@ -60,5 +60,3 @@ for package in cockpit-system cockpit-files cockpit-networkmanager cockpit-podma
 done
 jq -e 'has("storaged") | not' /run/console.pages >/dev/null
 echo 'PASS all six console components advertised, Storage excluded'
-bootc rollback
-systemd-run --unit=rollback-lab --on-active=3s systemctl reboot
