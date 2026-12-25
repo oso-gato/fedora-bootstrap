@@ -27,8 +27,9 @@ are independent optional Podman workloads.
 
 **After a signed release is available**, start with **one script paste**
 in Hostinger's Fedora Cloud root terminal. Answer two prompts separately.
-Paste your **SSH public key**, then type `BOOT LIVE` after reviewing the
-plan. Never paste a private key or a Tailscale token into that block.
+Choose the number of your SSH key from the fingerprints published by
+[oso-gato](https://github.com/oso-gato.keys). Review the plan, then type
+`BOOT LIVE`. Tailscale enrollment happens in stage 3.
 
 There are **five stages** in all. After the root terminal you need
 **four SSH sessions**. The last session also carries the Cockpit tunnel.
@@ -37,7 +38,7 @@ cannot complete this installation.
 
 | Stage | Where you work | What you do |
 |---|---|---|
-| 1 | Cloud root terminal | Paste the block below, enter the public key and confirm the RAM boot. The disk still contains Cloud. |
+| 1 | Cloud root terminal | Paste the block, choose your GitHub key by number and confirm the RAM boot. The disk still contains Cloud. |
 | 2 | SSH to the public address as `core` | Check the live system and confirm the disk-specific erase phrase. Reboot only after success. |
 | 3 | SSH to the public address as `core` again | Check stock CoreOS, join Tailscale and verify `codex-box`. |
 | 4 | New SSH connection over Tailscale | Verify the signed VPS image, stage it, check the digest and reboot. |
@@ -64,8 +65,21 @@ If any prerequisite is missing, stop at the plan.
 
 Paste this block in Bash as root. It prepares only the disposable Cloud
 template, prints the detected disk and network, verifies Fedora's boot
-artifacts and asks before switching kernels. Paste the single line of
-your **public** key when prompted. Keep the private key on your device.
+artifacts and asks before switching kernels.
+
+**The sample uses the GitHub account `oso-gato`.** If that is not your
+account, change the username in the last command before running the
+block. Select a key only when its SHA256 fingerprint matches the key
+in your SSH client. On a Mac you can check the fingerprint with
+`ssh-keygen -lf ~/.ssh/id_ed25519.pub -E sha256` using the path to
+your own public key. Keep your private key on your device.
+
+The script fetches the public list once over HTTPS. No GitHub token is
+needed. Only the key you select gets administrator access as `core`.
+Press Enter on an empty selection to cancel. Key numbers can change,
+so compare the fingerprint each time. Later GitHub changes do not
+change access on an installed VPS.
+
 The block stops before the RAM boot if `main` lacks the VPS image verifier.
 This file check does not establish that a signed release is available.
 
@@ -80,21 +94,25 @@ This file check does not establish that a signed release is available.
   unset TS_AUTHKEY TS_AUTH_KEY
   dnf -y --repo=fedora --repo=updates --setopt='*.gpgcheck=True' \
     --setopt='*.skip_if_unavailable=False' install git-core python3 openssh-clients \
-    kexec-tools podman NetworkManager iproute util-linux
+    kexec-tools podman NetworkManager iproute util-linux /usr/bin/curl
   git clone --depth 1 --branch main https://github.com/oso-gato/fedora-bootstrap.git /root/fedora-bootstrap
   cd /root/fedora-bootstrap
   git rev-parse HEAD
   [[ -x coreos/vps-image && -x host-image/vps/rootfs/usr/libexec/fedora-vps-image ]] ||
     { echo 'This main checkout lacks the VPS image verifier. Stay on Cloud.' >&2; exit 1; }
-  ./coreos.sh live
+  ./coreos.sh live --github oso-gato
 )
 ```
 
-For a **plan only**, change the final command to `./coreos.sh plan`.
-It validates the disk, SSH key, network and both Ignition files without
-loading a kernel or rebooting. To continue from that checkout use
-`cd /root/fedora-bootstrap && ./coreos.sh live`. Either command accepts
-an optional public key file path as its last argument.
+For a **plan only**, change the last command to
+`./coreos.sh plan --github oso-gato`. It validates the disk, SSH key,
+network and both Ignition files without loading a kernel or rebooting.
+To continue from that checkout, or to try again after cancelling the key
+selection, use `cd /root/fedora-bootstrap && ./coreos.sh live --github oso-gato`.
+
+If GitHub is unavailable or the right key is missing, omit `--github oso-gato`
+to enter one public key manually, or replace it with an existing `.pub`
+file path. The script never needs a private key.
 
 Cloud can start with SELinux **disabled**. Leave it that way. This path
 uses a fresh kernel command line. The live system and the installed system
@@ -145,16 +163,26 @@ grep PRETTY_NAME /etc/os-release
 getenforce
 ```
 
-Run the next command **on its own**. Enter a Tailscale auth key at the
-hidden prompt or press Enter for browser login. Approve the node in your
-tailnet if required. Keep the printed private address for stage 4.
+Run this command **on its own** as `core` on installed stock CoreOS.
+This is the first Tailscale prompt. Choose either method.
+
+- **Browser login** · Press Enter at the blank prompt. Open the link
+  printed in the terminal on your own device and sign in to Tailscale.
+- **Auth key** · Paste a [Tailscale auth key](https://login.tailscale.com/admin/settings/keys)
+  at the hidden prompt. A single-use key is enough. The helper sends
+  the key to the Tailscale CLI through standard input.
 
 ```sh
 sudo tailscale join
 ```
 
-Wait for enrollment to finish before running the remaining checks.
-The initial agent image build can take time.
+Approve the VPS in your tailnet if required. Wait for enrollment to
+finish and keep the printed private address for stage 4. If the node is
+already enrolled, the helper checks its saved identity and skips the
+prompt. The custom image adopts that identity on its first boot.
+
+The host agent builds independently on first boot. Wait for it to finish
+before staging the custom image.
 
 ```sh
 sudo systemctl start codex-firstboot.service
@@ -355,6 +383,21 @@ codex-box image
 Expect `Enforcing`, the VPS's Tailscale address, `true`, two `active` lines and
 an image ID. SSH may return while the image is still building.
 If the image is missing, [check setup progress](#check-setup-progress).
+
+## How the two Codex containers run
+
+Podman runs the containers. Distrobox creates and enters each
+`codex-box`. The custom CoreOS image includes Podman, native Tailscale
+and Cockpit. The agent and Distrobox can update independently of the OS.
+
+| Where | What creates the agent |
+|---|---|
+| CoreOS host | Ignition supplies the first-boot service and recipes. The service builds a rootless Fedora tools image containing Distrobox. It copies the Distrobox commands into the operator's private tools directory and creates the host `codex-box` with rootless Podman. The box survives the OS switch. |
+| Fedora Dev | Starting [Fedora Dev](https://github.com/oso-gato/fedora-dev#start) creates a separate rootless Podman container. Its image includes Distrobox and a private Podman engine. Inside Dev, the `dev` user creates a second `codex-box` for development. |
+
+Only the agent images install the Codex CLI. Each box has its own
+OpenAI login and session state. The host and Dev use separate storage.
+Dev has no access to the host Podman socket or the host agent's home.
 
 ## Sign in and start codex-box
 

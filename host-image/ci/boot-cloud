@@ -133,19 +133,28 @@ remote 'sudo systemd-run --on-active=3s systemctl reboot'
 wait_boot
 remote 'test "$(getenforce)" = Disabled && test ! -e /run/ostree-booted'
 check_address Cloud
-# Run the actual root block. On a test branch substitute ONLY the branch
-# argument. Verify the fetched commit before handing off to another kernel.
+# Exercise the README without ever installing a real operator or requiring
+# a personal private key. The first SSH boot only uses the temporary lab key.
 remote 'test "$(nproc)" = 4 && test "$(awk '\''/^MemTotal:/ {print $2}'\'' /proc/meminfo)" -ge 14680064 && test "$(sudo blockdev --getsize64 /dev/vda)" = 200000000000'
 echo 'PASS KVM 4 lab shape, 4 vCPUs, 16 GiB configured, 200 GB virtual disk'
 awk '/^### 1. Start from the Cloud root shell/ {found=1}
      found && /^```bash$/ {on=1; next}
      on && /^```$/ {exit}
      on' "$repo/README.md" > entry
-grep -q '^  ./coreos.sh live$' entry
+grep -Fxq '  ./coreos.sh live --github oso-gato' entry
 gitref=${VPS_TEST_REF:-main}
 [[ $gitref =~ ^[a-zA-Z0-9/-]+$ && $gitref != -* ]]
 # A private, disposable test checkout has no registry or operator credential.
 sed -i "s|git clone --depth 1 --branch main |git clone --depth 1 --branch $gitref |" entry
+if [[ ${VPS_TEST_GITHUB_KEYS:-} == 1 ]]; then
+    # Exercise the real account in plan mode only. No change of kernel,
+    # no live boot and no operator identity written to the installed disk.
+    sed -i 's/^  [.]\/coreos[.]sh live --github /  .\/coreos.sh plan --github /' entry
+    grep -Fxq '  ./coreos.sh plan --github oso-gato' entry
+else
+    # Regular release tests must be independent of any personal account.
+    sed -i 's/^  [.]\/coreos[.]sh live --github oso-gato$/  .\/coreos.sh live/' entry
+fi
 remote 'sudo tee /run/root-entry >/dev/null' <entry
 uuid=$(remote 'sudo lsblk -nro PARTUUID "$(findmnt --nofsroot -no SOURCE /)"')
 [[ $uuid =~ ^[0-9a-f-]{10,36}$ ]]
@@ -165,7 +174,22 @@ boot_live() {
     remote 'sudo cat /etc/vps/identity.json' > identity.json
     python3 -B "$ci/check-ignition.py" "host-$1.ign" "$uuid" "live-$1.log"
 }
-boot_live first 'sudo bash /run/root-entry'
+if [[ ${VPS_TEST_GITHUB_KEYS:-} == 1 ]]; then
+    curl -qfsS --proto '=https' --max-time 30 --max-filesize 65536 https://github.com/oso-gato.keys -o published
+    selected=$(head -n 1 published | ssh-keygen -lf - -E sha256 | awk '{print $2}')
+    [[ $selected == SHA256:* ]]
+    if ! echo 1 | remote tty 'sudo bash /run/root-entry' >github-plan.log 2>&1; then
+        tail -c 1800 github-plan.log
+        exit 1
+    fi
+    grep -F 'Operator key:' github-plan.log | grep -Fq "$selected"
+    grep -q 'Plan validated. No kernel loaded' github-plan.log
+    remote 'test "$(cat /sys/kernel/kexec_loaded)" == 0 && test "$(getenforce)" = Disabled'
+    echo 'PASS README on Cloud, GitHub fingerprint selection, validated both Ignition files without loading a kernel'
+    boot_live first 'sudo /root/fedora-bootstrap/coreos.sh live'
+else
+    boot_live first 'sudo bash /run/root-entry'
+fi
 if printf '\n' | remote tty 'sudo install-coreos' > cancelled 2>&1; then exit 1; fi
 grep -q 'Cancelled before writing' cancelled || { tail -20 cancelled; exit 1; }
 remote 'sudo systemd-run --on-active=3s systemctl reboot'

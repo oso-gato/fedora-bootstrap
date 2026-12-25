@@ -6,8 +6,13 @@ unset TS_AUTHKEY TS_AUTH_KEY
 export LC_ALL=C
 stop() { echo "$*" >&2; exit 1; }
 action=${1:-plan}
-if [[ $action != plan && $action != live ]] || (( $# > 2 )); then
-    stop 'Usage: ./coreos.sh [plan|live] [operator.pub]'
+usage='Usage: ./coreos.sh [plan|live] [operator.pub | --github USER]'
+[[ $action == plan || $action == live ]] || stop "$usage"
+if [[ ${2:-} == --github ]]; then
+    [[ $# == 3 && $3 =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,38}$ && $3 != *- && $3 != *--* ]] ||
+        stop 'Use --github followed by a GitHub username.'
+elif (( $# > 2 )); then
+    stop "$usage"
 fi
 [[ $EUID == 0 && $(uname -m) == x86_64 && -r /etc/os-release && ! -e /run/ostree-booted && ! -e /run/ostree-live ]] ||
     stop 'Use a fresh x86-64 Fedora Cloud template as root.'
@@ -34,7 +39,15 @@ exec 8>/run/fedora-coreos-prep.lock
 flock -n 8 || stop 'Another preparation is in progress.'
 stage=$(mktemp -d /var/tmp/fedora-coreos.XXXXXXXX)
 trap 'rm -rf -- "$stage"' EXIT
-if [[ $# == 2 ]]; then
+if [[ ${2:-} == --github ]]; then
+    # No token, redirects or user curl configuration. Select from one snapshot.
+    printf 'SSH authentication keys published by https://github.com/%s.keys\n' "$3"
+    status=$(curl --disable --silent --show-error --fail --proto '=https' --connect-timeout 10 \
+        --max-time 30 --max-filesize 65536 --output "$stage/github.keys" --write-out '%{http_code}' \
+        "https://github.com/$3.keys") || stop 'Cannot fetch GitHub SSH keys. Check connectivity or use a .pub file.'
+    [[ $status == 200 && -s $stage/github.keys ]] ||
+        stop 'No GitHub SSH keys received. Check the username or use a .pub file.'
+elif [[ $# == 2 ]]; then
     [[ -f $2 && $(stat -Lc %s "$2") -lt 8192 ]] || stop 'Expected a small .pub file.'
     cp -- "$2" "$stage/operator.pub"
 else
@@ -44,8 +57,8 @@ fi
 cd "$(dirname "$(realpath "$0")")"
 python3 -EsB coreos/plan.py "$stage"
 # The same official, digest-pinned tools validate the dry run and the live boot.
-# Strip the key file before exposing the workspace to either container.
-rm -- "$stage/operator.pub"
+# Pass only the selected key in Ignition. Discard the list before validation.
+rm -f -- "$stage/operator.pub" "$stage/github.keys"
 installer=quay.io/coreos/coreos-installer@sha256:6f48c735dd84156672d756a9a43434e75ceea5114f128c07d680fdc3e2d6ed79
 validator=quay.io/coreos/ignition-validate@sha256:3b21a2271b4cfe295bc5fea25f61ab732d0578654863971013fb47a528ca836a
 cd "$stage"

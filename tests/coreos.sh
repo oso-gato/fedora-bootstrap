@@ -6,6 +6,7 @@ cd "$(dirname "$(realpath "$0")")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 ssh-keygen -q -t ed25519 -N '' -C throwaway -f "$tmp/key"
+ssh-keygen -q -t ed25519 -N '' -C other-device -f "$tmp/other"
 awk '/^```bash$/ {copy=1; next}
      copy && /^```$/ {exit}
      copy' README.md > "$tmp/first-run"
@@ -23,6 +24,21 @@ case $cmd in
     dnf)
         [[ $* == *'--repo=fedora --repo=updates --setopt=*.gpgcheck=True'* &&
            $* == *'kexec-tools podman NetworkManager iproute util-linux'* ]] ;;
+    curl)
+        [[ $1 == --disable && ${!#} == https://github.com/oso-gato.keys &&
+           $* == *"--proto =https"* && $* == *"--max-filesize 65536"* &&
+           $* != *"--location"* && $* != *"--insecure"* && -z ${TS_AUTHKEY+x} ]]
+        until [[ $1 == --output ]]; do shift; done
+        [[ $2 == /var/tmp/fedora-coreos.*/github.keys ]]
+        case $(cat /run/response) in
+            offline) exit 7 ;;
+            empty) : >"$2" ;;
+            redirect) cat /operator.pub >"$2"; echo 301; exit ;;
+            invalid) echo '<html>wrong response</html>' >"$2" ;;
+            valid) cat /other.pub /operator.pub >"$2" ;;
+            *) exit 2 ;;
+        esac
+        echo 200 ;;
     git)
         case $1 in
             clone)
@@ -61,6 +77,7 @@ case $cmd in
             *) exit 1 ;;
         esac ;;
     podman)
+        [[ ! -e github.keys && ! -e operator.pub ]]
         [[ -z ${TS_AUTHKEY+x} && -z ${TS_AUTH_KEY+x} && -z ${key+x} &&
            $* != *'--insecure'* && $* != *'test-vpn-key'* ]]
         case "$*" in
@@ -108,14 +125,14 @@ case $cmd in
 esac
 MOCK
 chmod +x "$tmp/bin/mock"
-for name in dnf git systemd-detect-virt swapon df findmnt lsblk ip nmcli podman kexec systemctl getenforce ss systemd-run journalctl; do
+for name in dnf git curl systemd-detect-virt swapon df findmnt lsblk ip nmcli podman kexec systemctl getenforce ss systemd-run journalctl; do
     ln -s mock "$tmp/bin/$name"
 done
 bwrap --unshare-all --uid 0 --gid 0 --cap-drop ALL --clearenv \
     --ro-bind /usr/bin /usr/bin --ro-bind /usr/lib /usr/lib --ro-bind /usr/lib64 /usr/lib64 \
     --ro-bind /usr/share /usr/share --symlink usr/bin bin --symlink usr/lib lib --symlink usr/lib64 lib64 \
     --ro-bind "$(realpath "$(command -v awk)")" /etc/alternatives/awk \
-    --ro-bind "$tmp/bin" /usr/sbin --ro-bind "$PWD" /repo --ro-bind "$tmp/key.pub" /operator.pub \
+    --ro-bind "$tmp/bin" /usr/sbin --ro-bind "$PWD" /repo --ro-bind "$tmp/key.pub" /operator.pub --ro-bind "$tmp/other.pub" /other.pub \
     --ro-bind "$tmp/first-run" /first-run --ro-bind "$tmp/vpn" /vpn \
     --dev /dev --tmpfs /run --tmpfs /tmp --tmpfs /sys --tmpfs /proc --tmpfs /var \
     --setenv PATH /usr/sbin:/usr/bin --setenv HOME /root --setenv SHELL /usr/bin/bash \
@@ -141,6 +158,31 @@ grep -q 'lacks the VPS image verifier' /run/stale
 test -L /root/fedora-bootstrap
 rm /root/fedora-bootstrap
 rmdir /run/old-main
+for name in '' '..' 'oso-gato?query' 'test/account' '-test' 'test--key' "test-"; do
+    if ./coreos.sh plan --github "$name" </dev/null >/dev/null 2>&1; then exit 1; fi
+done
+! grep -q '^curl ' /run/calls || exit 1
+for response in offline empty redirect invalid; do
+    echo "$response" > /run/response
+    if echo 1 | ./coreos.sh plan --github oso-gato >/dev/null 2>&1; then exit 1; fi
+done
+echo valid >/run/response
+for choice in '' 0 3 -1 '1 2' all; do
+    if echo "$choice" | ./coreos.sh plan --github oso-gato >/dev/null 2>&1; then exit 1; fi
+done
+! grep -Eq '^(kexec|podman) ' /run/calls || exit 1
+test -z "$(ls -A /var/tmp)"
+echo 1 | ./coreos.sh plan --github oso-gato > /run/choice
+! grep -Eq 'other-device|throwaway|ssh-ed25519 AAAA' /run/choice || exit 1
+check_key() {
+    local chosen
+    chosen=$(cut -d' ' -f1,2 "$1")
+    for config in /run/host.ign /run/live.ign; do
+        jq -e --arg key "$chosen" '.passwd.users == [{"name":"core","sshAuthorizedKeys":[$key]}]' "$config" >/dev/null
+    done
+}
+check_key /other.pub
+echo 'GitHub key selection, cancellation, invalid input and download failures passed.'
 ./coreos.sh plan /operator.pub > /run/plan
 grep -q 'Cloud SELinux: Disabled' /run/plan
 ! grep -Eq '(^kexec |^systemctl |:rw,Z|:ro,Z)' /run/calls || exit 1
@@ -165,8 +207,10 @@ touch /run/reboot-fail
 if run_live 'BOOT LIVE'; then exit 1; fi
 grep -q '^kexec -s --unload' /run/calls
 rm /run/reboot-fail
-{ cat /operator.pub; echo 'BOOT LIVE'; } | script -qec 'bash /first-run' /dev/null > /run/result ||
+printf '2\nBOOT LIVE\n' | script -qec 'bash /first-run' /dev/null > /run/result ||
     { cat /run/result; exit 1; }
+check_key /operator.pub
+grep -Fq 'https://github.com/oso-gato.keys' /run/result
 grep -q '^dnf ' /run/calls
 grep -q '^git clone' /run/calls
 test ! -e /run/wrote

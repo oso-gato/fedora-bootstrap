@@ -55,6 +55,12 @@ recovery deployment when you later select the signed VPS image.
    expected IPv4 address before installation can continue.
 4. [Ignition generation](coreos/ignition.py) embeds the operator's single
    verified public key and a fixed list of files from the checkout.
+   The README uses `--github oso-gato`. The script fetches the account's
+   public SSH keys once from GitHub over HTTPS, validates them locally
+   with OpenSSH and asks for one matching fingerprint by number. A blank
+   choice or failed lookup stops preparation. Both boots use the same
+   selected key. GitHub does not control future SSH access to the host.
+   The manual single-key and local public key file options remain available.
    The host config includes the same network keyfile. Neither config
    includes a private key, Tailscale token, copied home, checkout or
    cloud-init data. The live config embeds the host config and its hash.
