@@ -1,0 +1,53 @@
+{
+  "scope": "Candidate verification on disposable KVM hardware, no customer VPS or account access",
+  "source_revision": "c9d22874725f7bb727e3d75ee8140785b516c5d0",
+  "workflow_job": {
+    "name": "raw-cloud",
+    "html_url": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/51864057142/job/160345486770",
+    "started_at": "2026-12-25T23:26:18Z",
+    "completed_at": "2026-12-25T23:37:02Z",
+    "conclusion": "success"
+  },
+  "platform": "linux/amd64",
+  "guest": {
+    "vcpu": 4,
+    "memory_mib": 16384,
+    "raw_disk_bytes": 200000000000,
+    "disk_interface": "virtio-blk",
+    "hardware_accelerator": "KVM"
+  },
+  "manifest": "sha256:ce917c5592e11c096712a6a6e28befe870639ae22aadeb28d8d67f23f1151f16",
+  "root_block": {
+    "sha256": "403b5e00b0c0b52d81ca32fbfb9c8da9d43da8e9efab1f526a5b7684c6d9bf76",
+    "script_pastes": 1,
+    "prompts": [
+      "SSH key number",
+      "BOOT LIVE"
+    ],
+    "test_ref": "codex/coreos-vps-build-20261225",
+    "test_mode": "Replaced main with the candidate branch. Used plan --github oso-gato for the online GitHub lookup. Both live boots used a disposable SSH key."
+  },
+  "github": {
+    "account": "oso-gato",
+    "key_type": "ssh-ed25519",
+    "public_keys_seen": 3,
+    "selected_per_install": 1,
+    "local_check": "Matched the GitHub REST list. Each choice separately authorized only that key in the generated live and installed configurations.",
+    "kvm_check": "Matched the first fingerprint against an independent download. Fedora validated both Ignition files with no kernel loaded."
+  },
+  "tailscale": {
+    "command_on_stock": "sudo tailscale join",
+    "stage": 3,
+    "local_check": "Upstream CLI 1.102.5 with a simulated local daemon, simulated Podman and no external network. Verified hidden input over stdin, an authentication URL on blank input and no repeat prompt when already joined.",
+    "kvm_check": "Two disposable peers with an isolated Tailscale controller. Private OpenSSH retained the same node identity across switch and rollback."
+  },
+  "host_agent": "First boot created the rootless box. Its image, CLI, validation service and refresh timer passed on stock, custom and recovered stock.",
+  "cockpit": "Six views passed through private SSH. Podman displayed codex-box.",
+  "exclusions": [
+    "Hostinger template and provider console",
+    "Customer SSH or tailnet login",
+    "OpenAI sign-in",
+    "Nested Dev launch in this run",
+    "Production signing or registry deployment"
+  ]
+}

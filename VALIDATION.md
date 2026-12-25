@@ -5,9 +5,12 @@ model responses. No Hostinger instance or production tailnet was used.
 
 ## KVM 4 profile
 
-The [RAW disk and browser results](host-image/VALIDATION.md#kvm-4-verification)
-cover a blank disk, the full host Ignition configuration, and the README
-root block on Fedora Cloud 44 with DHCP and static IPv4. The combined
+The [current root block](host-image/VALIDATION.md#github-key-selection-and-tailscale-enrollment)
+selects one GitHub key by fingerprint. Both Ignition files passed validation
+on Fedora Cloud 44. The VM used a disposable key for actual boots.
+The [earlier RAW disk and browser results](host-image/VALIDATION.md#kvm-4-verification)
+cover a blank disk, the full host Ignition configuration and the manual
+public key path on Cloud 44 with DHCP and static IPv4. The combined
 login and local forward from stage 5 also passed an independent OpenSSH
 test against an isolated loopback HTTP service. No provider console or
 personal account was used. The release and provider limits still apply.

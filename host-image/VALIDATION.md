@@ -5,9 +5,32 @@ agent, development handoff and rollback. These tests cover the additional
 VPS packages, access policy, update verification and recovery. No production
 tailnet, VPS disk, Strix machine, registry package or release was modified.
 
+## GitHub key selection and Tailscale enrollment
+
+The [Cloud 44 rehearsal](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51864057142/job/160345486770)
+used the [current installation block](../README.md#1-start-from-the-cloud-root-shell)
+on a KVM 4 profile. The [access test record](docs/bootstrap-access-20261225.json)
+identifies the exact revision, script checksum and test changes.
+
+- The VM cloned the test branch and ran `plan --github oso-gato`. It
+  selected the first key and matched its fingerprint to a separate
+  download. Fedora validated both Ignition files. No kernel was loaded.
+  Separately, each of the three keys was selected in turn. Each pair of
+  generated files authorized only the selected key for `core`.
+- Both real RAM boots used a disposable SSH key. The host agent,
+  validation service and daily timer passed on stock CoreOS, the custom
+  image and restored stock. OpenSSH worked across the isolated Tailscale
+  network with the same node identity throughout. Cockpit displayed the
+  host `codex-box` on its Podman page.
+- A separate offline terminal test used the real Tailscale CLI 1.102.5
+  with a simulated Podman command and local daemon. The hidden key reached
+  the CLI over standard input. Blank input displayed a test login URL.
+  Repeating the command after enrollment skipped the prompt. No real
+  Tailscale or OpenAI account was involved.
+
 ## KVM 4 verification
 
-The [machine-readable results](docs/verification-20261225.json) identify
+The [earlier results](docs/verification-20261225.json) identify
 the exact jobs, source commits, disk and Ignition checksums. Each run used
 the same [candidate OCI archive](docs/candidate-20261225.json) on a
 disposable x86-64 KVM guest. The profile was **4 vCPUs, 16 GiB RAM and a
@@ -18,7 +41,7 @@ The tests did not use a Hostinger account, hPanel or a production tailnet.
 |---|---|
 | [Clean RAW boot](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51857585525/job/160324808371) | A separate Fedora guest installed the checked OCI manifest onto a blank disk. The test compressed and restored the disk, verified both checksums and expanded it to 200 GB. On first boot the root partition grew past 190 GB. There was just one OS deployment, SELinux was enforcing and Tailscale had no prior identity. |
 | [Clean RAW boot with the host agent](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51861111165/job/160336090621) | Fedora validated `native.ign`. The directly booted image applied all 17 files and started rootless `codex-box`, the validation service and refresh timer. There was no stock VPN volume. Two cold boots without Ignition input retained the host setup. Native Tailscale retained its new identity across a power cycle. |
-| [Fedora Cloud with DHCP](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51859219714/job/160330018631) | The README root block ran in a terminal with a public key and `BOOT LIVE`. Only the Git branch argument changed. Cancelling the disk confirmation returned to the original Cloud SSH host key. The next boot installed stock CoreOS. The same disk booted the custom image, then rolled back to the original stock digest. |
+| [Fedora Cloud with DHCP](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51859219714/job/160330018631) | The earlier README block ran in a terminal with a manually supplied public key and `BOOT LIVE`. Only the Git branch argument changed. Cancelling the disk confirmation returned to the original Cloud SSH host key. The next boot installed stock CoreOS. The same disk booted the custom image, then rolled back to the original stock digest. |
 | [Fedora Cloud with a routed IPv4 address](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51858609286/job/160328054773) | The guest kept its /32 address and off-subnet gateway through the RAM installer, installed stock, custom image and rollback. On the isolated guest, `vps-image check` and `vps-image switch` refused an unreachable registry. Both left stock running with no pending deployment. |
 
 The Cloud tests started with SELinux disabled. Fedora's validator checked
@@ -213,6 +236,12 @@ manifest digest and the same controller binary. The test takes no disk or
 target host argument. It creates a new VM and checks its unique virtual disk
 serial and size before writing. It also requires `cloud-image-utils`, Chrome
 and ChromeDriver. The scheduled build uses only the CoreOS boot test.
+
+The regular VM test uses a temporary SSH key. To include the live GitHub
+lookup, set `VPS_TEST_GITHUB_KEYS=1` for `host-image/ci/boot-cloud` in
+the disposable runner. The GitHub key is only used for the plan. The
+VM still boots using the temporary key. The offline [shell test](../tests/coreos.sh)
+also checks the numbered live selection, invalid downloads and cancellation.
 
 To repeat the separate [blank RAW disk check](ci/boot-raw) on the same
 kind of disposable GitHub runner, also install `zstd`, Chrome and a matching

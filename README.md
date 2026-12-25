@@ -27,9 +27,9 @@ are independent optional Podman workloads.
 
 **After a signed release is available**, start with **one script paste**
 in Hostinger's Fedora Cloud root terminal. Answer two prompts separately.
-Choose the number of your SSH key from the fingerprints published by
-[oso-gato](https://github.com/oso-gato.keys). Review the plan, then type
-`BOOT LIVE`. Tailscale enrollment happens in stage 3.
+Bootstrap fetches the [public keys for oso-gato](https://github.com/oso-gato.keys)
+and displays their fingerprints. Choose the number matching your SSH client.
+Review the plan, then type `BOOT LIVE`. Tailscale enrollment happens in stage 3.
 
 There are **five stages** in all. After the root terminal you need
 **four SSH sessions**. The last session also carries the Cockpit tunnel.
@@ -179,10 +179,13 @@ sudo tailscale join
 Approve the VPS in your tailnet if required. Wait for enrollment to
 finish and keep the printed private address for stage 4. If the node is
 already enrolled, the helper checks its saved identity and skips the
-prompt. The custom image adopts that identity on its first boot.
+prompt. The [join command](coreos/tailscale) manages the VPN container
+on stock CoreOS. The custom image adopts its identity on first boot and
+runs Tailscale natively. Normally you sign in just once.
 
-The host agent builds independently on first boot. Wait for it to finish
-before staging the custom image.
+The [host codex-box](#how-the-two-codex-containers-run) builds automatically
+on the first installed boot, independently of Tailscale enrollment.
+Wait for it to finish before staging the custom image.
 
 ```sh
 sudo systemctl start codex-firstboot.service
@@ -386,18 +389,21 @@ If the image is missing, [check setup progress](#check-setup-progress).
 
 ## How the two Codex containers run
 
-Podman runs the containers. Distrobox creates and enters each
-`codex-box`. The custom CoreOS image includes Podman, native Tailscale
-and Cockpit. The agent and Distrobox can update independently of the OS.
+Podman runs both boxes. [The launcher](codex-box) uses Distrobox to
+create and enter each one. The custom CoreOS image includes Podman,
+native Tailscale and Cockpit. Distrobox and Codex stay outside the OS
+image so the boxes can refresh independently of OS updates.
 
 | Where | What creates the agent |
 |---|---|
-| CoreOS host | Ignition supplies the first-boot service and recipes. The service builds a rootless Fedora tools image containing Distrobox. It copies the Distrobox commands into the operator's private tools directory and creates the host `codex-box` with rootless Podman. The box survives the OS switch. |
+| CoreOS host | Ignition supplies the [first-boot service](coreos/firstboot) and recipes. As `core`, the service builds a [Fedora tools image](coreos/Tools.Containerfile) and [copies the Distrobox commands](coreos/tools) into `~/.local/share/codex-tools/bin`. Those commands use rootless Podman on the host to create `codex-box`. The box survives the OS switch. |
 | Fedora Dev | Starting [Fedora Dev](https://github.com/oso-gato/fedora-dev#start) creates a separate rootless Podman container. Its image includes Distrobox and a private Podman engine. Inside Dev, the `dev` user creates a second `codex-box` for development. |
 
-Only the agent images install the Codex CLI. Each box has its own
-OpenAI login and session state. The host and Dev use separate storage.
-Dev has no access to the host Podman socket or the host agent's home.
+Only the [agent images](Containerfile) install the Codex CLI. Each box
+has its own OpenAI login and session state. Dev has no access to the
+host Podman socket or the host agent's home. The host login command
+is below. For Dev, use `./run.sh login --device-auth` from the Fedora Dev
+checkout after its smoke test passes.
 
 ## Sign in and start codex-box
 
