@@ -52,7 +52,7 @@ ignition.add(guest,"/var/lib/fedora-vps-image.hold",b"CI fixture\n")
 Path("test.ign").write_bytes(ignition.encode(guest))
 PY
     sudo podman run --rm --network=none --cap-drop=all --security-opt=no-new-privileges \
-        -v "$lab/test.ign:/tmp/test.ign:ro" "$validator" /tmp/test.ign
+        --user "$(id -u):$(id -g)" -v "$lab/test.ign:/tmp/test.ign:ro" "$validator" /tmp/test.ign
 }
 port=$(python3 -c 'import socket; s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')
 launch() {
@@ -131,6 +131,7 @@ echo 'PASS native Tailscale on a fresh disk with no previous identity, loopback 
 GUEST
 [[ $(ssh_lab 'sudo bootc status --json' | jq -er .status.booted.image.imageDigest) == "$TESTED_MANIFEST" ]]
 echo "PASS raw disk directly booted the verified manifest $TESTED_MANIFEST"
+for _ in {1..180}; do [[ ! -x $VPS_TESTCONTROL ]] || break; sleep 1; done
 [[ -x $VPS_TESTCONTROL ]]
 sudo podman build --pull=missing --layers=false --force-rm -t localhost/vps-tailscale:1 \
     -f "$repo/coreos/Tailscale.Containerfile" "$repo/coreos"
@@ -146,6 +147,6 @@ shutdown_vm
 launch 16384 "${drive[@]}"
 wait_boot
 private_login persisted
-ssh_lab 'test "$(hostname)" = raw-vps && test ! -f /boot/ignition.firstboot && ! grep -qw ignition.firstboot /proc/cmdline'
+ssh_lab 'test "$(hostname)" = raw-vps && test ! -f /boot/ignition.firstboot && ! grep -Fqw ignition.firstboot /proc/cmdline'
 echo 'PASS second cold boot without Ignition input, existing keys and native private SSH'
 [[ ! -e browser-failed ]] || exit 1

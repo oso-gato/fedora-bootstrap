@@ -2,16 +2,16 @@
 # Input for a disposable FCOS build VM only. Its second disk was just
 # created by boot-raw. There is no caller-supplied device or mount point.
 set -Eeuo pipefail
+trap 'echo "Image assembly failed on line $LINENO" >&2' ERR
 [[ $EUID == 0 && $# == 0 && $(systemd-detect-virt --vm) == kvm && $(getenforce) == Enforcing ]]
 [[ -e /run/ostree-booted && -e /run/vps-raw-builder && -d /var/tmp/candidate/blobs ]]
 [[ $(cat /sys/block/vda/serial) == FCOS_LAB_BUILDER && $(cat /sys/block/vdb/serial) == FCOS_LAB_BLANK ]]
 [[ $(blockdev --getsize64 /dev/vdb) == 10737418240 && $(blockdev --getss /dev/vdb) == 512 ]]
 [[ $(lsblk --noheadings -rpo NAME /dev/vdb) == /dev/vdb && -z $(lsblk -dnro MOUNTPOINTS /dev/vdb) ]]
 [[ -z $(wipefs -n --noheadings -o TYPE /dev/vdb) ]]
-for command in sgdisk mkfs.fat mkfs.ext4 mkfs.xfs setfiles bootc; do command -v "$command"; done
+for command in sgdisk mkfs.fat mkfs.ext4 mkfs.xfs setfiles bootc; do command -v "$command" || { echo "Builder missing $command"; exit 1; }; done
 manifest=$(jq -er '.manifests[0].digest' /var/tmp/candidate/index.json)
 [[ $manifest =~ ^sha256:[0-9a-f]{64}$ ]]
-trap 'echo "Image assembly failed on line $LINENO" >&2' ERR
 # Fedora's x86-64 CoreOS layout and first-boot filesystem identifiers.
 # Leave free space after the initial root for FCOS's own GPT growth.
 sgdisk -U 00000000-0000-4000-a000-000000000001 \
