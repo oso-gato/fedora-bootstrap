@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Sourced by boot-vps on an isolated worker. The controller and a distinct
 # userspace peer stay alive while the guest switches deployments twice.
-# shellcheck disable=SC2154
+# shellcheck disable=SC2154,SC2016
 start_tailnet() {
     env -i PATH=/usr/bin:/bin HOME="$lab" "$VPS_TESTCONTROL" -addr 127.0.0.1:9911 >controller.log 2>&1 &
     controller=$!
@@ -68,6 +68,20 @@ private_login() {
         [[ $answer == *"Verified private SSH"* && $answer == *"Finish Bootstrap first"* ]]
     elif [[ $mode == native ]]; then
         "${private[@]}" 'curl -fsS http://127.0.0.1:9090/ping' | jq -e '.service=="cockpit"' >/dev/null
+        if [[ ${VPS_TEST_BROWSER:-} == 1 ]]; then
+            # Never use real credentials. This account exists only on the temporary test disk.
+            local secret trial=0
+            secret=$(openssl rand -hex 24)
+            "${private[@]}" 'set -e; test "$(cat /sys/block/vda/serial)" = FCOS_CI_ONLY; test ! -e "$HOME/kvm4-file-proof.txt"; touch "$HOME/kvm4-file-proof.txt"'
+            printf 'core:%s\n' "$secret" | "${private[@]}" sudo chpasswd
+            "${private[@]:0:${#private[@]}-1}" -fNMS "$lab/browser.sock" -o ExitOnForwardFailure=yes \
+                -L 127.0.0.1:9090:127.0.0.1:9090 "core@$address"
+            printf '%s\n' "$secret" | python3 -B "$ci/cockpit-browser.py" || trial=$?
+            unset secret
+            ssh -S "$lab/browser.sock" -O exit "core@$address"
+            "${private[@]}" 'sudo passwd -l core >/dev/null && rm "$HOME/kvm4-file-proof.txt"'
+            if (( trial != 0 )); then touch "$lab/browser-failed"; fi
+        fi
     fi
     echo "PASS $mode authenticated SSH through the isolated peer with same node ID, public key and $address"
 }

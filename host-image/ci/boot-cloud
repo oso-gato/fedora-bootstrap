@@ -39,7 +39,12 @@ grep -E '^SHA256 \(Fedora-Cloud-Base-Generic-44-[0-9.]+\.x86_64\.qcow2\) = [0-9a
 cloud=$(cut -d '(' -f2 check | cut -d ')' -f1)
 get "$cloud" "$cloud"
 sha256sum --check check
-qemu-img create -q -f qcow2 -F qcow2 -b "$lab/$cloud" instance.qcow2 28G
+# The virtual size is 200 decimal GB. Never allocate or attach a host disk.
+qemu-img convert -f qcow2 -O raw -S 64k "$cloud" instance.raw
+qemu-img resize -q -f raw instance.raw 200000000000
+qemu-img info -f raw --output=json instance.raw |
+    jq -e '.format == "raw" and .["virtual-size"] == 200000000000 and (has("backing-filename")|not)'
+echo 'PASS standalone sparse raw disk, 200000000000 bytes, no backing file'
 ssh-keygen -q -t ed25519 -N '' -f operator
 cat >user-data <<EOF
 #cloud-config
@@ -60,8 +65,8 @@ boot_vm() {
         sudo setfacl -m "u:$(id -u):rw" /dev/kvm
     fi
     [[ -r /dev/kvm && -w /dev/kvm ]]
-    qemu-system-x86_64 -machine q35 -accel kvm -cpu host -smp 3 -m 9216 -display none -serial file:console \
-        -drive file=instance.qcow2,format=qcow2,if=none,id=disk -device virtio-blk-pci,drive=disk,serial=FCOS_CI_ONLY \
+    qemu-system-x86_64 -machine q35 -accel kvm -cpu host -smp 4 -m 16384 -display none -serial file:console \
+        -drive file=instance.raw,format=raw,discard=unmap,if=none,id=disk -device virtio-blk-pci,drive=disk,serial=FCOS_CI_ONLY \
         -drive file=seed.iso,media=cdrom,readonly=on,format=raw \
         -netdev "user,id=n,restrict=$1,hostfwd=tcp:127.0.0.1:$port-:22" -device virtio-net-pci,netdev=n &
     pid=$!
@@ -104,43 +109,59 @@ remote 'sudo cloud-init status --wait && sudo grubby --update-kernel=ALL --args=
 remote 'sudo systemd-run --on-active=3s systemctl reboot'
 wait_boot
 remote 'test "$(getenforce)" = Disabled && test ! -e /run/ostree-booted'
-# Execute the README package selection verbatim. Supply the exact CI commit
-# from checkout in place of downloading an unrelated revision of main.
-awk '/^  dnf -y --repo=fedora / {copy=1} copy {print} /^    kexec-tools podman / {exit}' "$repo/README.md" > deps
-grep -q 'kexec-tools podman NetworkManager iproute util-linux' deps
-remote 'sudo bash -seu' <deps
-remote 'sudo mkdir /root/fedora-bootstrap'
-git -C "$repo" archive HEAD | remote 'sudo tar -xf - -C /root/fedora-bootstrap'
-remote 'sudo tee /root/operator.pub >/dev/null' <operator.pub
-remote 'sudo lsblk --bytes -o NAME,TYPE,SIZE,LOG-SEC,RO,RM,MOUNTPOINTS; ip -br address'
-remote 'sudo /root/fedora-bootstrap/coreos.sh plan /root/operator.pub'
+# Run the actual root block. On a test branch substitute ONLY the branch
+# argument. Verify the fetched commit before handing off to another kernel.
+remote 'test "$(nproc)" = 4 && test "$(awk '\''/^MemTotal:/ {print $2}'\'' /proc/meminfo)" -ge 14680064 && test "$(sudo blockdev --getsize64 /dev/vda)" = 200000000000'
+echo 'PASS KVM 4 lab shape, 4 vCPUs, 16 GiB configured, 200 GB virtual disk'
+awk '/^### 1. Start from the Cloud root shell/ {found=1}
+     found && /^```bash$/ {on=1; next}
+     on && /^```$/ {exit}
+     on' "$repo/README.md" > entry
+grep -q '^  ./coreos.sh live$' entry
+gitref=${VPS_TEST_REF:-main}
+[[ $gitref =~ ^[a-zA-Z0-9/-]+$ && $gitref != -* ]]
+# A private, disposable test checkout has no registry or operator credential.
+sed -i "s|git clone --depth 1 --branch main |git clone --depth 1 --branch $gitref |" entry
+remote 'sudo tee /run/root-entry >/dev/null' <entry
 uuid=$(remote 'sudo lsblk -nro PARTUUID "$(findmnt --nofsroot -no SOURCE /)"')
 [[ $uuid =~ ^[0-9a-f-]{10,36}$ ]]
 boot_live() {
     local rc=0
-    printf 'BOOT LIVE\n' | remote tty 'sudo /root/fedora-bootstrap/coreos.sh live /root/operator.pub' || rc=$?
-    [[ $rc == 0 || $rc == 255 ]]
+    { cat operator.pub; echo 'BOOT LIVE'; } | remote tty "$2" > "live-$1.log" 2>&1 || rc=$?
+    if [[ $rc != 0 && $rc != 255 ]] || ! grep -q 'Ready for fedora-coreos-' "live-$1.log"; then
+        tail -c 3500 "live-$1.log"; exit 1
+    fi
+    tr -d '\r' < "live-$1.log" | grep -E '^(Ready for |Cloud root:|Operator key:|Cloud SELinux:|[a-f0-9]{64}  (live|host).ign)' || :
     account=core
     alias=live-$1
     wait_boot
     remote 'test -e /run/ostree-live && test "$(getenforce)" = Enforcing && test -x /usr/local/bin/install-coreos'
+    remote 'sudo cat /etc/vps/host.ign' > "host-$1.ign"
+    remote 'sudo cat /etc/vps/identity.json' > identity.json
+    python3 -B "$ci/check-ignition.py" "host-$1.ign" "$uuid" "live-$1.log"
 }
-boot_live first
-# Prove cancellation and booting the original unmodified partition again.
+boot_live first 'sudo bash /run/root-entry'
 if printf '\n' | remote tty 'sudo install-coreos' > cancelled 2>&1; then exit 1; fi
 grep -q 'Cancelled before writing' cancelled || { tail -20 cancelled; exit 1; }
 remote 'sudo systemd-run --on-active=3s systemctl reboot'
 account=fedora alias=cloud
 wait_boot
-remote 'test "$(getenforce)" = Disabled && test ! -e /run/ostree-live && sudo test -s /root/operator.pub'
-echo 'PASS live SELinux enforcing, cancelled, original Cloud boot and original SSH key recovered'
-boot_live second
-# Only the 28 GiB QEMU test disk with our unique virtual serial can pass.
-remote 'test "$(cat /sys/block/vda/serial)" = FCOS_CI_ONLY && test "$(sudo blockdev --getsize64 /dev/vda)" = 30064771072 && test -e /run/ostree-live'
+remote 'test "$(getenforce)" = Disabled && test ! -e /run/ostree-live'
+[[ $(remote "sudo git -C /root/fedora-bootstrap rev-parse HEAD") == "$(git -C "$repo" rev-parse HEAD)" ]]
+echo "PASS root README via tty, branch $gitref, original disk and SSH host key recovered after cancellation"
+remote 'sudo tee /root/operator.pub >/dev/null' <operator.pub
+remote 'sudo /root/fedora-bootstrap/coreos.sh plan /root/operator.pub'
+boot_live second 'sudo /root/fedora-bootstrap/coreos.sh live'
+cmp host-first.ign host-second.ign
+echo 'PASS repeat generation of the same host Ignition after recovery'
+# Only our blank 200 GB QEMU fixture can ever be the target here.
+remote 'test "$(cat /sys/block/vda/serial)" = FCOS_CI_ONLY && test "$(sudo blockdev --getsize64 /dev/vda)" = 200000000000 && test -e /run/ostree-live'
 printf 'ERASE /dev/vda %s\n' "$uuid" | remote tty 'sudo install-coreos'
 remote 'sudo test -f /run/vps-coreos-installed && sudo systemd-run --on-active=3s systemctl reboot'
 alias=installed
 wait_boot
+remote 'sudo sha256sum --quiet --check -' < installed-files.sha256
+echo 'PASS installed launcher, verifier, network profile and agent recipe match host.ign'
 remote 'bash -seu' <<'GUEST'
 test -e /run/ostree-booted
 test ! -e /run/ostree-live
@@ -222,4 +243,6 @@ ssh_lab() { remote "$@"; }
 # shellcheck disable=SC1091
 source "$ci/guest-cycle" installed
 remote 'bash -s' <"$repo/tests/coreos-host.sh"
-echo 'PASS one disk from signed Cloud through CoreOS, custom image and stock recovery'
+remote 'sudo sha256sum --quiet --check -' < installed-files.sha256
+echo 'PASS one RAW disk from signed Cloud through CoreOS, custom image and stock recovery'
+[[ ! -f $lab/browser-failed ]] || { echo 'Browser test failed.'; exit 1; }
