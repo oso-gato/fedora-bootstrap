@@ -93,13 +93,17 @@ jobs:
         if: matrix.profile == 'vps' && github.event_name != 'schedule'
         env:
           VPS_CI_ENVIRONMENT: ${{ runner.environment }}
+          VPS_TEST_BROWSER: "1"
           VPS_TESTCONTROL: ${{ runner.temp }}/testnet/testcontrol
           VPS_CLOUD_ARCHIVE: ${{ runner.temp }}/fedora-vps.oci.tar
         run: |
-          sudo apt-get -qq install -y cloud-image-utils
+          sudo apt-get -qq install -y cloud-image-utils zstd
           read -r TESTED_MANIFEST < "$VPS_CLOUD_ARCHIVE.digest"
           export TESTED_MANIFEST
           ci/boot-cloud
+          if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then
+            VPS_RAW_ARCHIVE="$VPS_CLOUD_ARCHIVE" ci/boot-raw
+          fi
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: v3.1.6

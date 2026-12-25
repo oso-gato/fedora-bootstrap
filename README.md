@@ -237,8 +237,13 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:9090:127.0.0.1:9090 core@100.x.y
 
 Keep the tunnel open and visit [Cockpit](http://127.0.0.1:9090/) as
 `core`. Leave public port 9090 closed. Files manages directories. Storage
-is excluded. Podman shows the signed-in user's containers. See the
-[image guide](COREOS.md#when-to-use-the-cockpit-image) for OS updates,
+is excluded. Podman shows the signed-in user's containers.
+
+To see OS deployments, select **Limited access** at the top, switch to
+**Administrative access**, then open **Software updates**. The OSTree
+view needs this permission even to display the deployment. Return to
+limited access when finished. Use the signed updater for OS changes.
+See the [image guide](COREOS.md#when-to-use-the-cockpit-image) for OS updates,
 [recovery](COREOS.md#recovery) and [VPN state](host-image/docs/VPN.md).
 
 Continue with [Codex sign-in](#sign-in-and-start-codex-box).

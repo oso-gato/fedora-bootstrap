@@ -42,7 +42,7 @@ If a deployment is already pending, inspect it before making changes.
 Reboot during a maintenance window. Compare the running digest and
 [private identity](docs/VPN.md) with the expected values. Verify key-only
 SSH, the new agent services and a fresh private connection before closing
-public SSH. Never expose TCP 9090. Set a local web password with
+public SSH. Never expose TCP 9090. Set the local account password with
 `sudo passwd core` and leave this tunnel running on the client.
 
 ```sh
@@ -50,8 +50,10 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:9090:127.0.0.1:9090 core@100.x.y
 ```
 
 Open [Cockpit](http://127.0.0.1:9090/). The SSH tunnel encrypts the network
-hop. Use the OSTree page for deployment information. Keep image selection
-with the signed updater. For manual staging use `vps-image update`. Inspect
+hop. System, Files, Podman, Networking and SELinux display information
+in limited access mode. For OSTree, select **Limited access**, switch
+to **Administrative access** and open **Software updates**. Switch back
+when finished. Keep image selection with the signed updater. For manual staging use `vps-image update`. Inspect
 `sudo journalctl -u fedora-vps-image.service -n 30 --no-pager`. A hold at
 `/var/lib/fedora-vps-image.hold` pauses new staging. Existing staged changes
 and files in `/var` survive that action.
@@ -80,9 +82,11 @@ inventory leaves the current release in place.
    Agent downloads stay disabled in this offline image test. The test
    checks migration, Cockpit login, plugin availability and stock rollback.
    Pushes to main and manual release runs also [rehearse installation](ci/boot-cloud)
-   from Fedora Cloud on one disposable disk. They check the same rootless
-   agent, private connection and recovery after each change. The daily job
-   uses the shorter CoreOS boot test so it can check for security updates
+   from Fedora Cloud on one disposable RAW disk. They check the same rootless
+   agent, private connection, six browser views and recovery after each
+   change. A manual VPS release also [boots a clean RAW disk](ci/boot-raw)
+   with the custom image as its only deployment. The daily job uses
+   the shorter CoreOS boot test so it can check for security updates
    independently of Cloud template availability.
 4. [Publish](ci/publish) the boot-tested archive by digest. The release
    job checks the manifest after upload, signs the digest with Cosign

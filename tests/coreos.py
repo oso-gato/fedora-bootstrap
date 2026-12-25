@@ -122,6 +122,20 @@ class PlanTests(unittest.TestCase):
             self.assertNotIn(b"/var/run/docker.sock", b"".join(dest.values()))
             self.assertNotIn(b"podman.sock", b"".join(dest.values()))
             self.assertNotIn(b"--privileged", b"".join(dest.values()))
+            # Direct RAW first boot shares the agent and network, but the
+            # image itself already supplies the updater and native Tailscale.
+            direct = ignition.installed(key, network, "fedora-vps", native=True)
+            self.assertEqual(direct["systemd"], host["systemd"])
+            self.assertEqual(direct["passwd"], host["passwd"])
+            omitted = {
+                "/var/usrlocal/libexec/fedora-vps-image",
+                "/var/usrlocal/share/codex-coreos/Tailscale.Containerfile",
+                "/var/usrlocal/share/codex-coreos/install-vpn.sh",
+                "/var/usrlocal/bin/tailscale",
+                "/etc/containers/systemd/vps-tailscale.container",
+            }
+            self.assertEqual(set(dest) - files(direct).keys(), omitted)
+            self.assertEqual(files(direct), {k: v for k, v in dest.items() if k not in omitted})
 
 
 if __name__ == "__main__":

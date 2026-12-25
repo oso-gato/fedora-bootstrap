@@ -1,4 +1,6 @@
-"""Render Bootstrap's installed system for one network-isolated QEMU guest."""
+"""Render Bootstrap for a single disposable QEMU guest."""
+import base64
+import hashlib
 import sys
 from pathlib import Path
 
@@ -22,7 +24,21 @@ method=auto
 [ipv6]
 method=auto
 """
-guest = installed(Path("key.pub").read_text().strip(), profile, "vps-lab")
+key = Path("key.pub").read_text().strip()
+if sys.argv[1:] == ["native"]:
+    guest = installed(key, profile, "raw-vps", native=True)
+    data = encode(guest)
+    checks = []
+    for item in guest["storage"]["files"]:
+        content = base64.b64decode(item["contents"]["source"].split(",", 1)[1], validate=True)
+        checks.append(f'{hashlib.sha256(content).hexdigest()}  {item["path"]}\n')
+    Path("native-files.sha256").write_text("".join(checks))
+    Path("native.ign").write_bytes(data)
+    print(f'Generated native.ign {hashlib.sha256(data).hexdigest()}, {len(checks)} files')
+    sys.exit(0)
+if sys.argv[1:]:
+    sys.exit("Only the native mode or the default stock mode is supported")
+guest = installed(key, profile, "vps-lab")
 # The guest has no Internet. Keep the agent build offline and provide the
 # exact VPN image from the disposable worker before starting the Quadlet.
 for unit in guest["systemd"]["units"]:

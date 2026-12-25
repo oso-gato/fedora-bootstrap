@@ -31,27 +31,36 @@ def encode(obj):
     return (json.dumps(obj, separators=(",", ":"), sort_keys=True) + "\n").encode()
 
 
-def installed(key, keyfile, hostname):
+def installed(key, keyfile, hostname, *, native=False):
+    """Provision stock recovery by default. A fresh custom disk has no VPN to migrate."""
     host = config(key)
     add(host, "/etc/hostname", (hostname + "\n").encode())
     add(host, "/etc/NetworkManager/system-connections/vps.nmconnection", keyfile.encode(), 0o600)
     for source, target in (
         ("codex-box", "bin/codex-box"), ("codex-box-build", "libexec/codex-box-build"),
         ("checks.py", "libexec/codex-box-checks"),
-        ("host-image/vps/rootfs/usr/libexec/fedora-vps-image", "libexec/fedora-vps-image"),
     ):
         add(host, f"{LOCAL}/{target}", (REPO / source).read_bytes(), 0o755)
+    if not native:
+        verifier = REPO / "host-image/vps/rootfs/usr/libexec/fedora-vps-image"
+        add(host, f"{LOCAL}/libexec/fedora-vps-image", verifier.read_bytes(), 0o755)
     for name in ("Containerfile", "install-codex.sh", "build-tree", "sessions.py", "terminal.conf", "HOST.md"):
         add(host, f"{SHARE}/{name}", (REPO / name).read_bytes(), 0o755 if name == "build-tree" else 0o644)
-    for name in ("Tools.Containerfile", "Tailscale.Containerfile", "install-vpn.sh"):
+    support = ("Tools.Containerfile",) if native else ("Tools.Containerfile", "Tailscale.Containerfile", "install-vpn.sh")
+    for name in support:
         add(host, f"{SUPPORT}/{name}", (HERE / name).read_bytes())
     for filename, target in (
         ("firstboot", "libexec/codex-firstboot"), ("tools", "libexec/codex-tools"),
-        ("python3", "libexec/codex-coreos/python3"), ("tailscale", "bin/tailscale"),
-        ("vps-image", "bin/vps-image"),
+        ("python3", "libexec/codex-coreos/python3"),
     ):
         add(host, f"{LOCAL}/{target}", (HERE / filename).read_bytes(), 0o755)
-    add(host, "/etc/containers/systemd/vps-tailscale.container", (HERE / "vps-tailscale.container").read_bytes())
+    if not native:
+        add(host, f"{LOCAL}/bin/tailscale", (HERE / "tailscale").read_bytes(), 0o755)
+    add(host, f"{LOCAL}/bin/vps-image", (HERE / "vps-image").read_bytes(), 0o755)
+    if not native:
+        # On a custom boot the presence of this Quadlet means a prior stock
+        # identity must be recovered. It must be absent on a clean RAW disk.
+        add(host, "/etc/containers/systemd/vps-tailscale.container", (HERE / "vps-tailscale.container").read_bytes())
     add(host, "/etc/systemd/user/codex-box-checks.service.d/coreos.conf",
         b"[Service]\nEnvironment=PATH=/usr/local/libexec/codex-coreos:/usr/local/bin:/usr/bin\n")
     host["systemd"]["units"].append({"name": "codex-firstboot.service", "enabled": True,

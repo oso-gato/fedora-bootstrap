@@ -10,7 +10,7 @@ umask 077
 ci=$(dirname "$(realpath "$0")")
 repo=$(realpath "$ci/../..")
 lab=$(mktemp -d)
-pid='' peer='' controller=''
+pid='' peer='' controller='' isolation=on
 cleanup() {
     status=$?
     if [[ $status != 0 && -f $lab/console ]]; then
@@ -37,7 +37,11 @@ stock=(disk/*.qcow2)
 sudo chmod 0644 "${stock[0]}"
 qemu-img create -q -f qcow2 -F qcow2 -b "$lab/${stock[0]}" builder.qcow2 24G
 qemu-img create -q -f raw blank.raw 10G
-guest_key() {
+validate_ignition() {
+    sudo podman run --rm --network=none --cap-drop=all --security-opt=no-new-privileges \
+        --user "$(id -u):$(id -g)" -v "$lab/$1:/tmp/test.ign:ro" "$validator" /tmp/test.ign
+}
+builder_key() {
     ssh-keygen -q -t ed25519 -N '' -f key -C test-only
     python3 -B - "$repo" "$1" <<'PY'
 import sys
@@ -51,8 +55,7 @@ ignition.add(guest,"/etc/hostname",(sys.argv[2]+"\n").encode())
 ignition.add(guest,"/var/lib/fedora-vps-image.hold",b"CI fixture\n")
 Path("test.ign").write_bytes(ignition.encode(guest))
 PY
-    sudo podman run --rm --network=none --cap-drop=all --security-opt=no-new-privileges \
-        --user "$(id -u):$(id -g)" -v "$lab/test.ign:/tmp/test.ign:ro" "$validator" /tmp/test.ign
+    validate_ignition test.ign
 }
 port=$(python3 -c 'import socket; s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')
 launch() {
@@ -61,7 +64,7 @@ launch() {
         sudo setfacl -m "u:$(id -u):rw" /dev/kvm
     fi
     qemu-system-x86_64 -machine q35 -accel kvm -cpu host -smp 4 -m "$1" -display none -serial file:console \
-        -netdev "user,id=n,restrict=on,hostfwd=tcp:127.0.0.1:$port-:22" -device virtio-net-pci,netdev=n \
+        -netdev "user,id=n,restrict=$isolation,hostfwd=tcp:127.0.0.1:$port-:22" -device virtio-net-pci,netdev=n \
         "${@:2}" &
     pid=$!
 }
@@ -90,7 +93,7 @@ shutdown_vm() {
     wait "$pid"
     pid=''
 }
-guest_key raw-builder
+builder_key raw-builder
 launch 6144 -fw_cfg name=opt/com.coreos/config,file=test.ign \
     -drive file=builder.qcow2,format=qcow2,if=none,id=base -device virtio-blk-pci,drive=base,serial=FCOS_LAB_BUILDER,bootindex=1 \
     -drive file=blank.raw,format=raw,if=none,id=blank -device virtio-blk-pci,drive=blank,serial=FCOS_LAB_BLANK
@@ -108,16 +111,22 @@ rm blank.raw
 zstd -q -d --sparse raw.zst -o blank.raw
 sha256sum --check raw.sha256
 qemu-img resize -q -f raw blank.raw 200000000000
-guest_key raw-vps
+ssh-keygen -q -t ed25519 -N '' -f key -C test-only
+python3 -B "$ci/guest-ignition.py" native
+validate_ignition native.ign
+echo 'PASS Fedora validated native.ign for direct custom first boot'
 drive=(-drive 'file=blank.raw,format=raw,discard=unmap,if=none,id=vps' -device 'virtio-blk-pci,drive=vps,serial=FCOS_CI_ONLY')
-launch 16384 -fw_cfg name=opt/com.coreos/config,file=test.ign "${drive[@]}"
+# The agent's first boot needs the official Fedora and upstream downloads.
+# Disable outbound access again before starting the isolated test tailnet.
+isolation=off launch 16384 -fw_cfg name=opt/com.coreos/config,file=native.ign "${drive[@]}"
 wait_boot
 ssh_lab sudo bash -seu <<'GUEST'
 set -o pipefail
 [[ $(hostname) == raw-vps && $(getenforce) == Enforcing && $(nproc) == 4 ]]
 [[ $(blockdev --getsize64 /dev/vda) == 200000000000 ]]
 [[ ! -e /boot/ignition.firstboot && ! -e /etc/containers/systemd/vps-tailscale.container ]]
-[[ ! -e /var/lib/fedora-vps-vpn.imported ]]
+[[ ! -e /var/lib/fedora-vps-vpn.imported && ! -e /usr/local/bin/tailscale ]]
+[[ $(command -v tailscale) == /usr/bin/tailscale && -x /usr/local/bin/vps-image ]]
 [[ $(lsblk -bnro SIZE /dev/vda4) -gt 190000000000 ]]
 rpm-ostree status --json | jq -e '.deployments|length == 1 and .[0].booted and .[0].unlocked=="none" and (.[0].packages|length)==0'
 for unit in cockpit.socket tailscaled.service fedora-vps-image.timer; do
@@ -135,18 +144,47 @@ for _ in {1..180}; do [[ ! -x $VPS_TESTCONTROL ]] || break; sleep 1; done
 [[ -x $VPS_TESTCONTROL ]]
 sudo podman build --pull=missing --layers=false --force-rm -t localhost/vps-tailscale:1 \
     -f "$repo/coreos/Tailscale.Containerfile" "$repo/coreos"
-sudo podman save --format oci-archive localhost/vps-tailscale:1 | ssh_lab 'podman load'
-ssh_lab 'podman run --pull=never -d --network none --cap-drop=all --read-only --name kvm4-container-proof --entrypoint /usr/bin/sleep localhost/vps-tailscale:1 900'
+ssh_lab 'sudo sha256sum --check --quiet -' <native-files.sha256
+ssh_lab bash -seu <<'AGENT'
+set -o pipefail
+systemctl is-enabled codex-firstboot.service
+for _ in {1..270}; do
+    if [[ -e /var/lib/codex-coreos/ready ]]; then break; fi
+    if systemctl is-failed --quiet codex-firstboot.service; then
+        sudo journalctl -b -u codex-firstboot.service -n 32 --no-pager
+        sudo journalctl -b -o cat --grep='([Ee]rror|[Ff]ailed|[Cc]annot|curl:|denied|[Uu]nable to)' -n 25 --no-pager
+        exit 1
+    fi
+    sleep 4
+done
+[[ -e /var/lib/codex-coreos/ready && $(podman info --format '{{.Host.Security.Rootless}}') == true ]]
+/usr/local/bin/codex-box --version | grep -E '^codex(-cli)? [0-9]+[.]'
+systemctl --user is-active --quiet codex-box-checks.service
+systemctl --user is-active --quiet codex-box-refresh.timer
+volumes=$(sudo podman volume ls --format '{{.Name}}')
+[[ $volumes != *vps-tailscale-state* ]]
+echo 'PASS native.ign files, rootless codex-box, validation service, daily refresh and no stock VPN volume'
+AGENT
+first_agent=$(ssh_lab /usr/local/bin/codex-box image)
+[[ $first_agent =~ ^(sha256:)?[a-f0-9]{64}$ ]]
+shutdown_vm
+rm native.ign
+launch 16384 "${drive[@]}"
+wait_boot
+ssh_lab 'sudo sha256sum --check --quiet -' <native-files.sha256
+[[ $(ssh_lab /usr/local/bin/codex-box image) == "$first_agent" ]]
+echo 'PASS native.ign files and codex-box unchanged after a cold boot without Ignition input'
 # shellcheck disable=SC1091
 source "$ci/test-tailnet"
 start_tailnet
 private_login fresh
 shutdown_vm
-# No Ignition data on the second cold start. The established identity and
+# Again no Ignition data on cold start. The established identity and
 # public key must still work on this same, single disk.
 launch 16384 "${drive[@]}"
 wait_boot
 private_login persisted
 ssh_lab 'test "$(hostname)" = raw-vps && test ! -f /boot/ignition.firstboot && ! grep -Fqw ignition.firstboot /proc/cmdline'
+[[ $(ssh_lab /usr/local/bin/codex-box image) == "$first_agent" ]]
 echo 'PASS second cold boot without Ignition input, existing keys and native private SSH'
 [[ ! -e browser-failed ]] || exit 1

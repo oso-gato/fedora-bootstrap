@@ -97,7 +97,12 @@ these values. A reset can change them, so generate the files again.
 Ignition does not run again when bootc changes deployments. The temporary
 Cloud directory is removed after kernel staging or a plan-only check.
 No reusable personal Ignition file ships in the public OS image.
-A standalone test disk uses a separate, disposable login fixture.
+For a separate blank-disk test, the same generator can create `native.ign`
+for the custom image directly. It provisions the same host agent and
+network. It omits the stock VPN container, its build files, its wrapper
+and the stock copy of the image verifier. An empty host has no previous
+VPN identity to import. This lab profile is never an extra operator step.
+The Hostinger procedure keeps stock CoreOS as the recovery deployment.
 
 ## What runs on CoreOS
 
@@ -130,7 +135,8 @@ on the disposable Cloud template and inside isolated image builds.
 
 - [Cockpit needs host packages](https://cockpit-project.org/running.html#coreos).
   We build in the web service, bridge, System, Files, Podman, NetworkManager,
-  SELinux and OSTree. The latter shows deployments. Use the signed image
+  SELinux and OSTree. In Cockpit, enable **Administrative access** to
+  inspect deployments on the Software updates page. Use the signed image
   updater to select a release. Storage, session recording, VM management,
   and Strix-specific drivers are excluded.
 - [Tailscale supports a kernel tunnel in a container](https://github.com/tailscale/tailscale/blob/ae1087cf61604eb266c60bb522fa688a9b90e78e/cmd/containerboot/main.go#L46-L50).
