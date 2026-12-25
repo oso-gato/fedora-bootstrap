@@ -2,6 +2,10 @@
 # Host OpenSSH owns TCP 22. The VPN container has no SSH access to the host.
 set -euo pipefail
 export PATH=/usr/bin:/usr/sbin
+# /usr/local survives an OS switch. Follow the booted deployment on rollback.
+if [[ -x /usr/libexec/fedora-vps-vpn ]]; then
+    exec /usr/bin/tailscale "$@"
+fi
 if (( EUID != 0 )); then
     [[ $* == 'ip -4' ]] || { echo 'Run sudo tailscale for management.' >&2; exit 1; }
     ip -j -4 address show dev tailscale0 | jq -er '.[0].addr_info[] | select(.scope == "global") | .local'

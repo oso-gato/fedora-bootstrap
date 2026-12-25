@@ -1,5 +1,6 @@
 [Unit]
 Description=Tailscale for host OpenSSH and private desktop access
+ConditionPathExists=!/usr/libexec/fedora-vps-vpn
 Wants=network-online.target
 After=network-online.target
 

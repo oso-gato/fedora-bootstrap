@@ -17,6 +17,16 @@ origin=$(sudo -n bootc status --json </dev/null | jq -er '.status.booted.image.i
 case $origin in
     quay.io/fedora/fedora-coreos:stable|quay.io/fedora/fedora-coreos@sha256:*)
         systemctl is-active --quiet zincati || fail 'Zincati is offline.'
+        systemctl is-active --quiet vps-tailscale.service || fail 'Check vps-tailscale.service.'
+        if systemctl is-active --quiet tailscaled.service; then fail 'Two VPN services are active.'; fi
+        sudo -n podman inspect --type container vps-tailscale | jq -e '
+            .[0] | .State.Running and .HostConfig.ReadonlyRootfs and (.HostConfig.Privileged|not)
+            and .HostConfig.NetworkMode == "host" and
+            any(.Mounts[]; .Type == "volume" and .Name == "vps-tailscale-state"
+                and .Destination == "/var/lib/tailscale")
+        ' >/dev/null || fail 'Check the VPN container and its state volume.'
+        cli=/usr/local/bin/tailscale
+        login='sudo tailscale join'
         echo "PASS $PRETTY_NAME, Enforcing, stock deployment, Zincati" ;;
     ghcr.io/oso-gato/fedora-host-images/vps@sha256:*)
         [[ $origin =~ @sha256:[a-f0-9]{64}$ && -s /usr/share/fedora-vps/sequence ]] ||
@@ -24,9 +34,17 @@ case $origin in
         [[ $(systemctl is-enabled zincati.service) == masked &&
             $(systemctl is-enabled bootc-fetch-apply-updates.timer) == masked ]] ||
             fail 'Check conflicting OS update services.'
-        for unit in cockpit.socket fedora-vps-image.timer; do
+        for unit in cockpit.socket fedora-vps-image.timer tailscaled.service; do
             systemctl is-active --quiet "$unit" || fail "Check $unit."
         done
+        if systemctl is-active --quiet vps-tailscale.service; then fail 'Two VPN services are active.'; fi
+        rpm -q cockpit-bridge cockpit-system cockpit-ws cockpit-ws-selinux cockpit-files \
+            cockpit-podman cockpit-networkmanager cockpit-selinux cockpit-ostree >/dev/null ||
+            fail 'Missing a required Cockpit component.'
+        if rpm -q cockpit-storaged >/dev/null; then fail 'Unexpected Storage plugin in the VPS image.'; fi
+        rpm -qf /usr/bin/tailscale >/dev/null || fail 'Missing native Tailscale RPM.'
+        cli=/usr/bin/tailscale
+        login='sudo /usr/bin/tailscale up --accept-dns=false'
         [[ $(ss -H -lnt 'sport = :9090' | awk '{print $4}') == 127.0.0.1:9090 ]] ||
             fail 'Cockpit must listen only on loopback.'
         policy=$(sudo -n /usr/sbin/sshd -T </dev/null)
@@ -39,21 +57,14 @@ case $origin in
     *) fail 'Unexpected image origin. Review sudo bootc status.' ;;
 esac
 
-systemctl is-active --quiet vps-tailscale || fail 'Check vps-tailscale.service.'
-sudo -n podman inspect --type container vps-tailscale | jq -e '
-    .[0] | .State.Running and .HostConfig.ReadonlyRootfs and (.HostConfig.Privileged|not)
-    and .HostConfig.NetworkMode == "host" and
-    any(.Mounts[]; .Type == "volume" and .Name == "vps-tailscale-state"
-        and .Destination == "/var/lib/tailscale")
-' >/dev/null || fail 'Check the VPN container and its state volume.'
 ip link show tailscale0 >/dev/null || fail 'VPN tunnel missing.'
-vpn=$(sudo -n tailscale status --json </dev/null | jq -er .BackendState)
+vpn=$(sudo -n "$cli" status --json </dev/null | jq -er .BackendState)
 case $vpn in
-    Running) tailscale ip -4 >/dev/null || fail 'No tailnet IPv4 address.' ;;
-    NeedsLogin) echo 'PENDING Run sudo tailscale join. Keep recovery access open.' ;;
+    Running) "$cli" ip -4 >/dev/null || fail 'No tailnet IPv4 address.' ;;
+    NeedsLogin) echo "PENDING Run $login. Keep recovery access open." ;;
     *) fail "VPN reports $vpn." ;;
 esac
-echo "PASS VPN container and tunnel, login state $vpn"
+echo "PASS Tailscale tunnel via $cli, login state $vpn"
 
 [[ -e /var/lib/codex-coreos/ready ]] || fail 'Wait for codex-firstboot.service or check its journal.'
 [[ $(podman info --format '{{.Host.Security.Rootless}}') == true ]] || fail 'Podman must be rootless.'

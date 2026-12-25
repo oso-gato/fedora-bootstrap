@@ -1,0 +1,47 @@
+#!/usr/bin/bash
+# Run as core so the original SSH connection is visible before invoking sudo.
+set -euo pipefail
+export PATH=/usr/bin:/usr/sbin
+fail() { echo "$*" >&2; exit 1; }
+[[ $# == 1 && $1 == @(check|switch|update) ]] || fail 'Use vps-image check, switch or update.'
+[[ $(id -un) == core ]] || fail 'Sign in as core and run vps-image without sudo.'
+if [[ -x /usr/libexec/fedora-vps-image ]]; then
+    [[ $1 != switch ]] || fail 'Already on the VPS image. Use vps-image update.'
+    exec sudo -n /usr/libexec/fedora-vps-image "$1"
+fi
+[[ $1 != update ]] || fail 'Use vps-image switch for the first transition from stock CoreOS.'
+[[ -x /usr/local/libexec/fedora-vps-image ]] || fail 'The Bootstrap image verifier is missing.'
+
+if [[ $1 == switch ]]; then
+    # Match both ends of this connection, not an unrelated SSH login.
+    read -r peer port server ssh_port extra <<<"${SSH_CONNECTION:-}"
+    [[ $peer =~ ^[0-9a-fA-F:.]+$ && $port =~ ^[1-9][0-9]{0,4}$ &&
+       $server =~ ^[0-9a-fA-F:.]+$ && $ssh_port == 22 && -z $extra ]] ||
+        fail 'Open a second SSH session as core over Tailscale and run vps-image switch there.'
+    ip -j address show dev tailscale0 |
+        jq -e --arg ip "$server" 'any(.[].addr_info[]?; .local == $ip)' >/dev/null ||
+        fail 'Reconnect to the private Tailscale address before switching.'
+    ip -j route get "$peer" | jq -e '.[0].dev == "tailscale0"' >/dev/null ||
+        fail 'The SSH peer must be reachable over the tailnet.'
+    ss -Htn state established "( src [$server] and sport = :22 and dst [$peer] and dport = :$port )" |
+        grep -q . || fail 'The private SSH connection is no longer active. Reconnect first.'
+    [[ -f /etc/containers/systemd/vps-tailscale.container ]] || fail 'The Bootstrap VPN Quadlet is missing.'
+    systemctl is-active --quiet vps-tailscale.service || fail 'Check vps-tailscale.service.'
+    node=$(sudo -n /usr/local/bin/tailscale status --json | jq -er --arg ip "$server" '
+        select(.BackendState=="Running" and (.TailscaleIPs | index($ip) != null)) |
+        .Self.ID | strings | select(length > 0)') || fail 'Check the Tailscale node identity and login.'
+    sudo -n podman inspect --type container vps-tailscale | jq -e '
+        .[0] | .State.Running and .HostConfig.ReadonlyRootfs and (.HostConfig.Privileged|not)
+        and .HostConfig.NetworkMode == "host" and any(.Mounts[]; .Type=="volume" and
+        .Name=="vps-tailscale-state" and .Destination=="/var/lib/tailscale")' >/dev/null ||
+        fail 'Check the Bootstrap VPN volume.'
+    state=$(sudo -n podman volume inspect --format '{{.Mountpoint}}' vps-tailscale-state) ||
+        fail 'Cannot locate the Bootstrap VPN volume.'
+    if [[ $state != /* ]] || sudo -n test -L "$state" || ! sudo -n test -s "$state/tailscaled.state" ||
+       ! sudo -n test -f "$state/tailscaled.state" || ! sudo -n test -O "$state/tailscaled.state" ||
+       sudo -n test -L "$state/tailscaled.state"; then
+        fail 'No usable saved Tailscale identity. Keep the stock deployment.'
+    fi
+    echo "Verified private SSH on node $node at $server. Keep provider console access available."
+fi
+exec sudo -n /usr/local/libexec/fedora-vps-image "$1"

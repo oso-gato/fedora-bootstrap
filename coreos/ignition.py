@@ -38,6 +38,7 @@ def installed(key, keyfile, hostname):
     for source, target in (
         ("codex-box", "bin/codex-box"), ("codex-box-build", "libexec/codex-box-build"),
         ("checks.py", "libexec/codex-box-checks"),
+        ("host-image/vps/rootfs/usr/libexec/fedora-vps-image", "libexec/fedora-vps-image"),
     ):
         add(host, f"{LOCAL}/{target}", (REPO / source).read_bytes(), 0o755)
     for name in ("Containerfile", "install-codex.sh", "build-tree", "sessions.py", "terminal.conf", "HOST.md"):
@@ -47,6 +48,7 @@ def installed(key, keyfile, hostname):
     for filename, target in (
         ("firstboot", "libexec/codex-firstboot"), ("tools", "libexec/codex-tools"),
         ("python3", "libexec/codex-coreos/python3"), ("tailscale", "bin/tailscale"),
+        ("vps-image", "bin/vps-image"),
     ):
         add(host, f"{LOCAL}/{target}", (HERE / filename).read_bytes(), 0o755)
     add(host, "/etc/containers/systemd/vps-tailscale.container", (HERE / "vps-tailscale.container").read_bytes())

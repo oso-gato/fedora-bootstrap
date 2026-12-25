@@ -17,13 +17,14 @@ cleanup() {
 trap cleanup EXIT
 cd "$lab"
 installer=quay.io/coreos/coreos-installer@sha256:6f48c735dd84156672d756a9a43434e75ceea5114f128c07d680fdc3e2d6ed79
-mkdir disk
+sudo install -d -m755 -o root -g root disk
+sudo chown root:root disk
 sudo podman run --rm --cap-drop=all --security-opt=no-new-privileges -w /data \
-    -v "$lab/disk:/data:rw" "$installer" download -s stable -p qemu -a x86_64 -f qcow2.xz \
+    -v "$lab/disk:/data:rw" "$installer" download --stream stable --platform qemu --architecture x86_64 --format qcow2.xz \
     --decompress --fetch-retries 3
 stock=(disk/*.qcow2)
 [[ -f ${stock[0]} && ${#stock[@]} == 1 ]]
-sudo chmod a+r "${stock[0]}"
+sudo chmod 0644 "${stock[0]}"
 qemu-img create -q -f qcow2 -F qcow2 -b "$lab/${stock[0]}" test.qcow2 24G
 ssh-keygen -q -t ed25519 -N '' -f key
 jq -n --arg pub "$(cat key.pub)" '{

@@ -92,6 +92,17 @@ class PlanTests(unittest.TestCase):
             self.assertEqual(json.loads(ram["/etc/vps/identity.json"])["sha256"],
                              hashlib.sha256(hostdata).hexdigest())
             self.assertEqual(dest["/var/usrlocal/bin/codex-box"], (ROOT / "codex-box").read_bytes())
+            modes = {f["path"]: f["mode"] for f in host["storage"]["files"]}
+            for target, source in (
+                ("/var/usrlocal/bin/vps-image", ROOT / "coreos/vps-image"),
+                ("/var/usrlocal/libexec/fedora-vps-image",
+                 ROOT / "host-image/vps/rootfs/usr/libexec/fedora-vps-image"),
+            ):
+                self.assertEqual(dest[target], source.read_bytes())
+                self.assertEqual(modes[target], 0o755)
+                self.assertNotIn(target, ram)
+            self.assertIn(b"ConditionPathExists=!/usr/libexec/fedora-vps-vpn",
+                          dest["/etc/containers/systemd/vps-tailscale.container"])
             self.assertEqual(dest["/etc/NetworkManager/system-connections/vps.nmconnection"], network.encode())
             self.assertNotIn("/var/usrlocal/bin/install-coreos", dest)
             self.assertNotIn("install-coreos", json.dumps(live["systemd"]))

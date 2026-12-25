@@ -229,3 +229,4 @@ test "$(grep -c 'tailscale up ' /run/calls)" = 3
 ! grep -qE 'test-vpn-key|--ssh' /run/calls || exit 1
 echo 'VPN key over stdin, rejection, existing enrollment and browser login passed.'
 SANDBOX
+tests/coreos-image.sh
