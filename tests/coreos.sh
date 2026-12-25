@@ -66,6 +66,7 @@ case $cmd in
                 touch /run/enrolled ;;
             'exec vps-tailscale /usr/bin/tailscale up --accept-dns=false --timeout=5m')
                 touch /run/enrolled ;;
+            'exec vps-tailscale /usr/bin/test -s /var/lib/tailscale/tailscaled.state') test ! -e /run/missing-state ;;
             'exec vps-tailscale /usr/bin/tailscale ip -4') echo 100.100.1.2 ;;
             *ignition-validate*) jq -e '.ignition.version=="3.5.0"' "$(basename "${!#}")" >/dev/null ;;
             *'pxe network wrap'*) cp vps.nmconnection net.img ;;
@@ -222,6 +223,9 @@ join test-vpn-key
 test -e /run/enrolled
 grep -q 'ssh core@100.100.1.2' /run/result
 join unused
+touch /run/missing-state
+if join unused || grep -q 'Connect over the tailnet' /run/result; then exit 1; fi
+rm /run/missing-state
 rm /run/enrolled
 join ''
 test -e /run/enrolled

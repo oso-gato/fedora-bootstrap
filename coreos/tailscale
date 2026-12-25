@@ -38,6 +38,12 @@ case ${1:-} in
             unset key
         fi
         "${cli[@]}" wait --timeout=1m
+        # A daemon can stay connected using only memory if state is unwritable.
+        # Require an actual saved identity before recommending a reconnect.
+        podman exec "$name" /usr/bin/test -s /var/lib/tailscale/tailscaled.state || {
+            echo 'VPN identity was not saved. Keep the recovery connection open and check the state volume.' >&2
+            exit 1
+        }
         printf 'Connect over the tailnet with ssh core@%s\n' "$("${cli[@]}" ip -4)"
         ;;
     *) exec podman exec "$name" /usr/bin/tailscale "$@" ;;

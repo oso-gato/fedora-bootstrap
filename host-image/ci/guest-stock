@@ -8,7 +8,10 @@ diagnose() {
     echo "Stock VPN failed at line $1"
     systemctl status vps-tailscale -n 3 --no-pager || true
     journalctl -b -u vps-tailscale --no-pager | grep -vE 'bootstrapDNS|log.tailscale.com' | tail -n 45 || true
-    journalctl -b --no-pager -g 'avc: *denied' -n 5 || true
+    journalctl -b --no-pager -g 'avc: *denied.*(tailscale|container_t)' -n 8 || true
+    vol=$(podman volume inspect --format '{{.Mountpoint}}' vps-tailscale-state)
+    ls -ldZn "$vol" || true
+    podman inspect --format '{{.ProcessLabel}} {{.MountLabel}} {{.Config.User}}' vps-tailscale || true
 }
 trap 'diagnose "$LINENO"' ERR
 bootc status --json | jq -er '.status.booted.image.imageDigest' > before
@@ -28,6 +31,7 @@ restorecon -RF /etc/containers/systemd
 systemctl daemon-reload
 touch ready
 systemctl start vps-tailscale.service
+podman exec vps-tailscale sh -ec 'id; ls -ldZn /var/lib/tailscale; f=$(mktemp /var/lib/tailscale/.probe.XXXX); rm "$f"'
 for _ in {1..30}; do
     if /usr/local/bin/tailscale status --json 2>/dev/null | jq -e '.BackendState | IN("NeedsLogin","Stopped")' >/dev/null; then break; fi
     sleep 1
