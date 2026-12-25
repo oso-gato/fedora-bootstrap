@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2154
+# Sourced by boot-vps or boot-cloud after the same guest receives the test OS.
+fixture=$1
+[[ $fixture == installed || $fixture == offline ]]
+
+check_agent() {
+    [[ $fixture == installed ]] || return 0
+    local current_image
+    current_image=$(ssh_lab /usr/local/bin/codex-box image)
+    [[ $current_image == "$first_image" ]]
+    ssh_lab bash -seu <<'AGENT'
+[[ $(podman info --format '{{.Host.Security.Rootless}}') == true ]]
+[[ -e /var/lib/codex-coreos/ready ]]
+for unit in codex-box-checks.service codex-box-refresh.timer; do
+    systemctl --user is-active --quiet "$unit"
+done
+/usr/local/bin/codex-box --version | grep -E '^codex(-cli)? [0-9]+[.]'
+AGENT
+    echo "PASS $1 same rootless codex-box image, CLI, validation service and refresh timer"
+}
+ssh_lab sudo bash -seu <"$ci/guest-stock"
+# shellcheck disable=SC1091
+source "$ci/test-tailnet"
+start_tailnet
+private_login stock "$fixture"
+check_agent stock
+ssh_lab sudo bash -seu <"$ci/guest-stage"
+wait_boot
+private_login native
+check_agent native
+ssh_lab sudo bash -seu <"$ci/guest-test"
+ssh_lab 'sudo bootc rollback && sudo systemd-run --unit=rollback-lab --on-active=3s systemctl reboot'
+wait_boot
+ssh_lab sudo bash -seu <<'GUEST'
+[[ $(getenforce) == Enforcing ]]
+before=$(cat /var/tmp/vps-lab/before)
+[[ $(bootc status --json | jq -er .status.booted.image.imageDigest) == "$before" ]]
+for unit in zincati.service vps-tailscale.service; do
+    for _ in {1..45}; do
+        systemctl is-active --quiet "$unit" && break
+        systemctl is-failed --quiet "$unit" && break
+        sleep 1
+    done
+    systemctl is-active "$unit" || { journalctl -b -n 12 -u "$unit" --no-pager; exit 1; }
+done
+[[ ! -x /usr/libexec/fedora-vps-vpn ]]
+echo 'PASS rollback to exact stock digest, enforcing SELinux, stock updates and VPN Quadlet'
+GUEST
+private_login recovered
+check_agent recovered

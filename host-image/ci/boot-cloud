@@ -10,10 +10,12 @@ repo=$(realpath "$ci/../..")
 [[ -f $repo/coreos.sh && -f $repo/coreos/install-coreos ]]
 umask 077
 lab=$(mktemp -d)
-pid=''
+pid='' peer='' controller=''
 cleanup() {
     status=$?
     if [[ $status != 0 && -f $lab/console ]]; then echo 'Last guest console lines'; tail -30 "$lab/console"; fi
+    if [[ -n $peer ]]; then sudo podman rm -f "$peer" >/dev/null 2>&1 || true; fi
+    if [[ -n $controller ]]; then kill "$controller" 2>/dev/null || true; fi
     if [[ -n $pid ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
     if [[ -f $lab/kvm.acl ]]; then sudo setfacl --restore="$lab/kvm.acl"; fi
     rm -r -- "$lab"
@@ -54,11 +56,14 @@ if [[ ! -w /dev/kvm || ! -r /dev/kvm ]]; then
 fi
 # This disposable VM needs outbound access for signed Fedora packages and
 # official PXE artifacts. Its sole forwarded listener is host loopback.
-qemu-system-x86_64 -machine q35 -accel kvm -cpu host -smp 3 -m 9216 -display none -serial file:console \
-    -drive file=instance.qcow2,format=qcow2,if=none,id=disk -device virtio-blk-pci,drive=disk,serial=FCOS_CI_ONLY \
-    -drive file=seed.iso,media=cdrom,readonly=on,format=raw \
-    -netdev "user,id=n,hostfwd=tcp:127.0.0.1:$port-:22" -device virtio-net-pci,netdev=n &
-pid=$!
+boot_vm() {
+    qemu-system-x86_64 -machine q35 -accel kvm -cpu host -smp 3 -m 9216 -display none -serial file:console \
+        -drive file=instance.qcow2,format=qcow2,if=none,id=disk -device virtio-blk-pci,drive=disk,serial=FCOS_CI_ONLY \
+        -drive file=seed.iso,media=cdrom,readonly=on,format=raw \
+        -netdev "user,id=n,restrict=$1,hostfwd=tcp:127.0.0.1:$port-:22" -device virtio-net-pci,netdev=n &
+    pid=$!
+}
+boot_vm off
 account=fedora alias=cloud
 touch known
 remote() {
@@ -165,3 +170,31 @@ sudo /usr/local/bin/tailscale status --json | jq -r .BackendState
 GUEST
 remote 'bash -s' <"$repo/tests/coreos-host.sh"
 echo 'PASS signed Cloud to signed CoreOS, no local layering, VPN and rootless host agent'
+
+# Optionally use this same installation for the tested OCI candidate. Remove
+# external networking before enrolling the two disposable test peers.
+[[ -n ${VPS_CLOUD_ARCHIVE:-} ]] || exit 0
+[[ $VPS_CLOUD_ARCHIVE == /* && -f $VPS_CLOUD_ARCHIVE && ${TESTED_MANIFEST:-} =~ ^sha256:[0-9a-f]{64}$ ]]
+[[ -x ${VPS_TESTCONTROL:-} ]]
+first_image=$(remote /usr/local/bin/codex-box image)
+[[ $first_image =~ ^(sha256:)?[a-f0-9]{64}$ ]]
+remote 'sudo systemd-run --on-active=3s systemctl poweroff'
+wait "$pid"
+pid=''
+boot_vm on
+wait_boot
+remote 'sudo systemctl stop zincati.service vps-tailscale.service && sudo install -d -m700 /var/tmp/vps-lab'
+remote 'sudo podman save --format oci-archive localhost/vps-tailscale:1' | sudo podman load
+skopeo copy --quiet --preserve-digests "oci-archive:$VPS_CLOUD_ARCHIVE" "oci:$lab/os"
+[[ $(jq -er '.manifests[0].digest' os/index.json) == "$TESTED_MANIFEST" ]]
+tar -cf - os | remote 'sudo tar -xf - -C /var/tmp/vps-lab'
+# Use the existing installed SSH host key when connecting via the peer.
+ln -s operator key
+ssh-keygen -F installed -f known |
+    awk -v host="[127.0.0.1]:$port" '!/^#/ {print host,$2,$3}' >known_hosts
+[[ -s known_hosts ]]
+ssh_lab() { remote "$@"; }
+# shellcheck disable=SC1091
+source "$ci/guest-cycle" installed
+remote 'bash -s' <"$repo/tests/coreos-host.sh"
+echo 'PASS one disk from signed Cloud through CoreOS, custom image and stock recovery'

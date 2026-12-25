@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$(realpath "$0")")/.."
-shellcheck ci/{import-fcos,build,publish,test-vps,boot-cloud,boot-vps,guest-stock,guest-stage,guest-test,build-controller,test-tailnet} vps/{install-cockpit,rootfs/usr/libexec/fedora-vps-image,rootfs/usr/libexec/fedora-vps-vpn}
+shellcheck ci/{import-fcos,build,publish,test-vps,boot-cloud,boot-vps,guest-cycle,guest-stock,guest-stage,guest-test,build-controller,test-tailnet} vps/{install-cockpit,rootfs/usr/libexec/fedora-vps-image,rootfs/usr/libexec/fedora-vps-vpn}
 command -v jq >/dev/null
 grep -Fxq 'ListenStream=127.0.0.1:9090' vps/rootfs/etc/systemd/system/cockpit.socket.d/10-loopback.conf
 grep -Fxq 'ListenStream=' vps/rootfs/etc/systemd/system/cockpit.socket.d/10-loopback.conf
