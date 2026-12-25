@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # End-to-end installer lab. This script accepts NO machine, address, disk,
-# key or credentials from its caller. It owns only a fresh QEMU overlay.
+# key or credentials from its caller. It owns only a fresh QEMU disk.
 # Command substitutions inside remote quotes must run in the guest.
 # shellcheck disable=SC2016
 set -Eeuo pipefail

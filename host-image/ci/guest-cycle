@@ -6,6 +6,10 @@ fixture=$1
 
 check_agent() {
     [[ $fixture == installed ]] || return 0
+    if [[ -f $lab/installed-files.sha256 ]]; then
+        ssh_lab 'sudo sha256sum --quiet --check -' < "$lab/installed-files.sha256"
+        echo "PASS $1 installed files still match host.ign"
+    fi
     local current_image
     current_image=$(ssh_lab /usr/local/bin/codex-box image)
     [[ $current_image == "$first_image" ]]

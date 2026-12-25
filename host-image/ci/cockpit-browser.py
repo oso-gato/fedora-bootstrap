@@ -48,6 +48,44 @@ def main():
     def show(mark):
         return re.sub(r"\s+", " ", mark).replace(password, "[redacted]")[:460]
 
+    def enable_admin():
+        # cockpit-ostree explicitly requires a privileged DBus bridge.
+        # Use the normal Cockpit switch as the ephemeral wheel user.
+        start = time.monotonic()
+        clicked = entered = confirmed = False
+        while time.monotonic() - start < 35:
+            state = script("""
+                const b = document.querySelector('#super-user-indicator button');
+                if (b?.classList.contains('ct-unlocked')) return 'ready';
+                if (document.querySelector('#switch-to-admin-access-password')?.offsetHeight)
+                    return 'prompt';
+                if (b?.classList.contains('ct-locked')) return 'limited';
+            """)
+            if state == "ready":
+                print("PASS Cockpit administrative access as core for OSTree", flush=True)
+                return True
+            if state == "limited" and not clicked:
+                api("element/" + element("#super-user-indicator button.ct-locked") + "/click", {})
+                clicked = True
+            elif state == "prompt" and not entered:
+                field = element("#switch-to-admin-access-password")
+                api(f"element/{field}/value", {"text": password, "value": list(password)})
+                entered = True
+            if clicked and not confirmed and (state != "prompt" or entered):
+                confirmed = script("""
+                    const b = [...document.querySelectorAll('[role=dialog] button')]
+                        .find(b => b.innerText.trim() === 'Authenticate' && !b.disabled && b.offsetHeight);
+                    if (b) b.click();
+                    return Boolean(b);
+                """)
+                if confirmed and not entered:
+                    # Selecting an authentication method may open a prompt.
+                    time.sleep(.6)
+                    confirmed = False
+            time.sleep(.4)
+        print("FAIL browser admin", show(text()), flush=True)
+        return False
+
     try:
         for _ in range(50):
             try:
@@ -84,10 +122,12 @@ def main():
             "podman": r"codex-box|kvm4-container-proof",
             "network": r"tailscale0|100[.]64[.]0[.]2",
             "selinux": r"Enforcing",
-            "updates": r"45[.]20[0-9]{6}|ce917c55|fedora-coreos:stable",
+            "updates": r"45[.]20[0-9]{6}|fedora-coreos:stable|vps-lab@sha256:|ghcr[.]io/oso-gato/fedora-host-images/vps",
         }
         errors = []
         for slug, pattern in checks.items():
+            if slug == "updates" and not enable_admin():
+                errors.append("admin")
             api("url", {"url": ORIGIN + "/" + slug})
             deadline = time.monotonic() + 26
             observed, frames = "", []

@@ -97,7 +97,7 @@ launch 6144 -fw_cfg name=opt/com.coreos/config,file=test.ign \
 wait_boot
 ssh_lab 'test "$(hostname)" = raw-builder && sudo mkdir /var/tmp/candidate && sudo touch /run/vps-raw-builder'
 ssh_lab 'sudo tar -xf - -C /var/tmp/candidate' <"$VPS_RAW_ARCHIVE"
-ssh_lab sudo bash -seu <"$ci/guest-raw"
+ssh_lab sudo unshare --mount --propagation private bash -seu <"$ci/guest-raw"
 shutdown_vm
 rm -f builder.qcow2 key key.pub test.ign known_hosts
 # Compress before generating the consumer's credentials and exercise exactly

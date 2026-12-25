@@ -8,7 +8,8 @@ trap 'echo "Image assembly failed on line $LINENO" >&2' ERR
 [[ $(cat /sys/block/vda/serial) == FCOS_LAB_BUILDER && $(cat /sys/block/vdb/serial) == FCOS_LAB_BLANK ]]
 [[ $(blockdev --getsize64 /dev/vdb) == 10737418240 && $(blockdev --getss /dev/vdb) == 512 ]]
 [[ $(lsblk --noheadings -rpo NAME /dev/vdb) == /dev/vdb && -z $(lsblk -dnro MOUNTPOINTS /dev/vdb) ]]
-[[ -z $(wipefs -n --noheadings -o TYPE /dev/vdb) ]]
+signatures=$(wipefs --no-act --noheadings --output TYPE /dev/vdb)
+[[ -z $signatures ]]
 for command in sgdisk mkfs.fat mkfs.ext4 mkfs.xfs setfiles bootc; do command -v "$command" || { echo "Builder missing $command"; exit 1; }; done
 manifest=$(jq -er '.manifests[0].digest' /var/tmp/candidate/index.json)
 [[ $manifest =~ ^sha256:[0-9a-f]{64}$ ]]
@@ -34,12 +35,19 @@ setfiles -F -r "$target" /etc/selinux/targeted/contexts/files/file_contexts "$ta
 mount /dev/vdb2 "$target/boot/efi"
 # Match Fedora's osbuild stage. The local source was verified by digest.
 # The test origin deliberately points at no published registry channel.
+# bootc treats /ostree/repo as a single-commit source when it exists.
+# Keep the builder VM's multi-commit system repository out of this installer
+# process only. Use its Fedora SELinux policy and the verified OCI directory.
+[[ $(readlink /proc/1/ns/mnt) != "$(readlink /proc/self/ns/mnt)" ]]
+mount -t tmpfs -o nosuid,nodev,noexec,size=1M tmpfs /ostree
+[[ ! -e /ostree/repo && $(getenforce) == Enforcing ]]
 # shellcheck disable=SC2016 # The first-boot variable is expanded by GRUB.
 bootc install to-filesystem --source-imgref oci:/var/tmp/candidate \
     --target-imgref "localhost/oso-gato/vps-lab@$manifest" --skip-fetch-check \
     --generic-image --skip-finalize --bootupd-skip-boot-uuid --root-mount-spec= --boot-mount-spec= \
     --karg='$ignition_firstboot' --karg=ignition.platform.id=qemu --karg=mitigations=auto,nosmt \
     --karg=console=tty0 --karg=console=ttyS0,115200n8 "$target"
+[[ $(getenforce) == Enforcing ]]
 touch "$target/boot/ignition.firstboot"
 ls -l "$target/boot/loader/entries/"
 grep '^options ' "$target"/boot/loader/entries/*.conf
