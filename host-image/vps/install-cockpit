@@ -1,0 +1,60 @@
+#!/usr/bin/bash
+# Image build only. Never run this script on a booted system.
+set -euo pipefail
+[[ $EUID == 0 && -f /run/install-cockpit && ! -e /run/ostree-booted ]] || exit 2
+# shellcheck disable=SC1091
+source /usr/lib/os-release
+[[ $ID == fedora && $VARIANT_ID == coreos && $(uname -m) == x86_64 ]]
+export LC_ALL=C
+build=$(mktemp -d)
+trap 'rm -r -- "$build"' EXIT
+inventory() { rpm -qa --qf '%{NAME}-%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort; }
+inventory >"$build/base.rpms"
+fedora=(dnf -y --repo=fedora --repo=updates --setopt='*.pkg_gpgcheck=True'
+    --setopt='*.skip_if_unavailable=False' --setopt=install_weak_deps=False
+    --setopt="system_cachedir=$build/cache" --setopt="logdir=$build/log")
+"${fedora[@]}" install cockpit-bridge cockpit-system cockpit-ws cockpit-ws-selinux \
+    cockpit-networkmanager cockpit-podman cockpit-files cockpit-selinux cockpit-ostree
+
+# An unavailable Fedora repository or a failed signature check stops the build.
+# Only a successful query with no native provider permits a vendor fallback.
+provider=$("${fedora[@]}" -q repoquery --available --whatprovides=/usr/bin/tailscale --queryformat='%{name}\n')
+if [[ -n $provider ]]; then
+    "${fedora[@]}" install /usr/bin/tailscale
+else
+    # The temporary repository, its metadata keyring and RPM trust grant
+    # belong to this build step. Never import a device key or node identity.
+    fingerprint=2596a99eaab33821893c0a79458ca832957f5868
+    before=$(rpmkeys --list)
+    [[ ${before,,} != *"$fingerprint"* ]] || { echo 'Unexpected Tailscale trust in base' >&2; exit 1; }
+    key=$build/tailscale.asc
+    curl --proto '=https' --proto-redir '=https' -fsSL --max-time 60 --retry 3 \
+        https://pkgs.tailscale.com/stable/fedora/repo.gpg -o "$key"
+    printf '53c6f7dfbd774839d9f37e6c5022ba952108aba9a0e556a56f292a9eb605d7cf  %s\n' "$key" | sha256sum --check
+    "${fedora[@]}" --repofrompath=tailscale-stable,https://pkgs.tailscale.com/stable/fedora/x86_64 \
+        --repo=tailscale-stable --setopt=tailscale-stable.includepkgs=tailscale \
+        --setopt=tailscale-stable.repo_gpgcheck=True --setopt=tailscale-stable.pkg_gpgcheck=True \
+        --setopt=tailscale-stable.skip_if_unavailable=False \
+        --setopt="tailscale-stable.gpgkey=file://$key" install tailscale
+    rpmkeys --erase "$fingerprint"
+    after=$(rpmkeys --list)
+    [[ ${after,,} != *"$fingerprint"* ]] || { echo 'Vendor key remains trusted' >&2; exit 1; }
+fi
+
+# Refuse unexpected replacements of packages in Fedora's tested deployment.
+inventory >"$build/image.rpms"
+comm -23 "$build/base.rpms" "$build/image.rpms" >"$build/replaced"
+if [[ -s $build/replaced ]]; then
+    echo 'Additional packages would replace base RPMs. Wait for a compatible CoreOS Stable release.' >&2
+    cat "$build/replaced" >&2
+    exit 1
+fi
+if grep -q '^cockpit-storaged-' "$build/image.rpms"; then
+    echo 'Unexpected Storage plugin in VPS profile' >&2
+    exit 1
+fi
+test -f /usr/lib/systemd/system/tailscaled.service
+/usr/bin/tailscale version
+tailscaled --version
+mkdir -p /etc/systemd/system/multi-user.target.wants
+ln -sfn /usr/lib/systemd/system/tailscaled.service /etc/systemd/system/multi-user.target.wants/tailscaled.service

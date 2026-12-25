@@ -1,0 +1,55 @@
+#!/usr/bin/bash
+# Run once on the new deployment, with the old Quadlet stopped. Leave its
+# original volume and unit untouched for a rollback to stock CoreOS.
+set -euo pipefail
+export PATH=/usr/bin:/usr/sbin
+umask 077
+fail() { echo "$1" >&2; exit 1; }
+[[ $EUID == 0 ]] || fail 'Run via fedora-vps-vpn.service.'
+marker=/var/lib/fedora-vps-vpn.imported
+[[ -f /etc/containers/systemd/vps-tailscale.container && ! -e $marker ]] || exit 0
+native=/var/lib/tailscale
+launcher=/var/usrlocal/bin/tailscale
+scratch=
+cleanup() { if [[ -n $scratch ]]; then rm -rf -- "$scratch"; fi; }
+trap cleanup EXIT
+
+# Bootstrap 9b1b53e supplied a launcher earlier in PATH. Only amend the
+# original unmodified launcher. On stock boots the guard falls through.
+old=86f25d98030dfb4687d324f0992a90af23ad61cff153ec69e3f461e627ca9d1e
+if [[ -f $launcher && ! -L $launcher && $(sha256sum "$launcher") == "$old "* ]]; then
+    scratch=$(mktemp "$launcher.XXXXXXXX")
+    {
+        head -n1 "$launcher"
+        echo 'if [[ -x /usr/libexec/fedora-vps-vpn ]]; then exec /usr/bin/tailscale "$@"; fi'
+        tail -n+2 "$launcher"
+    } >"$scratch"
+    chmod 0755 "$scratch"
+    mv -T "$scratch" "$launcher"
+    scratch=
+    restorecon -F "$launcher"
+fi
+
+[[ ! -L $native && ! -L $native/tailscaled.state ]] || fail 'Unexpected symlink in native VPN state.'
+if [[ ! -s $native/tailscaled.state ]]; then
+    volume=$(podman volume inspect --format '{{.Mountpoint}}' vps-tailscale-state) ||
+        fail 'Cannot read the Bootstrap state volume. Recover from the console.'
+    [[ $volume == /* && -d $volume && ! -L $volume && -f $volume/tailscaled.state && -s $volume/tailscaled.state ]] ||
+        fail 'No saved Tailscale identity. Check the Bootstrap state volume.'
+    scratch=$(mktemp -d /var/lib/.fedora-vps-vpn.XXXXXXXX)
+    # Copy identity, HTTPS certificates and Tailnet Lock data. Leave downloaded
+    # files and caches in the container. Do not copy container SELinux labels.
+    for name in tailscaled.state certs tka-profiles; do
+        src=$volume/$name
+        [[ -e $src || -L $src ]] || continue
+        unsafe=$(find "$src" \( ! -uid 0 -o \( ! -type f ! -type d \) \) -print -quit)
+        [[ -z $unsafe ]] || fail 'Unexpected entry in Tailscale state.'
+        cp -RP --preserve=timestamps -- "$src" "$scratch/"
+    done
+    chmod 0600 "$scratch/tailscaled.state"
+    # Atomic on /var. Rename cannot silently overwrite a nonempty directory.
+    mv -T "$scratch" "$native"
+    scratch=
+fi
+restorecon -RF "$native"
+touch "$marker"

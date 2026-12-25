@@ -1,0 +1,13 @@
+[Unit]
+Description=Adopt an existing Bootstrap VPN identity before starting Tailscale
+ConditionVirtualization=!container
+ConditionPathExists=!/run/ostree-live
+ConditionPathExists=/etc/containers/systemd/vps-tailscale.container
+ConditionPathExists=!/var/lib/fedora-vps-vpn.imported
+RequiresMountsFor=/var/lib /var/usrlocal
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/fedora-vps-vpn
+UMask=0077

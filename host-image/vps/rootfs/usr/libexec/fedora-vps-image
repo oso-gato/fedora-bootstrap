@@ -1,0 +1,66 @@
+#!/usr/bin/bash
+# The first switch runs from a reviewed checkout. Future runs are in the signed image.
+set -euo pipefail
+export PATH=/usr/bin:/usr/sbin
+repository=ghcr.io/oso-gato/fedora-host-images/vps
+workflow=https://github.com/oso-gato/fedora-host-images/.github/workflows/images.yml@refs/heads/main
+# Official Cosign v3.1.6, linux/amd64
+verifier=ghcr.io/sigstore/cosign/cosign@sha256:513fd126c4287646111bd8e40c52ec2f49d81e7a1021ee09cef3e456c359812e
+fail() { printf '%s\n' "$*" >&2; exit 1; }
+
+[[ $# == 1 && $1 == @(switch|update|check) ]] || fail 'Use switch, update or check.'
+[[ $EUID == 0 && $(uname -m) == x86_64 && -e /run/ostree-booted && ! -e /run/ostree-live ]] ||
+    fail 'Use the installed x86-64 CoreOS host.'
+# shellcheck disable=SC1091
+source /usr/lib/os-release
+[[ $ID == fedora && $VARIANT_ID == coreos && $(getenforce) == Enforcing ]] || fail 'Require enforcing CoreOS.'
+exec 9>/run/fedora-vps-image.lock
+flock -n 9 || fail 'An update is already running.'
+status=$(bootc status --json)
+booted=$(jq -er '.status.booted.image.image.image' <<<"$status")
+current=$(jq -er '.status.booted.image.imageDigest' <<<"$status")
+if [[ $booted == "$repository"@sha256:* ]]; then
+    [[ $1 != switch && $booted == "$repository@$current" ]] || fail 'Already on the VPS image. Use update.'
+    [[ -r /usr/share/fedora-vps/sequence ]] || fail 'Missing release sequence.'
+    read -r sequence </usr/share/fedora-vps/sequence
+    [[ $sequence =~ ^[1-9][0-9]{0,14}$ ]] || fail 'Invalid local release sequence.'
+    if [[ -e /var/lib/fedora-vps-image.hold && $1 == update ]]; then echo 'Updates paused.'; exit 0; fi
+else
+    [[ $booted == quay.io/fedora/fedora-coreos:stable && $1 != update ]] ||
+        fail 'The first switch requires stock Fedora CoreOS Stable.'
+    [[ -e /var/lib/codex-coreos/ready ]] || fail 'Finish Bootstrap first.'
+    sequence=0
+fi
+if ! jq -e '.status.staged == null and .spec.bootOrder != "rollback"' <<<"$status" >/dev/null; then
+    echo 'An update or rollback is pending. Check bootc status before rebooting.'
+    [[ $1 == update ]] && exit 0
+    exit 1
+fi
+# Resolve once. Both signature verification and installation consume this exact digest.
+digest="sha256:$(skopeo inspect --retry-times=3 --raw "docker://$repository:stable" | sha256sum | cut -d' ' -f1)"
+[[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || fail 'Invalid manifest digest.'
+target=$repository@$digest
+if [[ $digest == "$current" ]]; then echo "Already current at $digest"; exit 0; fi
+podman run --pull=missing --rm --read-only --cap-drop=all --security-opt=no-new-privileges \
+    --tmpfs /tmp:rw,nosuid,nodev,noexec,size=128m --env HOME=/tmp "$verifier" \
+    verify --certificate-identity "$workflow" --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+    --annotations profile=vps "$target" >/dev/null
+candidate=$(skopeo inspect --retry-times=3 --config "docker://$target" |
+    jq -er 'select(.architecture == "amd64" and .os == "linux") | .config.Labels |
+        select(.["io.oso-gato.profile"] == "vps" and .["containers.bootc"] == "1") | .["io.oso-gato.sequence"]')
+[[ $candidate =~ ^[1-9][0-9]{0,14}$ && $candidate -gt $sequence ]] || fail 'Release sequence is missing or older. Use bootc rollback for recovery.'
+echo "Verified VPS build $candidate at $digest"
+[[ $1 != check ]] || exit 0
+# Only the booted stock OS runs Zincati. Keep it available on failed adoption.
+if [[ $1 == switch ]]; then
+    systemctl stop zincati.service
+    trap 'systemctl start --no-block zincati.service || true' EXIT
+fi
+bootc status --json | jq -e --arg old "$current" \
+    '.status.staged == null and .spec.bootOrder != "rollback" and .status.booted.image.imageDigest == $old' >/dev/null ||
+    fail 'The deployment changed. Check bootc status.'
+bootc switch "$target"
+trap - EXIT
+bootc status --json | jq -e --arg digest "$digest" '.status.staged.image.imageDigest == $digest' >/dev/null ||
+    fail 'Inspect bootc status before rebooting. Could not confirm staged digest.'
+echo 'Staged. Review sudo bootc status and reboot during a maintenance window.'

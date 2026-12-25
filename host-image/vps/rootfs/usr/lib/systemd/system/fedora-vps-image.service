@@ -1,0 +1,12 @@
+[Unit]
+Description=Verify and stage the next signed VPS OS image
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/run/ostree-booted
+ConditionPathExists=!/run/ostree-live
+ConditionPathExists=!/var/lib/fedora-vps-image.hold
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/fedora-vps-image update
+TimeoutStartSec=1h

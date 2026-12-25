@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$(realpath "$0")")"
+source_image=quay.io/fedora/fedora-coreos
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+# Use the signature location and release keys shipped in the verified FCOS baseline.
+cp fedora-coreos.yaml "$tmp/"
+jq -n --arg path "$PWD/keys" '{
+   default:[{type:"reject"}], transports:{docker:{"quay.io/fedora/fedora-coreos":[
+   {type:"signedBy",keyType:"GPGKeys",keyPaths:([44,45,46] | map($path+"/RPM-GPG-KEY-fedora-"+tostring+"-primary")),
+   signedIdentity:{type:"matchRepoDigestOrExact"}}]}}}' > "$tmp/policy.json"
+skopeo inspect --retry-times=3 --raw "docker://$source_image:stable" >"$tmp/index"
+digest=$(jq -er '[.manifests[]|select(.platform.architecture=="amd64" and .platform.os=="linux")]|select(length==1)|.[0].digest' "$tmp/index")
+[[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+skopeo --registries.d "$tmp" --policy "$tmp/policy.json" copy --retry-times=3 \
+    --remove-signatures "docker://$source_image@$digest" containers-storage:localhost/oso-gato/fcos:verified >&2
+echo "$digest"

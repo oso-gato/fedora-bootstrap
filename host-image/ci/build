@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Run on a fresh, disposable x86-64 build worker with rootful Podman.
+set -euo pipefail
+[[ $# == 3 && $1 == @(vps|strix) && $2 =~ ^[1-9][0-9]{0,14}$ && $3 =~ ^[0-9a-f]{40}$ ]]
+profile=$1 sequence=$2 revision=$3
+[[ $(uname -m) == x86_64 && $EUID == 0 ]]
+cd "$(dirname "$(realpath "$0")")/.."
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+local_image=localhost/oso-gato/$profile:test
+source_url=https://github.com/oso-gato/fedora-host-images
+case $profile in
+    vps)
+        base=$(ci/import-fcos)
+        # Include symlink targets and executable bits. Use a copy to normalize
+        # private checkout modes, keeping /usr traversable in the result.
+        tar --sort=name --format=gnu --mtime=@0 --owner=0 --group=0 --numeric-owner \
+            --mode='u+rwX,go+rX,go-w' -cf "$tmp/vps.tar" vps
+        source_tree=$(sha256sum "$tmp/vps.tar" | cut -d' ' -f1)
+        tar --no-same-owner --same-permissions -xf "$tmp/vps.tar" -C "$tmp"
+        context=$tmp/vps
+        ;;
+    strix)
+        # Consume the reviewed hardware recipe without changing its publication channel.
+        read -r source_tree <strix/source
+        [[ $source_tree =~ ^[0-9a-f]{40}$ ]]
+        context=$tmp/strix
+        git init -q "$context"
+        git -C "$context" fetch -q --depth=1 https://github.com/oso-gato/strix-ms-s1-bootc.git "$source_tree"
+        git -C "$context" checkout -q --detach FETCH_HEAD
+        [[ $(git -C "$context" rev-parse HEAD) == "$source_tree" ]]
+        grep -qx 'FROM quay.io/fedora/fedora-bootc:44' "$context/Containerfile"
+        podman pull --quiet quay.io/fedora/fedora-bootc:44
+        base=$(podman image inspect --format '{{.Digest}}' quay.io/fedora/fedora-bootc:44)
+        ;;
+esac
+[[ $base =~ ^sha256:[0-9a-f]{64}$ ]]
+args=()
+if [[ $profile == vps ]]; then args+=(--build-arg "SEQUENCE=$sequence"); fi
+podman build --format oci --pull=never --no-cache --layers=false \
+    --label "org.opencontainers.image.source=$source_url" \
+    --label "org.opencontainers.image.revision=$revision" \
+    --label "org.opencontainers.image.base.digest=$base" \
+    --label "io.oso-gato.profile=$profile" --label "io.oso-gato.sequence=$sequence" \
+    --label "io.oso-gato.recipe=$source_tree" "${args[@]}" \
+    -t "$local_image" "$context"
+isolated=(podman run --pull=never --rm --network=none --read-only --cap-drop=all "$local_image")
+"${isolated[@]}" bootc container lint
+"${isolated[@]}" rpm -q cockpit-ws cockpit-system cockpit-networkmanager cockpit-podman
+if [[ $profile == vps ]]; then
+    "${isolated[@]}" rpm -q cockpit-ws-selinux cockpit-bridge cockpit-files cockpit-ostree \
+        cockpit-selinux setroubleshoot-server rpm-ostree
+    "${isolated[@]}" rpm -qf /usr/bin/tailscale
+    ci/test-vps "$local_image" "$sequence"
+else
+    "${isolated[@]}" rpm -q NetworkManager-wifi mt7xxx-firmware qemu-kvm-core tailscale
+    podman run --pull=never --rm --network=none --read-only --cap-drop=all \
+        -v "$context:/checks:ro,Z" -w /checks "$local_image" bash validation/unit-tests.sh
+fi
+# Compare only real inputs. A new CI timestamp must not force an OS reboot.
+{
+    printf '%s\n' "$base" "$source_tree"
+    "${isolated[@]}" rpm -qa --qf '%{NAME}-%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\n' | LC_ALL=C sort
+} | sha256sum | cut -d' ' -f1 >"/run/oso-gato-$profile.inputs"

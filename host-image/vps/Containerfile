@@ -1,0 +1,18 @@
+# The builder imports the GPG-verified x86_64 CoreOS Stable manifest locally.
+FROM localhost/oso-gato/fcos:verified
+LABEL io.oso-gato.profile="vps" containers.bootc="1"
+COPY rootfs/ /
+ARG SEQUENCE
+RUN test -n "$SEQUENCE" && mkdir -p /usr/share/fedora-vps && \
+    printf '%s\n' "$SEQUENCE" >/usr/share/fedora-vps/sequence
+RUN --mount=type=bind,source=install-cockpit,target=/run/install-cockpit \
+    /usr/bin/bash /run/install-cockpit
+# CoreOS intentionally omits /etc/machine-id for Ignition. Write the links
+# explicitly so systemctl preset behavior in an unbooted image cannot drop them.
+RUN test -f /usr/lib/systemd/system/cockpit.socket && \
+    mkdir -p /etc/systemd/system/sockets.target.wants /etc/systemd/system/timers.target.wants && \
+    ln -sfn /dev/null /etc/systemd/system/zincati.service && \
+    ln -sfn /dev/null /etc/systemd/system/bootc-fetch-apply-updates.timer && \
+    ln -sfn /usr/lib/systemd/system/cockpit.socket /etc/systemd/system/sockets.target.wants/cockpit.socket && \
+    ln -sfn /usr/lib/systemd/system/fedora-vps-image.timer /etc/systemd/system/timers.target.wants/fedora-vps-image.timer && \
+    bootc container lint
