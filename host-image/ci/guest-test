@@ -41,10 +41,16 @@ secret=$(openssl rand -hex 24)
 printf 'console-test:%s\n' "$secret" | chpasswd
 printf 'user = "console-test:%s"\n' "$secret" |
     curl -fsS --cookie-jar /run/console.cookie --config - "$url/cockpit/login" |
-    jq -e '.user == "console-test"' >/dev/null
+    jq -e '.["csrf-token"] | type == "string" and length > 0' >/dev/null
 unset secret
-echo 'PASS Cockpit socket, key-only SSH and local login'
-curl -fsS --cookie /run/console.cookie "$url/cockpit/@localhost/manifests.json" > /run/console.pages
+# Cockpit 368 returns csrf-token and optional login-data, not a username.
+# Prove which account PAM started and reuse its cookie for a protected URL.
+test -s /run/console.cookie
+pgrep -u console-test -f 'cockpit-bridge' >/dev/null
+echo 'PASS loopback Cockpit socket, key-only SSH and PAM session for console-test'
+curl -fsSL --max-redirs 3 --cookie /run/console.cookie \
+    "$url/cockpit/@localhost/manifests.json" > /run/console.pages
+jq -e 'type == "object" and length > 0' /run/console.pages >/dev/null
 jq -r 'keys | join(", ")' /run/console.pages
 for package in cockpit-system cockpit-files cockpit-networkmanager cockpit-podman cockpit-selinux cockpit-ostree; do
     shown=false

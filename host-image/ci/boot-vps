@@ -86,8 +86,8 @@ else
 fi
 ssh_lab sudo bash -seu <"$ci/guest-stage"
 wait_boot
-ssh_lab sudo bash -seu <"$ci/guest-test"
 if [[ -n $peer ]]; then private_login native; fi
+ssh_lab sudo bash -seu <"$ci/guest-test"
 ssh_lab 'sudo bootc rollback && sudo systemd-run --unit=rollback-lab --on-active=3s systemctl reboot'
 wait_boot
 ssh_lab sudo bash -seu <<'GUEST'

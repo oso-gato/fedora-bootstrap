@@ -46,9 +46,10 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get -qq install -y acl skopeo podman qemu-system-x86 qemu-utils
+          ci/build-controller "$RUNNER_TEMP/testnet" > "$RUNNER_TEMP/control-build.log" 2>&1 &
+          toolchain=$!
           sudo ci/build vps 1 "$GITHUB_SHA"
-      - name: Prepare Tailscale's loopback test server
-        run: host-image/ci/build-controller "$RUNNER_TEMP/testnet"
+          wait "$toolchain" || { tail -30 "$RUNNER_TEMP/control-build.log"; exit 1; }
       - name: Boot stock CoreOS, switch, test and roll back in QEMU
         env:
           VPS_TESTCONTROL: ${{ runner.temp }}/testnet/testcontrol
