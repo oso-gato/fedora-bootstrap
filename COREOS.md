@@ -37,7 +37,9 @@ recovery deployment when you later select the signed VPS image.
    KVM with kexec available, 6 GiB available RAM and 6 GiB free under
    `/var/tmp`. These conservative staging limits allow for all three
    artifacts, their combined image and the kernel handover. Disk-backed
-   swap must be off. No Cloud kernel arguments are carried forward.
+   swap must be off. Only unpartitioned `zram` devices used as RAM swap
+   or left unmounted are ignored in the disk count. Extra storage disks
+   stop installation. No Cloud kernel arguments are carried forward.
    Cloud may have SELinux disabled. No attempt is made to relabel it.
 2. [Preflight](coreos/plan.py) needs one fixed, writable, 512-byte logical
    sector disk of at least 20 GiB, a plain root partition with PARTUUID,

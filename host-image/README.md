@@ -98,6 +98,11 @@ release passes verification, the prior deployment stays in service.
 The optional [Strix profile](strix/source) pins the more recent
 [MS-S1 bootc recipe](https://github.com/oso-gato/strix-ms-s1-bootc/tree/24831158ae369bcf06456dffa63a6a715415a573).
 It uses Fedora bootc 44 and keeps its hardware-specific package selection.
+On 25 December 2026 the [MS-S1 build](https://github.com/oso-gato/strix-ms-s1-bootc/releases/tag/v0.10.0-20261216)
+had shipped on 16 December. The [older FCOS installer](https://github.com/oso-gato/noir-strix-halo-fcos/releases/tag/v1.0.1)
+last refreshed its ISO files on 15 September. That workflow updates the
+same tag in place, so the tag date alone understates its last build.
+GitHub reported its scheduled build disabled for inactivity.
 The VPS uses the [CoreOS filesystem and Ignition layout](https://github.com/coreos/fedora-coreos-config/blob/5b87d9573300e7dd564db0d82a75b71aabec0ebd/manifests/coreos-bootc-delta.yaml).
 Keep `BUILD_STRIX` unset and the manual input off for VPS-only work.
 Opting in would target `ghcr.io/oso-gato/fedora-host-images/strix:stable`.

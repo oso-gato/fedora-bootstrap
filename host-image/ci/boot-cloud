@@ -60,19 +60,27 @@ qemu-system-x86_64 -machine q35 -accel kvm -cpu host -smp 3 -m 9216 -display non
     -netdev "user,id=n,hostfwd=tcp:127.0.0.1:$port-:22" -device virtio-net-pci,netdev=n &
 pid=$!
 account=fedora alias=cloud
+touch known
 remote() {
     local tty=-T
     if [[ ${1:-} == tty ]]; then tty=-tt; shift; fi
     ssh "$tty" -F /dev/null -i operator -p "$port" -o IdentitiesOnly=yes -o BatchMode=yes \
         -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new -o "HostKeyAlias=$alias" \
-        -o "UserKnownHostsFile=$lab/known" "$account@127.0.0.1" "$@"
+        -o "UserKnownHostsFile=$lab/${keyring:-known}" "$account@127.0.0.1" "$@"
 }
 wait_boot() {
     local current
+    local deadline=$((SECONDS + 320))
     for attempt in {1..85}; do
+        if (( SECONDS > deadline )); then break; fi
         kill -0 "$pid"
-        current=$(remote cat /proc/sys/kernel/random/boot_id </dev/null 2>ssh.err || :)
+        # A pending reboot can still answer with the previous host key.
+        # Retain the first key for a new role only after authentication on a
+        # distinct boot. Never forget or replace a previously verified key.
+        cp known attempt.keys
+        current=$(keyring=attempt.keys remote cat /proc/sys/kernel/random/boot_id </dev/null 2>ssh.err || :)
         if [[ $current =~ ^[a-f0-9-]{36}$ && $current != "${last:-}" ]]; then
+            mv attempt.keys known
             last=$current
             remote 'grep ^PRETTY_NAME /etc/os-release; getenforce; test "$(cat /sys/block/vda/serial)" = FCOS_CI_ONLY'
             return

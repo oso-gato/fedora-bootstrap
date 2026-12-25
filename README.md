@@ -128,8 +128,8 @@ Expect Fedora CoreOS, `Enforcing`, a tailnet address, four active services,
 `true` and an image ID. [Troubleshooting and updates](COREOS.md#recovery).
 From another terminal use `ssh core@100.x.y.z` with the printed address
 and the same installed host fingerprint. OpenSSH authenticates your key
-over the tailnet. Keep Tailscale SSH off in the VPN container. Keep the provider console available and leave the trusted-IP
-fallback in place until the final private login succeeds.
+over the tailnet. Keep Tailscale SSH off in the VPN container.
+Keep the provider console available and leave the trusted-IP fallback in place until the final private login succeeds.
 
 For an independent check from a trusted Bootstrap checkout on your
 computer, use the installed host alias and public address from above.
@@ -395,7 +395,9 @@ for a moved checkout, interrupted command or missing conversation.
 
 ## Local checks
 
-See [integration results and limitations](VALIDATION.md). Run
+See [integration results and limitations](VALIDATION.md). The
+[VPS image tests](host-image/VALIDATION.md) include reproducible policy,
+VPN and disposable guest checks. For the Bootstrap path run
 `python3 -B tests/coreos.py` for the CoreOS plans and bundled assets,
 `bash tests/coreos.sh` for the isolated Cloud and live command tests,
 `bash tests/setup.sh` for the Cloud-only paste block, offline boot sequence and
