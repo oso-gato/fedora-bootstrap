@@ -27,6 +27,7 @@ jobs:
           /bin/zsh --version
           /usr/bin/ssh -V
           python3 -B tests/connect.py
+          python3 -B tests/coreos.py PlanTests.test_noir_prepare_extracted_release
       - name: Prepare personal Ignition with a disposable key
         run: |
           set -euo pipefail

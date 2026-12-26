@@ -33,23 +33,29 @@ experimental kernel, GPU memory reservation or fixed disk order is assumed.
 2. From a successful [main image workflow](https://github.com/oso-gato/fedora-bootstrap/actions/workflows/images.yml)
    select the latest published **noir-coreos-metal** artifact. Extract
    `noir.raw.zst`, `SHA256SUMS` and `SHA256SUMS.sigstore.json`. Check out
-   the trusted Bootstrap commit identified by that same release.
+   the trusted Bootstrap commit identified by that same release. Keep the
+   extracted files together, for example in `~/Downloads/noir-coreos-metal`.
    If the signed artifact is unavailable, stop.
-3. In that checkout, generate a fresh `noir.ign`. Use Python 3, OpenSSH
-   and curl. Select only a fingerprint matching your SSH client. To use
-   a local public key, replace `--github oso-gato` with
-   `--public-key ~/.ssh/id_ed25519.pub`.
+3. From that checkout, run the following block with Python 3, OpenSSH and
+   curl. Adjust the folder if needed. Select only a fingerprint matching
+   your SSH client. To use a local public key instead, replace
+   `--github oso-gato` with `--public-key ~/.ssh/id_ed25519.pub`.
 
 ```sh
-python3 -B coreos/noir.py --github oso-gato --output noir.ign
+python3 -B coreos/noir.py --github oso-gato --prepare "$HOME/Downloads/noir-coreos-metal"
 ```
 
-The file contains the public key for the `core` administrator, hostname
-`noir` and Bootstrap files. It contains no private key, account token,
-drive instructions or VPS addresses. Protect it from modification.
-An existing `noir.ign` will never be overwritten. Keep the three release
-files, `noir.ign` and `coreos/noir-install` from the reviewed checkout
-together in a trusted folder accessible from the live USB.
+The command checks the disk checksum and presence of a signature bundle,
+then adds `coreos/noir-install` and `noir.ign` to that folder. The
+installer verifies the signature on the live system. The configuration
+contains one SSH public key for `core`, the hostname `noir` and Bootstrap
+files. It carries no private key, account token, drive selection or VPS
+addresses. The command refuses to overwrite a previous setup.
+
+Keep the **whole prepared folder** on trusted media accessible from the
+live USB. Protect it from modification. To generate just the configuration
+for inspection, replace `--prepare "$HOME/Downloads/noir-coreos-metal"`
+with `--output noir.ign`.
 
 ## 2. Install once on the system NVMe
 

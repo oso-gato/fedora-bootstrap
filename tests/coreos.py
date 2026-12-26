@@ -17,6 +17,48 @@ import noir
 
 
 class PlanTests(unittest.TestCase):
+    def test_noir_prepare_extracted_release(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            stage = d / "Noir media"
+            stage.mkdir()
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(d / "key")], check=True)
+            cmd = [sys.executable, "-B", str(ROOT / "coreos/noir.py"), "--public-key", "key.pub",
+                   "--prepare", str(stage)]
+            ign = stage / "noir.ign"
+            script = stage / "coreos" / "noir-install"
+            data = b"candidate" * 140000
+            raw = stage / "noir.raw.zst"
+            bundle = stage / "SHA256SUMS.sigstore.json"
+            raw.write_bytes(data)
+            (stage / "SHA256SUMS").write_text(f"{hashlib.sha256(data).hexdigest()}  noir.raw.zst\n")
+
+            def refused():
+                self.assertNotEqual(subprocess.run(cmd, cwd=d, capture_output=True).returncode, 0)
+                self.assertFalse(ign.exists())
+                self.assertFalse(script.exists())
+
+            refused()  # Trial ZIP with no signature bundle.
+            bundle.write_text("{}")
+            refused()
+            bundle.write_text('{"testOnly":true}')  # Only the live installer verifies signatures.
+            raw.write_bytes(b"changed")
+            refused()
+            raw.write_bytes(data)
+            (stage / "coreos").symlink_to(d, target_is_directory=True)
+            refused()
+            (stage / "coreos").unlink()
+            subprocess.run(cmd, cwd=d, check=True, capture_output=True)
+            self.assertEqual(raw.read_bytes(), data)
+            self.assertEqual(script.read_bytes(), (ROOT / "coreos/noir-install").read_bytes())
+            self.assertEqual(0o700, script.stat().st_mode & 0o777)
+            self.assertEqual(0o600, ign.stat().st_mode & 0o777)
+            key = plan.public_key((d / "key.pub").read_text())
+            self.assertEqual(ign.read_bytes(), ignition.encode(noir.config(key)))
+            self.assertNotEqual(subprocess.run(cmd, cwd=d, capture_output=True).returncode, 0)
+            self.assertEqual(ign.read_bytes(), ignition.encode(noir.config(key)))
+            self.assertEqual(script.read_bytes(), (ROOT / "coreos/noir-install").read_bytes())
+
     def test_noir_keep_local_disks_and_network_out_of_ignition(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)

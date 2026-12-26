@@ -8,7 +8,6 @@ mkdir -m700 trial
     set -eu
     cd trial
     ln ../raw.zst noir.raw.zst
-    cp ../native.ign noir.ign
     sha256sum noir.raw.zst >SHA256SUMS
     export COSIGN_PASSWORD
     COSIGN_PASSWORD=$(openssl rand -hex 20)
@@ -16,10 +15,14 @@ mkdir -m700 trial
     cosign sign-blob --yes --key cosign.key --tlog-upload=false --use-signing-config=false --new-bundle-format=false \
         --bundle SHA256SUMS.sigstore.json SHA256SUMS >/dev/null
     rm cosign.key
+    python3 -B "$repo/coreos/noir.py" --public-key ../key.pub --prepare .
+    cmp noir.ign ../native.ign
+    cmp coreos/noir-install "$repo/coreos/noir-install"
+    echo 'PASS the Noir media command prepared the exact tested Ignition and installer'
     # Substitute ONLY the temporary, offline test signing authority in this
     # disposable copy. Never modify the installer in the repository or RAW.
     sed -e 's#--certificate-identity "$workflow" --certificate-oidc-issuer https://token.actions.githubusercontent.com#--key /input/cosign.pub --insecure-ignore-tlog#' \
-        -e '/^cp SHA256SUMS /a cp cosign.pub "$tmp/config/"' "$repo/coreos/noir-install" >noir-install
+        -e '/^cp SHA256SUMS /a cp cosign.pub "$tmp/config/"' coreos/noir-install >noir-install
     grep -Fq -- '--key /input/cosign.pub' noir-install
 )
 python3 -B - "$repo" <<'PY'
