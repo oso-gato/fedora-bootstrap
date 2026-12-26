@@ -70,6 +70,17 @@ fi
 private_login native
 check_agent native
 ssh_lab sudo bash -seu <"$ci/guest-test"
+if [[ $fixture == installed && ${VPS_TEST_HANDOFF:-} == 1 ]]; then
+    # Use the automatic reviews thread on the tested custom deployment.
+    # Restart with both test profiles and no external route or login.
+    prepare_handoff
+    ssh_lab 'sudo systemd-run --unit=restart-for-review --on-active=3s systemctl reboot'
+    wait_boot
+    private_login persisted
+    ssh_lab 'sudo bootc status --json' |
+        jq -e --arg target "$TESTED_MANIFEST" '.status.booted.image.imageDigest==$target and .status.staged==null'
+    ssh_lab 'bash handoff/check-handoff run' </dev/null
+fi
 ssh_lab 'sudo bootc rollback && sudo systemd-run --unit=rollback-lab --on-active=3s systemctl reboot'
 wait_boot
 ssh_lab sudo bash -seu <<'GUEST'

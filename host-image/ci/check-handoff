@@ -1,16 +1,21 @@
 #!/usr/bin/bash
-# Inside the isolated Noir boot lab only. Use the real validation watcher,
+# Inside the isolated boot lab only. Use the real validation watcher,
 # host review UUID and the independent engine inside the Dev container.
 set -euo pipefail
-[[ $# == 1 && $(id -un) == core && $(hostname) == noir && $(getenforce) == Enforcing ]]
+[[ $# == 1 && $(id -un) == core && $(getenforce) == Enforcing ]]
 [[ $(cat /sys/block/vda/serial) == FCOS_CI_ONLY && $(systemd-detect-virt --vm) == kvm ]]
+if [[ $(hostname) == noir && -x /usr/libexec/fedora-noir-image ]]; then
+    job=pairnoir
+else
+    [[ -f /etc/codex-host/auto-stage && -x /usr/libexec/fedora-vps-image ]]
+    job=pairvps
+fi
 cd "$HOME/handoff"
-if [[ $1 == prepare ]]; then
-    # Only the inert marker installed by the lab may be present. Never
-    # change a credential or configuration belonging to a real account.
-    [[ -f $HOME/.codex-box/host-initialized && -d $HOME/.codex-box/dev ]]
-    jq -e '.OPENAI_API_KEY=="offline-fixture"' "$HOME/.codex/auth.json" >/dev/null
-    codex-box logout
+if [[ $1 == seed ]]; then
+    # A resumed thread retains its original provider. Introduce the offline
+    # one before the login prompt creates either thread, with account checks
+    # still enabled. Both conversations must be created by real host-setup.
+    [[ ! -e $HOME/.codex-box/host-initialized && -d $HOME/.codex-box/dev ]]
     # Have each agent write its own profile. Creating Dev's files from
     # the operator account can give them the wrong SELinux label.
     # shellcheck disable=SC2016
@@ -25,9 +30,23 @@ if [[ $1 == prepare ]]; then
         fi
         set -C
         cat >.codex/config.toml'
-    codex-box run bash -c "$prepare" <host.toml
+    { cat host.toml; echo 'requires_openai_auth=true'; } >initial-host.toml
+    codex-box run bash -c "$prepare" <initial-host.toml
     podman exec -i --user=dev fedora-dev codex-box run bash -c "$prepare" <dev.toml
     podman exec --user=dev fedora-dev codex-box run cat /home/dev/.codex/config.toml | cmp - dev.toml
+    echo 'PASS both agents will use the same offline provider before and after first login'
+    exit 0
+fi
+if [[ $1 == prepare ]]; then
+    # The only login allowed in this network-isolated lab is the inert marker.
+    [[ -f $HOME/.codex-box/host-initialized && -d $HOME/.codex-box/dev ]]
+    jq -e '.OPENAI_API_KEY=="offline-fixture"' "$HOME/.codex/auth.json" >/dev/null
+    codex-box logout
+    # shellcheck disable=SC2016
+    codex-box run bash -c 'set -eu; cd "$HOME"
+        [[ ! -e .codex/auth.json && -f .codex/config.toml && ! -L .codex/config.toml ]]
+        grep -Fxq "model_provider=\"pair\"" .codex/config.toml
+        cat >.codex/config.toml' <host.toml
     echo 'PASS installed two loopback-only test profiles for next boot in credential-free guest'
     exit 0
 fi
@@ -45,7 +64,7 @@ diagnose() {
     sudo -n journalctl -b --no-pager -g 'avc: *denied.*(podman|python|codex|container)' -n 8 || :
 }
 trap diagnose ERR
-timeout 600 bash paired.sh host pairnoir >host.log 2>&1 &
+timeout 600 bash paired.sh host "$job" >host.log 2>&1 &
 worker=$!
 for _ in {1..120}; do
     grep -q '^Ready host ' host.log && break
@@ -53,11 +72,11 @@ for _ in {1..120}; do
     sleep 1
 done
 grep -q "^Ready host .* $review$" host.log
-timeout 550 bash paired.sh dev pairnoir >dev.log 2>&1 &
+timeout 550 bash paired.sh dev "$job" >dev.log 2>&1 &
 developer=$!
-wait -n "$worker" "$developer"
-wait
+wait -n -p first "$worker" "$developer"
+if [[ $first == "$worker" ]]; then wait "$developer"; else wait "$worker"; fi
 grep -Fx "PASS host 3 notifications $review" host.log
 grep -F 'PASS dev 4 notifications ' dev.log
-codex-box run python3 -B "$HOME/handoff/paired.py" verify pairnoir
+codex-box run python3 -B "$HOME/handoff/paired.py" verify "$job"
 echo 'PASS automatic reviewer, two failures, two corrections, custom pass, standard pass and both scratch trees retired'

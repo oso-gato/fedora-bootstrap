@@ -76,7 +76,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [noir]
+        profile: [vps, noir]
     concurrency:
       group: codex-try-${{ matrix.profile }}
       cancel-in-progress: false
@@ -127,6 +127,7 @@ jobs:
           VPS_TEST_GITHUB_KEYS: "1"
           VPS_TEST_OFFLINE_GATE: "1"
           VPS_TEST_CONNECT: "1"
+          VPS_TEST_HANDOFF: "1"
           VPS_TEST_COMMANDS: "1"
           VPS_CLOUD_ARCHIVE: ${{ runner.temp }}/fedora-vps.oci.tar
         run: |

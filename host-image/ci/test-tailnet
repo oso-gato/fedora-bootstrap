@@ -2,6 +2,20 @@
 # Sourced by boot-vps on an isolated worker. The controller and a distinct
 # userspace peer stay alive while the guest switches deployments twice.
 # shellcheck disable=SC2154,SC2016
+seed_handoff() {
+    local side
+    [[ ! -f pair && ! -e handoff && $VPS_CI_ENVIRONMENT == github-hosted ]]
+    mkdir handoff
+    cp "$repo"/tests/{paired.sh,paired.py,local_model.py} "$ci/check-handoff" handoff/
+    for side in host dev; do
+        python3 -B handoff/paired.py "$side" --profile >"handoff/$side.toml"
+    done
+    tar -cf - handoff | ssh_lab 'test ! -e handoff && tar -xf - && bash handoff/check-handoff seed'
+}
+prepare_handoff() {
+    [[ -f pair && -d handoff && $VPS_CI_ENVIRONMENT == github-hosted ]]
+    ssh_lab 'bash handoff/check-handoff prepare' </dev/null
+}
 start_tailnet() {
     env -i PATH=/usr/bin:/bin HOME="$lab" "$VPS_TESTCONTROL" -addr 127.0.0.1:9911 >controller.log 2>&1 &
     controller=$!
@@ -47,6 +61,7 @@ private_login() {
         if [[ $mode == fresh ]]; then
             # Outbound routing has already been disabled. Use the real login CLI
             # and an inert local credential in place of a personal account.
+            if [[ ${HOST_PROFILE:-} == noir && ${VPS_TEST_HANDOFF:-} == 1 ]]; then seed_handoff; fi
             ssh_lab 'test "$(cat /sys/block/vda/serial)" = FCOS_CI_ONLY && printf "%s" offline-fixture | codex-box login --with-api-key'
             python3 -B "$ci/login-probe.py" existing "$port"
             ssh_lab bash -seu <"$ci/check-pair" > pair
@@ -117,6 +132,7 @@ private_login() {
             else
                 python3 -B "$ci/login-probe.py" device "$port" "$peer" "$address"
             fi
+            if [[ ${VPS_TEST_HANDOFF:-} == 1 ]]; then seed_handoff; fi
             ssh_lab 'test "$(cat /sys/block/vda/serial)" = FCOS_CI_ONLY && test ! -e ~/.codex-box/host-initialized &&
                 printf "%s" offline-fixture | codex-box login --with-api-key'
             python3 -B "$ci/login-probe.py" finish "$port" "$peer" "$address"

@@ -276,12 +276,7 @@ source "$ci/test-tailnet"
 start_tailnet
 private_login fresh
 if [[ $profile == noir && ${VPS_TEST_HANDOFF:-} == 1 ]]; then
-    mkdir handoff
-    cp "$repo"/tests/{paired.sh,paired.py,local_model.py} "$ci/check-handoff" handoff/
-    for side in host dev; do
-        python3 -B handoff/paired.py "$side" --profile >"handoff/$side.toml"
-    done
-    tar -cf - handoff | ssh_lab 'test ! -e handoff && tar -xf - && bash handoff/check-handoff prepare'
+    prepare_handoff
 fi
 shutdown_vm
 # Again no Ignition data on cold start. The established identity and

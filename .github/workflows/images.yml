@@ -121,6 +121,7 @@ jobs:
           VPS_TESTCONTROL: ${{ runner.temp }}/testnet/testcontrol
           VPS_GUIDED: "1"
           VPS_TEST_CONNECT: "1"
+          VPS_TEST_HANDOFF: "1"
           VPS_TEST_COMMANDS: "1"
           VPS_CLOUD_ARCHIVE: ${{ runner.temp }}/fedora-vps.oci.tar
         run: |
