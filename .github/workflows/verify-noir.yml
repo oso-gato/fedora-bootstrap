@@ -10,7 +10,7 @@ defaults:
 jobs:
   client:
     if: github.repository == 'oso-gato/fedora-bootstrap' && contains(github.event.head_commit.message, '[mac-client]')
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 8
     defaults:
       run:
