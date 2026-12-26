@@ -12,8 +12,19 @@ loginctl enable-linger core
 systemctl start "user@$uid.service"
 operator=(runuser -u core -- env -u SUDO_USER XDG_RUNTIME_DIR="/run/user/$uid"
     DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" CODEX_BOX_ROLE=host)
-"${operator[@]}" systemd-run --user --scope --quiet /usr/local/libexec/codex-tools prepare
-"${operator[@]}" systemd-run --user --scope --quiet /usr/local/bin/codex-box setup
+# Keep the same service job while transient package or registry failures
+# clear. Never retry a disk operation or skip package and digest checks.
+provision() {
+    local pause
+    for pause in 30 90; do
+        if "${operator[@]}" systemd-run --user --scope --quiet "$@"; then return 0; fi
+        echo "Setup of $1 failed. Retrying in $pause seconds." >&2
+        sleep "$pause"
+    done
+    "${operator[@]}" systemd-run --user --scope --quiet "$@"
+}
+provision /usr/local/libexec/codex-tools prepare
+provision /usr/local/bin/codex-box setup
 for unit in codex-box-checks.service codex-box-refresh.timer; do
     "${operator[@]}" systemctl --user is-active "$unit"
 done

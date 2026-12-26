@@ -239,7 +239,10 @@ systemctl --user status codex-box-checks.service codex-box-refresh.timer --no-pa
 rpm-ostree status
 ```
 
-`codex-firstboot.service` runs once. After success, an inactive or
+`codex-firstboot.service` runs until initial provisioning succeeds or
+the attempt limit is reached. It retries the failed tools or agent
+step after 30 seconds and again after 90 seconds. This never reruns
+the disk installer or skips the package checks. After success, an inactive or
 skipped state is normal. Check for `/var/lib/codex-coreos/ready` and
 run `codex-box image` as `core`. If the system service only reports a
 nonzero exit, the build runs in a separate user scope. Check recent

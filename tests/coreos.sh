@@ -403,3 +403,4 @@ echo 'VPN key over stdin, rejection, existing enrollment and browser login passe
 SANDBOX
 grep -Fqx 'VPN key over stdin, rejection, existing enrollment and browser login passed.' "$tmp/commands.log"
 tests/coreos-image.sh
+bash tests/firstboot.sh

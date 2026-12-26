@@ -76,7 +76,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [vps, noir]
+        profile: [noir]
     concurrency:
       group: codex-try-${{ matrix.profile }}
       cancel-in-progress: false

@@ -201,11 +201,18 @@ ssh_lab bash -seu <<'AGENT' | tee agent-check.log
 set -o pipefail
 trap 'echo "Agent check failed at guest line $LINENO"; systemctl status --no-pager -n 8 codex-firstboot.service' ERR
 systemctl is-enabled codex-firstboot.service
-for _ in {1..270}; do
+for _ in {1..900}; do
     if [[ -e /var/lib/codex-coreos/ready ]]; then break; fi
     if systemctl is-failed --quiet codex-firstboot.service; then
         sudo journalctl -b -u codex-firstboot.service -n 32 --no-pager
         sudo journalctl -b -o cat --grep='([Ee]rror|[Ff]ailed|[Cc]annot|curl:|denied|[Uu]nable to)' -n 25 --no-pager
+        # Diagnose a failed fetch in the disposable guest and in the
+        # existing Fedora agent base without altering the build inputs.
+        endpoint=https://api.github.com/repos/openai/codex/releases/latest
+        curl --disable -IsS --max-time 12 -o /dev/null -w 'Guest release API HTTP %{response_code}\n' "$endpoint" || :
+        base=$(awk '/^FROM / { print $2; exit }' /usr/local/share/codex-box/Containerfile)
+        podman run --rm --pull=never --read-only --cap-drop=all "$base" curl --disable -IsS --max-time 12 \
+            -o /dev/null -w 'Rootless release API HTTP %{response_code}\n' "$endpoint" || :
         exit 1
     fi
     sleep 4
