@@ -1,155 +1,63 @@
-name: CoreOS boot trials
+name: Check downloaded CoreOS candidates
 on:
   push:
     branches: [codex/coreos-vps-build-20261225]
 permissions:
   contents: read
-defaults:
-  run:
-    working-directory: host-image
+  actions: read
 jobs:
-  client:
-    if: github.repository == 'oso-gato/fedora-bootstrap' && contains(github.event.head_commit.message, '[mac-client]')
-    runs-on: macos-26
-    timeout-minutes: 8
-    defaults:
-      run:
-        working-directory: .
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - name: Check both shells, OpenSSH options and the README paste
-        run: |
-          set -euo pipefail
-          sw_vers
-          /bin/bash --version
-          /bin/zsh --version
-          /usr/bin/ssh -V
-          python3 -B tests/connect.py
-          python3 -B tests/coreos.py PlanTests.test_noir_prepare_extracted_release
-      - name: Prepare personal Ignition with a disposable key
-        run: |
-          set -euo pipefail
-          stage=$(mktemp -d)
-          trap 'rm -r "$stage"' EXIT
-          /usr/bin/ssh-keygen -q -t ed25519 -N '' -f "$stage/ephemeral"
-          python3 -B coreos/noir.py --public-key "$stage/ephemeral.pub" --output "$stage/noir.ign"
-          python3 -B - "$stage" <<'PY'
-          import json, stat, sys
-          from pathlib import Path
-          d = Path(sys.argv[1])
-          ignition = d / "noir.ign"
-          assert stat.S_IMODE(ignition.stat().st_mode) == 0o600
-          key = " ".join((d / "ephemeral.pub").read_text().split()[:2])
-          assert json.loads(ignition.read_text())["passwd"]["users"] == [{"name": "core", "sshAuthorizedKeys": [key]}]
-          assert (d / "ephemeral").read_bytes() not in ignition.read_bytes()
-          print("PASS private Noir configuration prepared on macOS")
-          PY
-  test:
-    if: github.repository == 'oso-gato/fedora-bootstrap' && contains(github.event.head_commit.message, '[verify]')
+  integrity:
+    if: github.repository == 'oso-gato/fedora-bootstrap' && contains(github.event.head_commit.message, '[check-files]')
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - run: tests/run
-      - name: Verify the Bootstrap installer and both Tailscale modes
-        working-directory: .
-        run: |
-          sudo apt-get -qq update
-          sudo apt-get -qq install -y bubblewrap
-          python3 -B tests/coreos.py
-          python3 -B tests/connect.py
-          python3 -B tests/host-setup.py
-          # Bubblewrap drops all capabilities. Give the isolated root
-          # a private checkout outside the runner's private home.
-          fixture=$(sudo mktemp -d)
-          trap 'sudo rm -r -- "$fixture"' EXIT
-          git archive HEAD | sudo tar --no-same-owner -xf - -C "$fixture"
-          sudo "$fixture/tests/coreos.sh"
-  candidates:
-    needs: test
-    runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    timeout-minutes: 18
     strategy:
       fail-fast: false
       matrix:
-        profile: [vps, noir]
-    concurrency:
-      group: codex-try-${{ matrix.profile }}
-      cancel-in-progress: false
+        name: [vps, noir, disk]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - name: Build and test before using registry credentials
+      - name: Download the already booted archive and recheck it independently
         env:
-          PROFILE: ${{ matrix.profile }}
+          GH_TOKEN: ${{ github.token }}
+          PROFILE: ${{ matrix.name }}
         run: |
-          sudo apt-get -qq update
-          sudo apt-get -qq install -y acl skopeo podman qemu-system-x86 qemu-utils fdisk e2fsprogs ovmf zstd
-          sequence=$((GITHUB_RUN_NUMBER * 1000 + GITHUB_RUN_ATTEMPT))
-          echo "SEQUENCE=$sequence" >>"$GITHUB_ENV"
-          sudo ci/build "$PROFILE" "$sequence" "$GITHUB_SHA"
-      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-        with:
-          cosign-release: v3.1.6
-      - name: Test the exact Noir image with metal Ignition and UEFI
-        if: matrix.profile == 'noir'
-        env:
-          VPS_CI_ENVIRONMENT: ${{ runner.environment }}
-          VPS_RAW_ARCHIVE: ${{ runner.temp }}/fedora-noir.oci.tar
-          VPS_TESTCONTROL: ${{ runner.temp }}/testnet/testcontrol
-          NOIR_INSTALL_TRIAL: ${{ github.event_name != 'schedule' && '1' || '0' }}
-          VPS_TEST_HANDOFF: "1"
-          NOIR_RAW_OUTPUT: ${{ runner.temp }}/metal
-          VPS_TEST_BROWSER: "1"
-          VPS_TEST_COMMANDS: "1"
-        run: ci/test-noir
-      - name: Verify candidate boot and recovery before signing
-        env:
-          VPS_TESTCONTROL: ${{ runner.temp }}/testnet/testcontrol
-          VPS_TESTED_ARCHIVE: ${{ runner.temp }}/fedora-vps.oci.tar
-        if: matrix.profile == 'vps'
-        run: |
-          ci/build-controller "$RUNNER_TEMP/testnet"
-          ci/boot-vps localhost/oso-gato/vps:test
-      - name: Rehearse the installer and same-disk rollback for release changes
-        if: matrix.profile == 'vps' && github.event_name != 'schedule'
-        env:
-          VPS_CI_ENVIRONMENT: ${{ runner.environment }}
-          VPS_TEST_BROWSER: "1"
-          VPS_TESTCONTROL: ${{ runner.temp }}/testnet/testcontrol
-          VPS_GUIDED: "1"
-          VPS_TEST_REF: codex/coreos-vps-build-20261225
-          VPS_TEST_GITHUB_KEYS: "1"
-          VPS_TEST_OFFLINE_GATE: "1"
-          VPS_TEST_CONNECT: "1"
-          VPS_TEST_HANDOFF: "1"
-          VPS_TEST_COMMANDS: "1"
-          VPS_CLOUD_ARCHIVE: ${{ runner.temp }}/fedora-vps.oci.tar
-        run: |
-          sudo apt-get -qq install -y cloud-image-utils zstd
-          read -r TESTED_MANIFEST < "$VPS_CLOUD_ARCHIVE.digest"
-          export TESTED_MANIFEST
-          ci/boot-cloud
-          if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then
-            VPS_RAW_ARCHIVE="$VPS_CLOUD_ARCHIVE" ci/boot-raw
+          set -euo pipefail
+          case $PROFILE in
+            vps|noir) key=".profiles.$PROFILE.oci" ;;
+            disk) key=.profiles.noir.disk ;;
+            *) exit 2 ;;
+          esac
+          data=host-image/docs/verification-20261226.json
+          expected() { jq -er "$key.$1" "$data"; }
+          archive="$RUNNER_TEMP/candidate.zip"
+          id=$(expected artifact_id)
+          [[ $id =~ ^[0-9]+$ ]]
+          gh api "repos/oso-gato/fedora-bootstrap/actions/artifacts/$id/zip" > "$archive"
+          unset GH_TOKEN
+          [[ $(stat -c %s "$archive") == "$(expected zip_bytes)" ]]
+          digest=$(expected zip_digest)
+          echo "${digest#sha256:}  $archive" | sha256sum -c
+          if [[ $PROFILE == disk ]]; then
+            [[ $(unzip -Z -1 "$archive" | sort) == $'SHA256SUMS\nnoir.raw.zst' ]]
+            [[ $(unzip -p "$archive" SHA256SUMS) == "$(expected compressed_sha256)  noir.raw.zst" ]]
+            actual=$(unzip -p "$archive" noir.raw.zst | sha256sum | cut -d' ' -f1)
+            [[ $actual == "$(expected compressed_sha256)" ]]
+            echo "PASS compressed Noir RAW $actual"
+            raw=$(unzip -p "$archive" noir.raw.zst | zstd -dc | sha256sum | cut -d' ' -f1)
+            [[ $raw == "$(expected raw_sha256)" ]]
+            echo "PASS uncompressed pristine disk $raw"
+            stage="$RUNNER_TEMP/disposable"
+            mkdir -m700 "$stage"
+            unzip -q "$archive" -d "$stage"
+            ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/test-only"
+            if python3 -B coreos/noir.py --public-key "$RUNNER_TEMP/test-only.pub" --prepare "$stage" \
+                >"$RUNNER_TEMP/prep.log" 2>&1; then exit 1; fi
+            grep -F 'SHA256SUMS.sigstore.json' "$RUNNER_TEMP/prep.log"
+            [[ ! -e "$stage/noir.ign" && ! -e "$stage/coreos" ]]
+            echo 'PASS unsigned test disk cannot be prepared as production media'
+          else
+            python3 -B host-image/ci/verify-archive.py --profile "$PROFILE" "$archive" \
+              "$digest" "$(expected manifest)" "$(expected source_revision)"
           fi
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: matrix.profile == 'noir'
-        with:
-          name: noir-coreos-metal
-          path: ${{ runner.temp }}/metal/
-          if-no-files-found: error
-          retention-days: 14
-          compression-level: 0
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: candidate-${{ matrix.profile }}
-          path: ${{ runner.temp }}/fedora-${{ matrix.profile }}.oci.tar*
-          if-no-files-found: error
-          retention-days: 14
-          compression-level: 0

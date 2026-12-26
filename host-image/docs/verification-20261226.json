@@ -1,0 +1,184 @@
+{
+  "description": "Boot-tested candidates from a temporary branch. These checksums give byte identity only. Production installation requires a signed release.",
+  "published_to_stable": false,
+  "profiles": {
+    "vps": {
+      "run": 51998288261,
+      "job": 160772679517,
+      "proof": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/51998288261/job/160772679517",
+      "oci": {
+        "artifact_id": 17932602236,
+        "name": "candidate-vps",
+        "zip_digest": "sha256:45c0dc24a6cdaf5c6c3745c058a8db077744145b3d3a8b6b874851f7ff87cff8",
+        "zip_bytes": 1009602924,
+        "expires_at": "2027-01-09T20:02:31Z",
+        "source_revision": "e1a9ce07188aa708e246c2225c15724615b933cc",
+        "download": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/51998288261/artifacts/17932602236",
+        "manifest": "sha256:a9b000acdab881bc8eda107d4b6a22a5191514058beffaf476adaa21a84fe94d"
+      },
+      "fedora_coreos_base": "sha256:8d586cb375fe95c4a8931cb4f1c2c255bc823b364537d4c762291b272ee571e3",
+      "recipe_sha256": "c25df6c7dac2dc046f6e4f5b3dcfb1d01ed6177d0ec2b4318771b1fe8ba2e9f9",
+      "sequence": "17001",
+      "dev_revision": "bf163b920bba50007b3750b99db439e7be20fa25",
+      "codex_cli_versions": [
+        "codex-cli 0.180.0"
+      ],
+      "rpm_samples": [
+        "cockpit-bridge-375-1.fc45.noarch",
+        "cockpit-files-49-1.fc45.noarch",
+        "cockpit-networkmanager-375-1.fc45.noarch",
+        "cockpit-ostree-225-2.fc45.noarch",
+        "cockpit-podman-135-1.fc45.noarch",
+        "cockpit-selinux-375-1.fc45.noarch",
+        "cockpit-system-375-1.fc45.noarch",
+        "cockpit-ws-368-1.fc45.x86_64",
+        "cockpit-ws-selinux-368-1.fc45.x86_64",
+        "rpm-ostree-2026.3-2.fc45.x86_64",
+        "tailscale-1.102.5-1.fc45.x86_64"
+      ],
+      "handoff": {
+        "test_input_revision": "ec6b7e32330901ffc8cef36b3cba09eefae3b710",
+        "review_thread": "01a2b3ef-bde9-7f53-98ac-d5fac9f9ce22",
+        "developer_thread": "01a2b3f1-2579-7c03-81e2-b74c3be96019",
+        "attempts": [
+          {
+            "attempt": 1,
+            "check": "review",
+            "status": "fail",
+            "uid": "f0b399ce8f9e44559c56684e87521699"
+          },
+          {
+            "attempt": 2,
+            "check": "review",
+            "status": "fail",
+            "uid": "4a51bfb969f146c490f9c8c98a56ddf5"
+          },
+          {
+            "attempt": 3,
+            "check": "review",
+            "status": "pass",
+            "uid": "3af2013e825a4dffb0248afc412d0c9a"
+          },
+          {
+            "attempt": 4,
+            "check": "selinux",
+            "status": "pass",
+            "uid": "f85676b25292425489be783708a71746"
+          }
+        ],
+        "accepted_test_artifact_sha256": "1dfc8e9b939b2e25d8f655c78318d5fc082cc8f49ba432eaba4f8e3dea5da8cb",
+        "clean_source_and_scratch_retired": true
+      },
+      "cockpit_views_observed": [
+        "system",
+        "files",
+        "podman",
+        "network",
+        "selinux",
+        "updates"
+      ]
+    },
+    "noir": {
+      "run": 51998288261,
+      "job": 160772679511,
+      "proof": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/51998288261/job/160772679511",
+      "oci": {
+        "artifact_id": 17932835411,
+        "name": "candidate-noir",
+        "zip_digest": "sha256:62e2f29b688e33e8b2d6ab45cef4b71a538439002692e53ba29abfb4a44288e4",
+        "zip_bytes": 1049056624,
+        "expires_at": "2027-01-09T19:55:39Z",
+        "source_revision": "e1a9ce07188aa708e246c2225c15724615b933cc",
+        "download": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/51998288261/artifacts/17932835411",
+        "manifest": "sha256:9ca829493e6cdadecc7c819d72942b4158048b62821b001b94f4bcc9a699f2f2"
+      },
+      "disk": {
+        "artifact_id": 17932656847,
+        "name": "noir-coreos-metal",
+        "zip_digest": "sha256:9b7b512d08911e99ae4c3e59fdfd10a570fdcc6cd158777eb0d73f7030b7dcfa",
+        "zip_bytes": 1152970088,
+        "expires_at": "2027-01-09T19:55:24Z",
+        "source_revision": "e1a9ce07188aa708e246c2225c15724615b933cc",
+        "download": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/51998288261/artifacts/17932656847",
+        "compressed_sha256": "d5373230d4e1a7376c078233032c95a5a15a6ba18f98a895cbd0623737218e0b",
+        "raw_sha256": "799fa8ae92d58c0eabe8fbbc36260ad8a6030255f5829181c0a49391db3ee6f0"
+      },
+      "fedora_coreos_base": "sha256:8d586cb375fe95c4a8931cb4f1c2c255bc823b364537d4c762291b272ee571e3",
+      "recipe_sha256": "fd3738534778098a1765facc8012d1f15fd62573c631dedf73caa403c7fe1341",
+      "sequence": "17001",
+      "dev_revision": "bf163b920bba50007b3750b99db439e7be20fa25",
+      "codex_cli_versions": [
+        "codex-cli 0.180.0"
+      ],
+      "rpm_samples": [
+        "NetworkManager-wifi-1.58.1-3.fc45.x86_64",
+        "amd-gpu-firmware-20261124-1.fc45.noarch",
+        "amd-ucode-firmware-20261124-1.fc45.noarch",
+        "bluez-5.88-1.fc45.x86_64",
+        "cockpit-bridge-375-1.fc45.noarch",
+        "cockpit-files-49-1.fc45.noarch",
+        "cockpit-networkmanager-375-1.fc45.noarch",
+        "cockpit-ostree-225-2.fc45.noarch",
+        "cockpit-podman-135-1.fc45.noarch",
+        "cockpit-selinux-375-1.fc45.noarch",
+        "cockpit-system-375-1.fc45.noarch",
+        "cockpit-ws-368-1.fc45.x86_64",
+        "cockpit-ws-selinux-368-1.fc45.x86_64",
+        "linux-firmware-20261124-1.fc45.noarch",
+        "mt7xxx-firmware-20261124-1.fc45.noarch",
+        "rpm-ostree-2026.3-2.fc45.x86_64",
+        "tailscale-1.102.5-1.fc45.x86_64",
+        "wireless-regdb-2026.09.03-1.fc45.noarch",
+        "wpa_supplicant-2.12.1-1.fc45.x86_64"
+      ],
+      "handoff": {
+        "test_input_revision": "b048c2772559ef334f8debd79587724a6cf93945",
+        "review_thread": "01a2b3ea-9c06-7ec1-88ce-bccd77b3dd97",
+        "developer_thread": "01a2b3eb-ade4-7eb1-a060-f2b2dcfbee71",
+        "attempts": [
+          {
+            "attempt": 1,
+            "check": "review",
+            "status": "fail",
+            "uid": "ca6237bb637d4fcd992b6fe24ab9b3d0"
+          },
+          {
+            "attempt": 2,
+            "check": "review",
+            "status": "fail",
+            "uid": "ccc632dc1ad2425a940535f0309fd32d"
+          },
+          {
+            "attempt": 3,
+            "check": "review",
+            "status": "pass",
+            "uid": "283baf339d984d159566c49d6f55190f"
+          },
+          {
+            "attempt": 4,
+            "check": "selinux",
+            "status": "pass",
+            "uid": "d756b95cb1614f60979cea057e0f7ffd"
+          }
+        ],
+        "accepted_test_artifact_sha256": "1dfc8e9b939b2e25d8f655c78318d5fc082cc8f49ba432eaba4f8e3dea5da8cb",
+        "clean_source_and_scratch_retired": true
+      },
+      "cockpit_views_observed": [
+        "system",
+        "files",
+        "podman",
+        "network",
+        "selinux",
+        "updates"
+      ]
+    }
+  },
+  "used_personal_credentials_in_guests": false,
+  "context": "Disposable GitHub-hosted KVM machines with a test signing identity, isolated Tailscale peers, test SSH identities, scripted model responses and no production login.",
+  "additional_checks": {
+    "routed_vps_disconnect": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/51990133967/job/160746230764",
+    "macos_26_media": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/51995870494/job/160764469617",
+    "macos_15_client": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/51993434016/job/160756759353"
+  }
+}
