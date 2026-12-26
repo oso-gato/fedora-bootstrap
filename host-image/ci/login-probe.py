@@ -40,6 +40,8 @@ def wait(text, seconds=45):
         if not data:
             raise RuntimeError(f"SSH ended before {text!r}")
         log.extend(data)
+        if mode == "stage" and b"Setup is pending." in log:
+            raise RuntimeError("The guided image switch stopped")
 
 
 def send(line):

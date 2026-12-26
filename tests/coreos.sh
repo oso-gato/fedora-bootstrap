@@ -277,10 +277,16 @@ sed -i 's/00000000-04/12345678-04/g' /run/blocks
 # No command-line approval, no matching live key or changed disk plan.
 if ./coreos/install-coreos --authorized >/run/result 2>&1; then exit 1; fi
 grep -Fq 'No matching Cloud approval' /run/result
+echo "bootstrap.install=$approval-other" >/proc/cmdline
+if ./coreos/install-coreos --authorized >/run/result 2>&1; then exit 1; fi
+grep -Fq 'No matching Cloud approval' /run/result
 echo "bootstrap.install=$approval" >/proc/cmdline
 if ./coreos/install-coreos --authorized >/run/result 2>&1; then exit 1; fi
 grep -Fq 'Missing operator key' /run/result
 mkdir -p /var/home/core/.ssh/authorized_keys.d
+cp /other.pub /var/home/core/.ssh/authorized_keys.d/ignition
+if ./coreos/install-coreos --authorized >/run/result 2>&1; then exit 1; fi
+grep -Fq 'Live SSH key does not match' /run/result
 cp /operator.pub /var/home/core/.ssh/authorized_keys.d/ignition
 echo ' ' >>/etc/vps/identity.json
 if ./coreos/install-coreos --authorized >/run/result 2>&1; then exit 1; fi

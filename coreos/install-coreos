@@ -23,7 +23,7 @@ fi
 mode=${1:-manual}
 if [[ $mode == --authorized ]]; then
     expected_hash=$(sha256sum /etc/vps/identity.json | cut -d' ' -f1)
-    grep -Fqw "bootstrap.install=$expected_hash" /proc/cmdline ||
+    tr ' ' '\n' </proc/cmdline | grep -Fxq "bootstrap.install=$expected_hash" ||
         stop 'No matching Cloud approval for this installation.'
 else
     [[ -t 0 && -t 1 ]] || stop 'Use an interactive SSH login. For logs, use sudo install-coreos status.'
@@ -47,7 +47,12 @@ check() {
     if [[ $mode == --authorized ]]; then
         # An existing SSH connection is only required in the two-step workflow.
         ss -Hltn 'sport = :22' | grep -q . || stop 'The live SSH listener is missing.'
-        [[ -s /var/home/core/.ssh/authorized_keys.d/ignition ]] || stop 'Missing operator key in recovery.'
+        local keys=/var/home/core/.ssh/authorized_keys.d/ignition expected
+        [[ -s $keys ]] || stop 'Missing operator key in recovery.'
+        expected=$(jq -er '.passwd.users | select(length==1) | .[0] | select(.name=="core") |
+            .sshAuthorizedKeys | select(length==1) | .[0]' /etc/vps/host.ign)
+        [[ $(awk 'NF && $1 !~ /^#/ {print $1, $2}' "$keys") == "$expected" ]] ||
+            stop 'Live SSH key does not match the selected installation key.'
     else
         ss -Htn state established '( sport = :22 )' | grep -q . || stop 'Reconnect to the live environment via SSH first.'
     fi

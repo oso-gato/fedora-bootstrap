@@ -167,7 +167,7 @@ route and saved VPN identity. A systemd job finishes the agent build,
 verifies the profile, signature, digest and release sequence, pins stock
 for recovery and stages the image. Only a confirmed stage schedules a reboot.
 The job survives an SSH disconnect. If it stops, check
-`sudo journalctl -u codex-stage-vps` and `sudo bootc status`. A pending
+`sudo journalctl -t codex-stage-vps` and `sudo bootc status`. A pending
 deployment or rollback requires inspection. A rollback to stock never
 triggers automatic adoption again.
 

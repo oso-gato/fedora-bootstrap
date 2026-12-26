@@ -39,7 +39,7 @@ fi
 ssh_lab sudo bash -seu <"$ci/guest-stage"
 if [[ ${VPS_GUIDED:-} == 1 ]]; then
     if ! python3 -B "$ci/login-probe.py" stage "$port" "$peer" "$(cut -f3 identity)"; then
-        ssh_lab 'sudo bootc status; sudo journalctl --no-pager -b -u codex-stage-vps -n 30' || :
+        ssh_lab 'sudo bootc status; sudo journalctl --no-pager -b -t codex-stage-vps -n 30; sudo journalctl -b --no-pager -g "fsetxattr|invalid_context|invalidatetrans|avc:.*denied" -n 10' || :
         exit 1
     fi
     echo 'PASS confirmed private SSH login automatically staged the local signed image and scheduled reboot'

@@ -32,7 +32,7 @@ private=core@$address
 echo "Confirming private access as $private. Keep the provider console available."
 ssh -t "${same[@]}" "$private" '
     if ! test -x /usr/libexec/fedora-vps-image; then /usr/local/bin/host-setup --auto; fi' ||
-    fail 'Private setup stopped. Check sudo bootc status and sudo journalctl -u codex-stage-vps.'
+    fail 'Private setup stopped. Check sudo bootc status and sudo journalctl -t codex-stage-vps.'
 echo "Waiting for the installed image. To reconnect manually, run ssh -o HostKeyAlias=$1-coreos-installed $private"
 for _ in {1..45}; do
     rc=0

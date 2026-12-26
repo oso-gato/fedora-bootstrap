@@ -51,9 +51,13 @@ if [[ $1 == switch || $1 == bootstrap ]]; then
 fi
 if [[ $1 == bootstrap ]]; then
     echo 'Finishing the host box and verifying the signed release. This job continues if SSH disconnects.'
-    sudo -n systemd-run --unit=codex-stage-vps --service-type=oneshot --collect --wait --quiet \
-        --property=TimeoutStartSec=90min /usr/local/libexec/activate-vps ||
-        fail 'Check sudo journalctl -u codex-stage-vps and sudo bootc status before retrying.'
+    # Keep the same SELinux domain as a normal sudo bootc switch while
+    # writing files labelled for the new policy. Use a separate systemd
+    # scope, terminal session and journal streams so SSH can disconnect.
+    sudo -n systemd-run --scope --unit=codex-stage-vps --quiet --collect \
+        /usr/bin/setsid --fork --wait /usr/bin/systemd-cat -t codex-stage-vps \
+        /usr/local/libexec/activate-vps </dev/null ||
+        fail 'Check sudo journalctl -t codex-stage-vps and sudo bootc status before retrying.'
     echo 'Verified the staged image. Reboot scheduled. Reconnect over Tailscale for Codex sign-in.'
     exit 0
 fi
