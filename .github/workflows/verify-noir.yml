@@ -12,7 +12,6 @@ jobs:
     timeout-minutes: 55
     env:
       TESTED_MANIFEST: sha256:d688e72a60b2acd78da6f8cfe0742b72f5f223f5e332f14ab978e4f19b269003
-      VPS_RAW_ARCHIVE: ${{ runner.temp }}/candidate/fedora-noir.oci.tar
       HOST_PROFILE: noir
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -24,6 +23,8 @@ jobs:
         run: gh api repos/oso-gato/fedora-bootstrap/actions/artifacts/17926475314/zip > "$RUNNER_TEMP/image.zip"
       - name: Verify archive digest and OCI graph
         run: |
+          echo "VPS_RAW_ARCHIVE=$RUNNER_TEMP/candidate/fedora-noir.oci.tar" >>"$GITHUB_ENV"
+          export VPS_RAW_ARCHIVE="$RUNNER_TEMP/candidate/fedora-noir.oci.tar"
           echo "24b2ebb99d69fd77517a8c09ea1262329ffd0ed50da67fcbce5594847cf8129e  $RUNNER_TEMP/image.zip" | sha256sum -c
           unzip -q "$RUNNER_TEMP/image.zip" -d "$RUNNER_TEMP/candidate"
           rm "$RUNNER_TEMP/image.zip"
