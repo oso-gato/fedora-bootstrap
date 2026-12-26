@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Add a throwaway SSH key to the VM copy, after saving the pristine RAW.
+# No loop devices, privileges, mounts or access to a host disk.
+set -euo pipefail
+[[ $# == 0 && -f blank.raw && ! -L blank.raw && -f native.ign && -s raw.zst ]]
+read -r start count < <(sfdisk -J blank.raw |
+    jq -er '.partitiontable | select(.sectorsize==512) | [.partitions[] | select(.name=="boot")] |
+        select(length==1) | .[0] | [.start,.size] | @tsv')
+[[ $start =~ ^[0-9]+$ && $count == 786432 ]]
+dd if=blank.raw of=boot.ext4 bs=1M iflag=skip_bytes,count_bytes skip="$((start*512))" count="$((count*512))" status=none
+debugfs -w -R 'mkdir /ignition' boot.ext4
+debugfs -w -R 'write native.ign /ignition/config.ign' boot.ext4
+debugfs -R 'cat /ignition/config.ign' boot.ext4 | cmp - native.ign
+dd if=boot.ext4 of=blank.raw bs=1M oflag=seek_bytes seek="$((start*512))" conv=notrunc status=none
+rm boot.ext4
+cp /usr/share/OVMF/OVMF_VARS_4M.fd vars.fd

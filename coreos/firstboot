@@ -18,4 +18,4 @@ for unit in codex-box-checks.service codex-box-refresh.timer; do
     "${operator[@]}" systemctl --user is-active "$unit"
 done
 touch /var/lib/codex-coreos/ready
-echo 'Host box ready. Run codex-box login --device-auth as core.'
+echo 'Host box ready. Interactive setup continues on the next SSH login as core.'

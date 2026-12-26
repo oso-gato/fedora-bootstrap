@@ -1,0 +1,56 @@
+#!/usr/bin/bash
+# Only a real login shell calls --auto. Secrets stay on the operator's tty.
+set -euo pipefail
+export PATH=/usr/local/bin:/usr/bin:/usr/sbin CODEX_BOX_ROLE=host
+umask 077
+fail() { echo "$*" >&2; exit 1; }
+[[ $# == 0 || ( $# == 1 && $1 == --auto ) ]] || fail 'Use host-setup in an interactive shell as core.'
+[[ $(id -un) == core && -e /run/ostree-booted && ! -e /run/ostree-live && $(getenforce) == Enforcing &&
+   -t 0 && -t 1 && -t 2 ]] || fail 'Use an interactive core login on enforcing Fedora CoreOS.'
+state=$HOME/.codex-box
+if [[ ${1:-} == --auto && -e $state/host-initialized ]]; then exit 0; fi
+mkdir -p "$state"
+exec 8>"$state/setup.lock"
+flock -n 8 || { echo 'Setup is active in another terminal.'; exit 0; }
+if [[ ${1:-} == --auto && -e $state/host-initialized ]]; then exit 0; fi
+trap 'echo "Setup paused. Reconnect or run host-setup to continue."; exit 130' INT
+if [[ ! -e /var/lib/vps-tailnet-joined ]]; then
+    sudo -n /usr/local/bin/vps-join --auto
+    [[ -e /var/lib/vps-tailnet-joined ]] || exit 0
+fi
+if [[ ! -x /usr/libexec/fedora-vps-image && ! -x /usr/libexec/fedora-noir-image ]]; then
+    # Joining alone proves no operator can get back in. The switch requires a
+    # real, active SSH connection to this node over its own Tailscale interface.
+    [[ -e /etc/codex-host/auto-stage ]] || exit 0
+    [[ ! -e /var/lib/codex-coreos/switch-requested ]] || {
+        echo 'A switch was already requested. Check sudo bootc status. Automatic adoption will not repeat.'
+        exit 0
+    }
+    read -r _ _ server _ <<<"${SSH_CONNECTION:-}"
+    if [[ -z $server ]] || ! ip -j address show dev tailscale0 |
+            jq -e --arg ip "$server" 'any(.[].addr_info[]?; .local == $ip)' >/dev/null; then
+        address=$(tailscale ip -4)
+        echo "Continue in a private SSH session with ssh core@$address"
+        exit 0
+    fi
+    echo 'Private login detected. Bootstrap will verify and stage the VPS image, then reboot once.'
+    exec /usr/local/bin/vps-image bootstrap 8>&-
+fi
+# Direct installs and successful adoptions converge here. A native login
+# never triggers another switch. Wait for the existing systemd job, or retry
+# a failed build in the background if this terminal disconnects.
+if [[ ! -f /var/lib/codex-coreos/ready ]]; then
+    echo 'Preparing the rootless host codex-box. Reconnect if this terminal closes.'
+    sudo -n systemctl start codex-firstboot.service
+fi
+[[ -f /var/lib/codex-coreos/ready ]] || fail 'Check sudo journalctl -u codex-firstboot.service.'
+systemctl --user is-active --quiet codex-box-checks.service || fail 'Check the host validation service.'
+systemctl --user is-active --quiet codex-box-refresh.timer || fail 'Check the refresh timer.'
+if ! codex-box login status >/dev/null 2>&1; then
+    echo 'Approve the Codex device code in your browser. Ctrl+C pauses setup.'
+    codex-box login --device-auth
+    codex-box login status >/dev/null 2>&1 || fail 'Codex did not confirm sign-in.'
+fi
+codex-box init-host
+touch "$state/host-initialized"
+echo 'Ready. Run codex-box for host management or codex-box session reviews for validation.'

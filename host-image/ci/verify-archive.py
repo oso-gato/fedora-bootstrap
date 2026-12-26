@@ -17,7 +17,7 @@ def digest(file):
     return "sha256:" + hashlib.file_digest(file, "sha256").hexdigest()
 
 
-def verify_oci(path, expected, revision):
+def verify_oci(path, expected, revision, profile="vps"):
     with tarfile.open(path, "r:") as archive:
         sizes = {}
         for item in archive:
@@ -46,7 +46,7 @@ def verify_oci(path, expected, revision):
             require(sizes[layer["digest"]] == layer["size"], "Incorrect layer size")
         labels = config["config"]["Labels"]
         require(config["architecture"] == "amd64" and config["os"] == "linux", "Incorrect platform")
-        require(labels["io.oso-gato.profile"] == "vps" and labels["containers.bootc"] == "1", "Incorrect profile")
+        require(labels["io.oso-gato.profile"] == profile and labels["containers.bootc"] == "1", "Incorrect profile")
         require(labels["org.opencontainers.image.revision"] == revision, "Incorrect build revision")
         print(f"PASS {len(sizes)} blobs, {len(manifest['layers'])} layers and booted manifest {expected}")
 

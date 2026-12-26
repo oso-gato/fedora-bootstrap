@@ -45,13 +45,22 @@ private_login() {
     elif [[ $mode == stock || $mode == fresh ]]; then
         ssh_lab sudo "$vpn" up --login-server=http://127.0.0.1:9911 --accept-dns=false --timeout=45s
         if [[ $mode == fresh ]]; then
+            # Outbound routing has already been disabled. Use the real login CLI
+            # and an inert local credential in place of a personal account.
+            ssh_lab 'test "$(cat /sys/block/vda/serial)" = FCOS_CI_ONLY && printf "%s" offline-fixture | codex-box login --with-api-key'
             python3 -B "$ci/login-probe.py" existing "$port"
+            ssh_lab bash -seu <"$ci/check-pair" > pair
+            echo 'PASS interactive sign-in detection created both idle host conversations automatically'
         fi
     fi
     if [[ -f installed-files.sha256 || -f native-files.sha256 ]]; then
         ssh_lab 'test -f /var/lib/vps-tailnet-joined'
         python3 -B "$ci/login-probe.py" quiet "$port"
         echo "PASS $mode later SSH login opened a shell without repeating setup"
+    fi
+    if [[ $mode == fresh || $mode == persisted ]]; then
+        ssh_lab bash -seu <"$ci/check-pair" | cmp - pair
+        echo "PASS $mode original management and review UUIDs"
     fi
     ssh_lab sudo "$vpn" wait --timeout=60s
     key=$(ssh_lab sudo "$vpn" status --json |

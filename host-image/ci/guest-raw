@@ -3,7 +3,7 @@
 # created by boot-raw. There is no caller-supplied device or mount point.
 set -Eeuo pipefail
 trap 'echo "Image assembly failed on line $LINENO" >&2' ERR
-[[ $EUID == 0 && $# == 0 && $(systemd-detect-virt --vm) == kvm && $(getenforce) == Enforcing ]]
+[[ $EUID == 0 && $# == 1 && $1 == @(vps|noir) && $(systemd-detect-virt --vm) == kvm && $(getenforce) == Enforcing ]]
 [[ -e /run/ostree-booted && -e /run/vps-raw-builder && -d /var/tmp/candidate/blobs ]]
 [[ $(cat /sys/block/vda/serial) == FCOS_LAB_BUILDER && $(cat /sys/block/vdb/serial) == FCOS_LAB_BLANK ]]
 [[ $(blockdev --getsize64 /dev/vdb) == 10737418240 && $(blockdev --getss /dev/vdb) == 512 ]]
@@ -34,7 +34,16 @@ mkdir "$target/boot/efi"
 setfiles -F -r "$target" /etc/selinux/targeted/contexts/files/file_contexts "$target/boot"
 mount /dev/vdb2 "$target/boot/efi"
 # Match Fedora's osbuild stage. The local source was verified by digest.
-# The test origin deliberately points at no published registry channel.
+# The VPS fixture has an isolated origin. Noir is also a metal install
+# artifact, so use its immutable, profile-specific origin and metal Ignition.
+origin=localhost/oso-gato/vps-lab
+platform=qemu
+mitigations=auto,nosmt
+if [[ $1 == noir ]]; then
+    origin=ghcr.io/oso-gato/fedora-host-images/noir
+    platform=metal
+    mitigations=auto
+fi
 # bootc treats /ostree/repo as a single-commit source when it exists.
 # Keep the builder VM's multi-commit system repository out of this installer
 # process only. Use its Fedora SELinux policy and the verified OCI directory.
@@ -43,9 +52,9 @@ mount -t tmpfs -o nosuid,nodev,noexec,size=1M tmpfs /ostree
 [[ ! -e /ostree/repo && $(getenforce) == Enforcing ]]
 # shellcheck disable=SC2016 # The first-boot variable is expanded by GRUB.
 bootc install to-filesystem --source-imgref oci:/var/tmp/candidate \
-    --target-imgref "localhost/oso-gato/vps-lab@$manifest" --skip-fetch-check \
+    --target-imgref "$origin@$manifest" --skip-fetch-check \
     --generic-image --skip-finalize --bootupd-skip-boot-uuid --root-mount-spec= --boot-mount-spec= \
-    --karg='$ignition_firstboot' --karg=ignition.platform.id=qemu --karg=mitigations=auto,nosmt \
+    --karg='$ignition_firstboot' --karg="ignition.platform.id=$platform" --karg="mitigations=$mitigations" \
     --karg=console=tty0 --karg=console=ttyS0,115200n8 "$target"
 [[ $(getenforce) == Enforcing ]]
 touch "$target/boot/ignition.firstboot"

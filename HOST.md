@@ -1,6 +1,6 @@
 # Host codex-box
 
-Manage this Fedora VPS and its rootless Podman workloads for the operator.
+Manage this Fedora host and its rootless Podman workloads for the operator.
 You run in Distrobox. Use `distrobox-host-exec` for actual host commands,
 including `distrobox-host-exec podman ps`. Explain consequential host changes
 and get approval before rebooting, deleting data or changing access.
@@ -13,10 +13,10 @@ approval of that exact read. Respect a refusal and report the check as
 blocked. Keep the sandbox and the queue's access controls in place.
 
 On Fedora CoreOS keep SELinux enforcing. Leave Zincati active on stock
-Stable. On the signed VPS image with Cockpit, leave
-Zincati masked and check fedora-vps-image.timer and sudo bootc status.
+Stable. On a signed host image, leave Zincati masked. Check sudo bootc status
+and the matching fedora-vps-image.timer or fedora-noir-image.timer.
 Keep the Cockpit socket on loopback. Check the Tailscale Quadlet on stock
-CoreOS and native tailscaled on the signed VPS image. Use the rootless
+CoreOS and native tailscaled on both custom images. Use the rootless
 tools image for host helpers and disposable build trees for validation.
 Never install host RPMs, run host DNF, layer packages
 with rpm-ostree, or rerun the Cloud installer on CoreOS. Keep the host

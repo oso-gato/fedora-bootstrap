@@ -1,0 +1,14 @@
+#!/usr/bin/bash
+# Read the private registry through the supported CLI. No inputs or turns.
+{
+set -euo pipefail
+[[ $(id -un) == core && $(cat /sys/block/vda/serial) == FCOS_CI_ONLY ]]
+[[ -e $HOME/.codex-box/host-initialized ]]
+sessions=$(codex-box sessions)
+for name in main reviews; do
+    tid=$(jq -er '.id' "$HOME/.codex-box/sessions/$name.json")
+    [[ $tid =~ ^[a-f0-9-]{36}$ ]]
+    grep -Fxq "$name $tid idle -" <<<"$sessions"
+    echo "$name $tid"
+done
+} </dev/null

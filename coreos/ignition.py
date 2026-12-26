@@ -31,12 +31,21 @@ def encode(obj):
     return (json.dumps(obj, separators=(",", ":"), sort_keys=True) + "\n").encode()
 
 
-def installed(key, keyfile, hostname, *, native=False):
+def installed(key, keyfile, hostname, *, native=False, noir=False, guided=False):
     """Provision stock recovery by default. A fresh custom disk has no VPN to migrate."""
     host = config(key)
     add(host, "/etc/profile.d/95-vps-bootstrap.sh", (HERE / "login.sh").read_bytes())
     add(host, "/etc/hostname", (hostname + "\n").encode())
-    add(host, "/etc/NetworkManager/system-connections/vps.nmconnection", keyfile.encode(), 0o600)
+    if noir:
+        if not native or keyfile is not None or guided:
+            raise ValueError("Noir boots its native metal image and uses its own network")
+    else:
+        add(host, "/etc/NetworkManager/system-connections/vps.nmconnection", keyfile.encode(), 0o600)
+    if guided:
+        if native:
+            raise ValueError("Only stock CoreOS can adopt a VPS image")
+        add(host, "/etc/codex-host/auto-stage", b"vps\n")
+        add(host, f"{LOCAL}/libexec/activate-vps", (HERE / "activate-vps").read_bytes(), 0o755)
     for source, target in (
         ("codex-box", "bin/codex-box"), ("codex-box-build", "libexec/codex-box-build"),
         ("checks.py", "libexec/codex-box-checks"),
@@ -51,14 +60,15 @@ def installed(key, keyfile, hostname, *, native=False):
     for name in support:
         add(host, f"{SUPPORT}/{name}", (HERE / name).read_bytes())
     for filename, target in (
-        ("vps-join", "bin/vps-join"),
+        ("vps-join", "bin/vps-join"), ("host-setup", "bin/host-setup"),
         ("firstboot", "libexec/codex-firstboot"), ("tools", "libexec/codex-tools"),
         ("python3", "libexec/codex-coreos/python3"),
     ):
         add(host, f"{LOCAL}/{target}", (HERE / filename).read_bytes(), 0o755)
     if not native:
         add(host, f"{LOCAL}/bin/tailscale", (HERE / "tailscale").read_bytes(), 0o755)
-    add(host, f"{LOCAL}/bin/vps-image", (HERE / "vps-image").read_bytes(), 0o755)
+    if not noir:
+        add(host, f"{LOCAL}/bin/vps-image", (HERE / "vps-image").read_bytes(), 0o755)
     if not native:
         # On a custom boot the presence of this Quadlet means a prior stock
         # identity must be recovered. It must be absent on a clean RAW disk.
@@ -70,9 +80,9 @@ def installed(key, keyfile, hostname, *, native=False):
     return host
 
 
-def render(folder, key, keyfile, identity, hostname="fedora-vps"):
+def render(folder, key, keyfile, identity, hostname="fedora-vps", *, guided=False):
     # No passwords, auth keys, copied SSH host keys, git credentials or remote includes.
-    host = encode(installed(key, keyfile, hostname))
+    host = encode(installed(key, keyfile, hostname, guided=guided))
     live = config(key)
     add(live, "/etc/profile.d/95-vps-bootstrap.sh", (HERE / "login.sh").read_bytes())
     identity = {**identity, "sha256": hashlib.sha256(host).hexdigest()}

@@ -1,0 +1,25 @@
+#!/usr/bin/bash
+# A single temporary systemd job survives the loss of the confirming SSH session.
+set -euo pipefail
+export PATH=/usr/bin:/usr/sbin
+[[ $EUID == 0 && $# == 0 && -e /run/ostree-booted && ! -e /run/ostree-live &&
+   -e /etc/codex-host/auto-stage && ! -x /usr/libexec/fedora-vps-image &&
+   ! -x /usr/libexec/fedora-noir-image && -f /var/lib/vps-tailnet-joined ]]
+requested=/var/lib/codex-coreos/switch-requested
+[[ ! -e $requested && $(getenforce) == Enforcing ]]
+systemctl start codex-firstboot.service
+[[ -e /var/lib/codex-coreos/ready ]]
+/usr/local/bin/tailscale wait --timeout=1m
+/usr/local/libexec/fedora-vps-image switch
+# Never reboot for a pre-existing, replaced or unexpected staged deployment.
+digest=$(bootc status --json | jq -er '
+    select(.spec.bootOrder != "rollback" and .status.booted.image.image.image=="quay.io/fedora/fedora-coreos:stable") |
+    .status.staged.image | select(.image.image==("ghcr.io/oso-gato/fedora-host-images/vps@"+.imageDigest)) |
+    .imageDigest')
+[[ $digest =~ ^sha256:[a-f0-9]{64}$ ]]
+/usr/local/bin/tailscale wait --timeout=30s
+# /var survives rollback. Never bounce a recovered stock installation back
+# to the image that the operator or bootloader just rolled back.
+( set -C; printf '%s\n' "$digest" >"$requested" )
+echo 'Signed VPS image staged. Reconnect over Tailscale for Codex device sign-in.'
+systemd-run --quiet --unit=codex-boot-host --on-active=5s /usr/bin/systemctl reboot

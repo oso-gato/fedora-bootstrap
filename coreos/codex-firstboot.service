@@ -1,5 +1,5 @@
 [Unit]
-Description=Provision rootless codex-box on stock Fedora CoreOS
+Description=Provision rootless codex-box on Fedora CoreOS
 Wants=network-online.target
 After=network-online.target systemd-user-sessions.service
 ConditionPathExists=!/run/ostree-live

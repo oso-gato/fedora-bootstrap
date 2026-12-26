@@ -178,7 +178,15 @@ def operate(server, role, action, args):
             if failed:
                 raise RuntimeError("Incomplete restoration: " + ", ".join(failed))
             return
-    if action == "idle" and not args:
+    if action == "init-host" and role == "host" and not args:
+        # A session is durable before the next one starts. A reconnect can
+        # finish a partial pair without sending a prompt or starting a turn.
+        pair = {name: conversation(server, role, name) for name in ("main", "reviews")}
+        if len(set(pair.values())) != 2 or not set(pair.values()) <= set(server.pages("thread/loaded/list")):
+            raise RuntimeError("Host conversations must be distinct and loaded")
+        for name, tid in pair.items():
+            print(name, tid)
+    elif action == "idle" and not args:
         for tid in server.pages("thread/loaded/list"):
             status = server.call("thread/read", threadId=tid)["thread"]["status"]["type"]
             if status != "idle" or server.call("thread/queue/list", threadId=tid, limit=1)["data"]:

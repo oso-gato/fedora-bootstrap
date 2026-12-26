@@ -3,8 +3,13 @@
 set -euo pipefail
 export PATH=/usr/bin:/usr/sbin
 fail() { echo "$*" >&2; exit 1; }
-[[ $# == 1 && $1 == @(check|switch|update) ]] || fail 'Use vps-image check, switch or update.'
+[[ $# == 1 && $1 == @(check|switch|update|bootstrap) ]] || fail 'Use vps-image check, switch or update.'
 [[ $(id -un) == core ]] || fail 'Sign in as core and run vps-image without sudo.'
+if [[ $1 == bootstrap ]]; then
+    [[ -f /etc/codex-host/auto-stage && -f /var/lib/vps-tailnet-joined &&
+       ! -e /var/lib/codex-coreos/switch-requested && ! -x /usr/libexec/fedora-vps-image &&
+       ! -x /usr/libexec/fedora-noir-image ]] || fail 'Automatic first adoption is unavailable.'
+fi
 if [[ -x /usr/libexec/fedora-vps-image ]]; then
     [[ $1 != switch ]] || fail 'Already on the VPS image. Use vps-image update.'
     exec sudo -n /usr/libexec/fedora-vps-image "$1"
@@ -12,7 +17,7 @@ fi
 [[ $1 != update ]] || fail 'Use vps-image switch for the first transition from stock CoreOS.'
 [[ -x /usr/local/libexec/fedora-vps-image ]] || fail 'The Bootstrap image verifier is missing.'
 
-if [[ $1 == switch ]]; then
+if [[ $1 == switch || $1 == bootstrap ]]; then
     # Match both ends of this connection, not an unrelated SSH login.
     read -r peer port server ssh_port extra <<<"${SSH_CONNECTION:-}"
     [[ $peer =~ ^[0-9a-fA-F:.]+$ && $port =~ ^[1-9][0-9]{0,4}$ &&
@@ -43,5 +48,13 @@ if [[ $1 == switch ]]; then
         fail 'No usable saved Tailscale identity. Keep the stock deployment.'
     fi
     echo "Verified private SSH on node $node at $server. Keep provider console access available."
+fi
+if [[ $1 == bootstrap ]]; then
+    echo 'Finishing the host box and verifying the signed release. This job continues if SSH disconnects.'
+    sudo -n systemd-run --unit=codex-stage-vps --service-type=oneshot --collect --wait --quiet \
+        --property=TimeoutStartSec=90min /usr/local/libexec/activate-vps ||
+        fail 'Check sudo journalctl -u codex-stage-vps and sudo bootc status before retrying.'
+    echo 'Verified the staged image. Reboot scheduled. Reconnect over Tailscale for Codex sign-in.'
+    exit 0
 fi
 exec sudo -n /usr/local/libexec/fedora-vps-image "$1"

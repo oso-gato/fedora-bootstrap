@@ -198,7 +198,7 @@ setup_host() {
     install -m755 /usr/local/libexec/codex-box-checks "$state/host-review"
     cat > "$units/codex-box-checks.service" <<'UNIT'
 [Unit]
-Description=Process named VPS checks for Fedora Dev
+Description=Process named host checks for Fedora Dev
 [Service]
 ExecStart=/usr/local/libexec/codex-box-checks watch
 Restart=on-failure
@@ -340,7 +340,7 @@ if [[ $role == host && -t 1 ]] && [[ -n $(/usr/local/libexec/codex-box-checks in
 fi
 if [[ $# == 0 && -t 0 && -t 1 ]]; then set -- session main; fi
 case ${1:-} in
-    session|sessions|restore|retire-session|adopt|review-notice|deliver-result)
+    session|sessions|restore|retire-session|adopt|init-host|review-notice|deliver-result)
         if [[ ${1:-} == session && $# == 1 ]]; then set -- session main; fi
         managed "$active" "$@" 9>&-
         exit ;;
