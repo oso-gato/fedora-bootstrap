@@ -19,7 +19,11 @@ else
     case $arch in x86_64|aarch64) ;; *) echo "Unsupported CPU: $arch" >&2; exit 1 ;; esac
     binary=codex-$arch-unknown-linux-musl
     archive=$binary.tar.gz
-    fetch=(curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 --max-time 300)
+    # On a fresh boot, DNS or a connection may fail even after the OS
+    # reports the network online. Retry only these two read-only downloads.
+    # Each writes to a private file. Never fall back on a failed verification.
+    fetch=(curl --disable --proto '=https' --proto-redir '=https' -fsSL
+           --connect-timeout 15 --retry 4 --retry-all-errors --retry-max-time 90 --max-time 300)
     "${fetch[@]}" https://api.github.com/repos/openai/codex/releases/latest -o "$tmp/release.json"
     pin=$(jq -er --arg asset "$archive" '
         select(.draft == false and .prerelease == false)

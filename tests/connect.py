@@ -1,16 +1,38 @@
 """Exercise macOS-compatible reconnects with an inert SSH transport and a real PTY."""
 from pathlib import Path
 import os
+import select
 import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
+
+
+def terminal(args, env):
+    # Linux and macOS ship incompatible versions of script(1).
+    # Use a real PTY on both. The helpers print just a few lines.
+    master, slave = os.openpty()
+    try:
+        process = subprocess.run(args, cwd=root, env=env, stdin=slave, stdout=slave,
+                                 stderr=slave, timeout=30)
+        received = bytearray()
+        while select.select([master], [], [], 0.05)[0]:
+            received.extend(os.read(master, 8192))
+        process.stdout = received.decode()
+        return process
+    finally:
+        os.close(slave)
+        os.close(master)
+
+
 with tempfile.TemporaryDirectory() as home:
     d = Path(home)
     cli = d / "ssh"
     cli.write_text(r"""#!/usr/bin/env bash
 set -eu
 [[ "$*" == *'HostKeyAlias=192.0.2.13-coreos-installed'* && $* == *'PasswordAuthentication=no'* ]]
+# Parse every option with the client's actual OpenSSH. -G exits before connecting.
+/usr/bin/ssh -F /dev/null -G "$@" >/dev/null
 echo called >>"$HOME/trace"
 n=$(wc -l <"$HOME/trace")
 if (( n == 1 )); then
@@ -42,7 +64,7 @@ if [[ $* == *BatchMode=yes* ]]; then
     [[ $CASE != pending ]]
     exit
 fi
-[[ ${!#} == core@100.64.12.34 && $n == 6 ]]
+[[ ${!#} == core@100.64.12.34 ]] && (( n == 6 )) || exit 1
 echo 'PASS terminal handover'
 """)
     cli.chmod(0o755)
@@ -52,8 +74,7 @@ echo 'PASS terminal handover'
         log = d / "trace"
         log.unlink(missing_ok=True)
         env = {"PATH": f"{home}:/usr/bin:/bin", "HOME": home, "CASE": case, "SHELL": "/bin/bash"}
-        proc = subprocess.run(["script", "-qec", "bash connect-vps 192.0.2.13", "/dev/null"],
-                              cwd=root, env=env, input="", capture_output=True, text=True, timeout=15)
+        proc = terminal(["/bin/bash", "connect-vps", "192.0.2.13"], env)
         assert (proc.returncode == 0) == (case == "ready"), (case, proc.stdout)
         assert len(log.read_text().splitlines()) == calls, (case, proc.stdout)
         assert ("PASS terminal handover" in proc.stdout) == (case == "ready")
@@ -73,14 +94,16 @@ cp connect-vps "${!#}"
 if [[ $CASE == altered ]]; then echo changed >> "${!#}"; fi
 """)
     (d / "curl").chmod(0o755)
-    for case in ("ready", "altered"):
-        log.unlink(missing_ok=True)
-        env.update(CASE=case, TMPDIR=home, BASH_COMPAT="3.2")
-        proc = subprocess.run(["script", "-qec", 'bash "$HOME/mac.sh"', "/dev/null"], cwd=root,
-                              env=env, input="", capture_output=True, text=True, timeout=15)
-        assert not list(d.glob("tmp.*"))
-        if case == "ready":
-            assert proc.returncode == 0 and "PASS terminal handover" in proc.stdout, proc.stdout
-        else:
-            assert proc.returncode and "Unexpected helper version" in proc.stdout and not log.exists()
-        print("PASS verified Mac block", case)
+    for shell in ("/bin/bash", "/bin/zsh"):
+        if not Path(shell).exists():
+            continue
+        for case in ("ready", "altered"):
+            log.unlink(missing_ok=True)
+            env.update(CASE=case, TMPDIR=home, BASH_COMPAT="3.2")
+            proc = terminal([shell, str(d / "mac.sh")], env)
+            assert not list(d.glob("tmp.*"))
+            if case == "ready":
+                assert proc.returncode == 0 and "PASS terminal handover" in proc.stdout, proc.stdout
+            else:
+                assert proc.returncode and "Unexpected helper version" in proc.stdout and not log.exists()
+            print("PASS verified Mac block", shell, case)

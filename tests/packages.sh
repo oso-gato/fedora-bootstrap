@@ -35,6 +35,7 @@ case "${0##*/}" in
     rpm) [[ "$*" == '-qf /usr/bin/codex' ]]; echo codex-from-fedora ;;
     curl)
         [[ $* == *"--proto =https --proto-redir =https"* ]]
+        [[ $* == *"--connect-timeout 15 --retry 4 --retry-all-errors --retry-max-time 90 --max-time 300"* ]]
         if [[ $* == *'https://api.github.com/repos/openai/codex/releases/latest '* ]]; then
             cp "/tmp/$CASE.json" "${!#}"
         else

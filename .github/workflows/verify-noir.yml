@@ -8,6 +8,43 @@ defaults:
   run:
     working-directory: host-image
 jobs:
+  client:
+    if: github.repository == 'oso-gato/fedora-bootstrap' && contains(github.event.head_commit.message, '[mac-client]')
+    runs-on: macos-15
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Check both shells, OpenSSH options and the README paste
+        run: |
+          set -euo pipefail
+          sw_vers
+          /bin/bash --version
+          /bin/zsh --version
+          /usr/bin/ssh -V
+          python3 -B tests/connect.py
+      - name: Prepare personal Ignition with a disposable key
+        run: |
+          set -euo pipefail
+          stage=$(mktemp -d)
+          trap 'rm -r "$stage"' EXIT
+          /usr/bin/ssh-keygen -q -t ed25519 -N '' -f "$stage/ephemeral"
+          python3 -B coreos/noir.py --public-key "$stage/ephemeral.pub" --output "$stage/noir.ign"
+          python3 -B - "$stage" <<'PY'
+          import json, stat, sys
+          from pathlib import Path
+          d = Path(sys.argv[1])
+          ignition = d / "noir.ign"
+          assert stat.S_IMODE(ignition.stat().st_mode) == 0o600
+          key = " ".join((d / "ephemeral.pub").read_text().split()[:2])
+          assert json.loads(ignition.read_text())["passwd"]["users"] == [{"name": "core", "sshAuthorizedKeys": [key]}]
+          assert (d / "ephemeral").read_bytes() not in ignition.read_bytes()
+          print("PASS private Noir configuration prepared on macOS")
+          PY
   test:
     if: github.repository == 'oso-gato/fedora-bootstrap' && contains(github.event.head_commit.message, '[verify]')
     runs-on: ubuntu-24.04
