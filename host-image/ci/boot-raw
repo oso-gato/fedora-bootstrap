@@ -132,7 +132,12 @@ drive=(-drive 'file=blank.raw,format=raw,discard=unmap,if=none,id=vps' -device '
 # Disable outbound access again before starting the isolated test tailnet.
 first=(-fw_cfg "name=opt/com.coreos/config,file=native.ign")
 if [[ $profile == noir ]]; then
-    "$ci/metal-ignition"
+    if [[ ${NOIR_INSTALL_TRIAL:-} == 1 ]]; then
+        # shellcheck disable=SC1091
+        source "$ci/metal-install"
+    else
+        "$ci/metal-ignition"
+    fi
     first=()
     drive=(-drive "if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd"
            -drive "if=pflash,format=raw,file=vars.fd" "${drive[@]}")

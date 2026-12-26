@@ -32,11 +32,15 @@ jobs:
           import runpy, os
           runpy.run_path("host-image/ci/verify-archive.py")["verify_oci"](os.environ["VPS_RAW_ARCHIVE"], os.environ["TESTED_MANIFEST"], "142f40b235c580f29860dfa99e377934d45b20e8", "noir")
           PY
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
+        with:
+          cosign-release: v3.1.6
       - name: Boot metal RAW with UEFI, validate Bootstrap, the host and nested Dev
         env:
           VPS_CI_ENVIRONMENT: ${{ runner.environment }}
           VPS_TEST_BROWSER: "1"
           VPS_TEST_COMMANDS: "1"
+          NOIR_INSTALL_TRIAL: "1"
           NOIR_RAW_OUTPUT: ${{ runner.temp }}/metal
           VPS_TESTCONTROL: ${{ runner.temp }}/testnet/testcontrol
         run: |

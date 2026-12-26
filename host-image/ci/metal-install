@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Sourced inside boot-raw's private lab. Use an actual signed FCOS live ISO
+# and two sparse NVMe drives. No host drives, loop devices or passthrough.
+# shellcheck disable=SC2154,SC2016
+[[ $profile == noir && $PWD == "$lab" && $VPS_CI_ENVIRONMENT == github-hosted && -f raw.zst ]]
+mkdir -m700 trial
+(
+    set -eu
+    cd trial
+    ln ../raw.zst noir.raw.zst
+    cp ../native.ign noir.ign
+    sha256sum noir.raw.zst >SHA256SUMS
+    export COSIGN_PASSWORD
+    COSIGN_PASSWORD=$(openssl rand -hex 20)
+    cosign generate-key-pair
+    cosign sign-blob --yes --key cosign.key --tlog-upload=false --use-signing-config=false --new-bundle-format=false \
+        --bundle SHA256SUMS.sigstore.json SHA256SUMS >/dev/null
+    rm cosign.key
+    # Substitute ONLY the temporary, offline test signing authority in this
+    # disposable copy. Never modify the installer in the repository or RAW.
+    sed -e 's#--certificate-identity "$workflow" --certificate-oidc-issuer https://token.actions.githubusercontent.com#--key /input/cosign.pub --insecure-ignore-tlog#' \
+        -e '/^cp SHA256SUMS /a cp cosign.pub "$tmp/config/"' "$repo/coreos/noir-install" >noir-install
+    grep -Fq -- '--key /input/cosign.pub' noir-install
+)
+python3 -B - "$repo" <<'PY'
+from pathlib import Path
+import sys
+sys.path.insert(0,sys.argv[1]+"/coreos")
+import ignition
+cfg=ignition.config(Path("key.pub").read_text().strip())
+ignition.add(cfg,"/etc/hostname",b"installer\n")
+Path("live.ign").write_bytes(ignition.encode(cfg))
+PY
+validate_ignition live.ign
+chmod 0644 live.ign
+iso_tool() {
+    sudo podman run --rm --cap-drop=all --security-opt=no-new-privileges -w /data \
+        -v "$lab/disk:/data:rw" -v "$lab/live.ign:/tmp/live.ign:ro" "$installer" "$@"
+}
+iso_tool download --stream stable --platform metal --architecture x86_64 --format iso --fetch-retries 3
+iso=(disk/*.iso)
+[[ -f ${iso[0]} && ${#iso[@]} == 1 ]]
+iso_tool iso ignition embed -i /tmp/live.ign "$(basename "${iso[0]}")"
+sudo chmod 0644 "${iso[0]}"
+# Only the copy used for tests is discarded. Use the pristine compressed
+# file, as a real operator would. Put the 4 TB data drive first.
+[[ -f blank.raw && ! -L blank.raw ]]
+rm blank.raw
+qemu-img create -q -f raw blank.raw 200000000000
+qemu-img create -q -f qcow2 data.qcow2 4000000000000
+qemu-io -f qcow2 -c 'write -P 0x5A 0 1M' data.qcow2
+cp /usr/share/OVMF/OVMF_VARS_4M.fd installer-vars.fd
+isolation=off launch 14336 -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
+    -drive if=pflash,format=raw,file=installer-vars.fd \
+    -drive "file=${iso[0]},media=cdrom,readonly=on,format=raw" -boot order=d \
+    -drive file=data.qcow2,format=qcow2,if=none,id=data -device nvme,drive=data,serial=NOIR_DATA \
+    -drive file=blank.raw,format=raw,if=none,id=system -device nvme,drive=system,serial=NOIR_SYSTEM
+wait_boot
+ssh_lab 'test "$(hostname)" = installer && test -d /sys/firmware/efi && test -e /run/ostree-live && lsblk -b -o NAME,SERIAL,SIZE'
+tar -cf - trial | ssh_lab 'sudo tar -xf - -C /var/tmp'
+target=$(ssh_lab 'for dev in /dev/disk/by-id/nvme-*NOIR_SYSTEM*; do
+    test -L "$dev" || exit 1
+    test "$(lsblk -dno SERIAL "$dev" | xargs)" = NOIR_SYSTEM || exit 1
+    echo "$dev"; break
+done')
+[[ $target =~ ^/dev/disk/by-id/nvme-[A-Za-z0-9_.-]+NOIR_SYSTEM[0-9_]*$ ]]
+isolated_install="cd /var/tmp/trial && sudo bash noir-install $target"
+if echo 'ERASE NOIR_DATA' | ssh_lab tty "$isolated_install" >cancel.log 2>&1; then exit 1; fi
+grep -Fq 'Cancelled before writing.' cancel.log || { tail -n 18 cancel.log; exit 1; }
+ssh_lab "test \"\$(lsblk -rno TYPE '$target')\" = disk"
+echo 'ERASE NOIR_SYSTEM' | ssh_lab tty "$isolated_install"
+shutdown_vm
+qemu-io -r -f qcow2 -c 'read -P 0x5A 0 1M' data.qcow2
+echo 'PASS live USB installer rejected wrong serial, verified the signed checksum and left the second NVMe data drive intact'
+rm known_hosts
+cp /usr/share/OVMF/OVMF_VARS_4M.fd vars.fd
