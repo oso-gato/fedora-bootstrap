@@ -24,6 +24,8 @@ read = "distrobox-host-exec cat /etc/os-release"
 reason = "Read the OS release on the disposable CoreOS test guest once?"
 local = "echo BOX-SHELL; command -v distrobox-host-exec && command -v host-spawn && id -un"
 packets = []
+guide = (Path.home() / ".codex-box/host/AGENTS.md").read_text()
+assert guide == Path("/run/codex-box-host.md").read_text()
 
 
 def host_release(output):
@@ -31,9 +33,12 @@ def host_release(output):
 
 
 class Probe(LocalModel):
+    received_guide = False
+
     def reply(self, packet):
         packets.append(packet)
         if len(packets) == 1:
+            Probe.received_guide = read in json.dumps(self.context)
             return local
         if len(packets) == 2:
             return read
@@ -73,6 +78,8 @@ def verify(socket, cwd):
             accepted = True
             server.ws.send(json.dumps(dict(id=item["id"], result={"decision": "accept"})))
             print("PASS one-time approval prompt for the exact OS release read on the disposable VM")
+        assert Probe.received_guide, "Missing host command guidance in the first turn"
+        print("PASS installed host command guidance reached the first Codex turn")
         for result in packets[1:]:
             assert result["type"] == "function_call_output", result["type"]
             print("Tool observation", result["output"][:480])
@@ -93,6 +100,7 @@ with tempfile.TemporaryDirectory(dir=Path.home() / ".codex-box") as tmp, \
     cwd = home / ".codex-box/host"
     for directory in (home / ".codex", cwd, home / ".codex-box/builds"):
         directory.mkdir(mode=0o700, parents=True)
+    (cwd / "AGENTS.md").write_text(guide)
     os.environ.update(HOME=str(home), CODEX_HOME=str(home / ".codex"), RUST_LOG="warn")
     assert host_release(subprocess.check_output(shlex.split(read), cwd=cwd, text=True, timeout=15))
     (home / ".codex/config.toml").write_text(f"""
