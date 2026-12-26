@@ -1,9 +1,10 @@
-# Fedora Bootstrap host image
+# Fedora Bootstrap host images
 
-The VPS image starts with **Fedora CoreOS Stable, x86-64**. One signed
+The VPS and [Noir](../NOIR.md) images start with **Fedora CoreOS Stable, x86-64**. One signed
 OS update delivers the kernel, native Tailscale and the Cockpit console.
 The existing Bootstrap installer establishes a working stock recovery
-system before the operator switches to that image.
+system on the VPS. Noir boots its own UEFI disk directly. Each profile
+has a separate signed channel and cannot adopt the other profile.
 
 | Included on the VPS | How it is delivered |
 |---|---|
@@ -24,8 +25,10 @@ can work when the container engine needs repair.
 Follow [Bootstrap's root block and numbered steps](../README.md#install-fedora-coreos).
 The [recovery guide](../COREOS.md#recovery) distinguishes returning from a
 RAM boot, recovering after a disk write, and rolling back a bootc deployment.
-Use these commands only on an installed Bootstrap host, as `core`, over a
-second private SSH connection. Wait for a published release.
+Guided mode automatically verifies the private SSH session, stages the
+release and reboots once. Wait for a published release. Only for manual
+adoption on stock CoreOS, use these commands as `core` over a second
+private SSH connection.
 
 ```sh
 vps-image check
@@ -39,7 +42,7 @@ GitHub workflow identity, VPS profile, CPU architecture and increasing
 build sequence. It pins the booted Fedora deployment on the first switch.
 If a deployment is already pending, inspect it before making changes.
 
-Reboot during a maintenance window. Compare the running digest and
+For a manual switch, reboot during a maintenance window. Compare the running digest and
 [private identity](docs/VPN.md) with the expected values. Verify key-only
 SSH, the new agent services and a fresh private connection before closing
 public SSH. Never expose TCP 9090. Combine the final login and tunnel by
@@ -97,7 +100,7 @@ inventory leaves the current release in place.
    from GitHub's OIDC issuer and a signature marked `profile=vps`.
 
 The public repository and GHCR package have independent visibility.
-The release job checks the candidate and signature without the publisher's
+For each profile the release job checks the candidate and signature without the publisher's
 credentials before advancing the channel. If the first GHCR package is
 private, the job stops until its owner selects public visibility. CI never
 changes package visibility. Verify access again from a clean client. No
@@ -106,24 +109,28 @@ the generic bootc timer to prevent competing updates. Stock continues
 using Zincati. Monitor failed or disabled workflow runs. Until a new
 release passes verification, the prior deployment stays in service.
 
-## Strix Halo
+## Noir on Strix Halo
 
-The optional [Strix profile](strix/source) pins the MS-S1 bootc recipe.
-Its [README](https://github.com/oso-gato/strix-ms-s1-bootc/blob/24831158ae369bcf06456dffa63a6a715415a573/README.md#L13-L14)
-names it as the successor to the FCOS installer for the same machine.
-The older repo's [reference-only note](https://github.com/oso-gato/noir-strix-halo-fcos/commit/c830bd39e35f124702c98a33d2e1eba06325cb78)
-confirms the change on a separate branch.
+The [MS-S1 MAX recipe](noir/install-hardware) uses the same verified
+CoreOS input and Cockpit, Tailscale and SSH configuration as the VPS.
+The previous [bootc project](https://github.com/oso-gato/strix-ms-s1-bootc)
+and [FCOS project](https://github.com/oso-gato/noir-strix-halo-fcos)
+remain separate. This workflow does not update their images or branches.
 
-As of 25 December 2026, the [MS-S1 build](https://github.com/oso-gato/strix-ms-s1-bootc/releases/tag/v0.10.0-20261216)
-had shipped on 16 December. Its [Containerfile](https://github.com/oso-gato/strix-ms-s1-bootc/blob/24831158ae369bcf06456dffa63a6a715415a573/Containerfile#L24)
-still starts from Fedora bootc 44. The [older FCOS installer](https://github.com/oso-gato/noir-strix-halo-fcos/releases/tag/v1.0.1)
-last [refreshed its ISO files on 15 September](https://github.com/oso-gato/noir-strix-halo-fcos/actions/runs/34959282921).
-That workflow updated the same tag in place. GitHub reported its scheduled
-build disabled for inactivity.
+The [Noir lab](ci/test-noir) exports the exact OCI manifest, installs it
+on a blank virtual disk with metal Ignition and compresses it before any
+personal configuration. It boots with UEFI, checks the agent, private
+Tailscale access and recovery of the same conversations across cold boots.
+Push and manual release runs exercise the [live installer](../coreos/noir-install)
+with a test-only signing identity and two disposable NVMe drives. The
+daily check uses a copy with an injected test key to reduce downloads.
+Neither test key is in the compressed RAW artifact.
 
-The VPS uses the [CoreOS filesystem and Ignition layout](https://github.com/coreos/fedora-coreos-config/blob/5b87d9573300e7dd564db0d82a75b71aabec0ebd/manifests/coreos-bootc-delta.yaml).
-Keep `BUILD_STRIX` unset and the manual input off for VPS-only work.
-Opting in would target `ghcr.io/oso-gato/fedora-host-images/strix:stable`.
-It does not modify the original home image, its installers or its channel.
+The signed channel is `ghcr.io/oso-gato/fedora-host-images/noir:stable`.
+The verifier uses the same GitHub workflow identity and requires
+`profile=noir`. A matching published digest allows the workflow to sign
+`SHA256SUMS` and attach `noir-coreos-metal` for 60 days. Keep a verified
+copy of the three release files for recovery. Follow the [installation and
+hardware checks](../NOIR.md) only with those signed files.
 
 See [validation and remaining release checks](VALIDATION.md).

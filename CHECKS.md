@@ -25,13 +25,15 @@ the host's credentials. See the [tested failure and recovery](VALIDATION.md#fail
 
 ## One-time setup
 
-1. Sign in separately with `codex-box login --device-auth` and
-   `./run.sh login --device-auth` from [Fedora Dev](https://github.com/oso-gato/fedora-dev).
-2. For automatic review notifications open `codex-box session reviews`
-   once on the host. This creates a dedicated validation conversation.
-   Future reviews can use the host Codex allowance even while disconnected.
-   Without it, custom requests remain in `codex-box inbox`. The four
-   built-in checks always work independently of host model availability.
+1. On either custom CoreOS host the guided sign-in initializes `main`
+   for management and `reviews` for validation. Resume with `host-setup`.
+   Sign in separately inside [Fedora Dev](https://github.com/oso-gato/fedora-dev)
+   with `./run.sh login --device-auth`.
+2. On a manually configured host use `codex-box login --device-auth`
+   and `codex-box init-host` once. Initialization sends no model turn.
+   Subsequent custom reviews can use the host Codex allowance even while
+   disconnected. Without a reviewer, custom requests stay in `codex-box inbox`.
+   The four built-in checks work independently of model availability.
 3. Keep the Dev container available for delivery. Reopen a stopped one
    with its launcher. The host timer and check service run under the
    bootstrap operator's lingering user manager.

@@ -217,7 +217,8 @@ limited access when finished. Use the signed updater for OS changes.
 See the [image guide](COREOS.md#when-to-use-the-cockpit-image) for OS updates,
 [recovery](COREOS.md#recovery) and [VPN state](host-image/docs/VPN.md).
 
-Continue with [Codex sign-in](#sign-in-and-start-codex-box).
+`host-setup` has already signed in to Codex. Continue with
+[host sessions](SESSIONS.md) or [Fedora Dev](https://github.com/oso-gato/fedora-dev#start).
 **Skip the Cloud-only instructions below.**
 
 ## Keep Fedora Cloud

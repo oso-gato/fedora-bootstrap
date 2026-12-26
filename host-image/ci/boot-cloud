@@ -10,10 +10,11 @@ repo=$(realpath "$ci/../..")
 [[ -f $repo/coreos.sh && -f $repo/coreos/install-coreos ]]
 umask 077
 lab=$(mktemp -d)
-pid='' peer='' controller='' registry_pid=''
+pid='' peer='' controller='' registry_pid='' client_pid=''
 cleanup() {
     status=$?
     if [[ $status != 0 && -f $lab/console ]]; then echo 'Last guest console lines'; tail -30 "$lab/console"; fi
+    if [[ -n $client_pid ]]; then kill "$client_pid" 2>/dev/null || true; fi
     if [[ -n $registry_pid ]]; then kill "$registry_pid" 2>/dev/null || true; fi
     if [[ -n $peer ]]; then sudo podman rm -f "$peer" >/dev/null 2>&1 || true; fi
     if [[ -n $controller ]]; then kill "$controller" 2>/dev/null || true; fi
@@ -293,6 +294,9 @@ echo 'PASS signed Cloud to signed CoreOS, no local layering, VPN and rootless ho
 remote tty "codex-box run sh -ec 'test -t 0; test -t 1; test -t 2; echo PASS-agent-tty' &&
     codex-box run distrobox-host-exec sh -ec 'test -t 0; test -t 1; test -t 2; echo PASS-host-tty'" </dev/null
 echo 'PASS SSH terminal descriptors through Distrobox and back to CoreOS'
+if [[ ${VPS_TEST_COMMANDS:-} == 1 ]]; then
+    remote 'bash -seu' < "$ci/check-dev-commands"
+fi
 
 # Optionally use this same installation for the tested OCI candidate. Remove
 # external networking before enrolling the two disposable test peers.

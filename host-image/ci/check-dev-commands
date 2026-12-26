@@ -4,7 +4,8 @@
 {
 set -Eeuo pipefail
 [[ $(id -un) == core && $(cat /sys/block/vda/serial) == FCOS_CI_ONLY ]]
-[[ $(hostname) == @(raw-vps|noir) && ! -e "$HOME/fedora-dev" ]]
+[[ ! -e "$HOME/fedora-dev" ]]
+[[ $(hostname) == @(raw-vps|noir) || ( -e /etc/codex-host/auto-stage && -e /run/ostree-booted ) ]]
 trap 'echo "Dev command check failed on line $LINENO" >&2' ERR
 dev_revision=bf163b920bba50007b3750b99db439e7be20fa25
 codex-box run git --version

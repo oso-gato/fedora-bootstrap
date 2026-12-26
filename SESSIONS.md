@@ -16,8 +16,13 @@ same conversation name from each device.
 | `./run.sh session editor` | Reconnect to the same project and history |
 | `./run.sh sessions` | Only Dev conversations |
 
-The first interactive use needs an authenticated Codex account in each role.
-Use `codex-box login --device-auth` and `./run.sh login --device-auth`.
+The custom CoreOS login runs `host-setup`. It offers Codex device login
+and prepares both host sessions without a model turn. If disconnected,
+reconnect to continue. A pre-login health check uses a temporary server
+so the persistent server sees the new credentials. For manual setup,
+run `codex-box login --device-auth` then `codex-box init-host`.
+Dev uses a separate `./run.sh login --device-auth` inside its nested box.
+
 For a one-command connection from the Mac, replace the host and path below.
 Prompt 3 can send the same remote command after an ordinary SSH login.
 

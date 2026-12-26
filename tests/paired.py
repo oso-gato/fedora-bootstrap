@@ -259,6 +259,12 @@ def run(role, job, image=None):
     assert (Path("/run") / f"codex-box-{role}.md").is_file()
     slot = (state / "current").read_text().split()[0]
     api = runpy.run_path("/usr/local/bin/codex-box-sessions")
+    # A fresh box deliberately stops its protocol probe before first
+    # sign-in. Start the same server with the verified local provider.
+    # A live server already holds the lock, making this a no-op.
+    launcher = subprocess.Popen(["/usr/local/bin/codex-box-sessions", role, slot, "serve"],
+                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, start_new_session=True)
     server = api["Server"](state / (slot + ".sock"))
     try:
         assert server.call("config/read")["config"]["model_provider"] == "pair"
@@ -326,6 +332,9 @@ def run(role, job, image=None):
             print("PASS", role, len(ids), "notifications", tid, flush=True)
     finally:
         server.ws.close()
+        if launcher.poll() is None:
+            launcher.terminate()
+            launcher.wait(timeout=10)
 
 
 if __name__ == "__main__":

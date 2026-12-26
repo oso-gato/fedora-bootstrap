@@ -63,7 +63,9 @@ check compgen -G '/dev/dri/renderD*'
 check compgen -G '/dev/accel/accel*'
 check compgen -G '/sys/class/bluetooth/hci*'
 check test -c /dev/kvm
-check systemctl is-active NetworkManager.service tailscaled.service cockpit.socket fedora-noir-image.timer
+for unit in NetworkManager.service tailscaled.service cockpit.socket fedora-noir-image.timer; do
+    check systemctl is-active --quiet "$unit"
+done
 check test -f /var/lib/codex-coreos/ready
 (( errors == 0 )) || fail "$errors physical checks need attention. Check UEFI, IOMMU, SVM and the kernel journal."
 echo 'PASS Noir device binding and host services. Link speed and accelerator workloads need separate tests.'

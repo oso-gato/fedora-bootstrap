@@ -268,6 +268,14 @@ fi
 source "$ci/test-tailnet"
 start_tailnet
 private_login fresh
+if [[ $profile == noir && ${VPS_TEST_HANDOFF:-} == 1 ]]; then
+    mkdir handoff
+    cp "$repo"/tests/{paired.sh,paired.py,local_model.py} "$ci/check-handoff" handoff/
+    for side in host dev; do
+        python3 -B handoff/paired.py "$side" --profile >"handoff/$side.toml"
+    done
+    tar -cf - handoff | ssh_lab 'test ! -e handoff && tar -xf - && bash handoff/check-handoff prepare'
+fi
 shutdown_vm
 # Again no Ignition data on cold start. The established identity and
 # public key must still work on this same, single disk.
@@ -277,6 +285,9 @@ private_login persisted
 ssh_lab 'test "$(cat /sys/block/vda/serial)" = FCOS_CI_ONLY && test ! -f /boot/ignition.firstboot && ! grep -Fqw ignition.firstboot /proc/cmdline'
 [[ $(ssh_lab /usr/local/bin/codex-box image) == "$first_agent" ]]
 echo 'PASS second cold boot without Ignition input, existing keys and native private SSH'
+if [[ $profile == noir && ${VPS_TEST_HANDOFF:-} == 1 ]]; then
+    ssh_lab 'bash handoff/check-handoff run' </dev/null
+fi
 [[ ! -e browser-failed && ! -e dev-failed ]] || exit 1
 
 if [[ $profile == noir && -n ${NOIR_RAW_OUTPUT:-} ]]; then

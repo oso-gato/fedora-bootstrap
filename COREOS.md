@@ -70,29 +70,45 @@ recovery deployment when you later select the signed VPS image.
    root script uses the [official installer](https://github.com/coreos/coreos-installer)
    with signature checking on, then appends local network and Ignition
    archives. The installer and validator containers are digest-pinned.
-   Only `BOOT LIVE` schedules the RAM boot. The file-based kexec syscall
-   respects kernel lockdown. There is no insecure fallback.
-6. On the first interactive SSH login as `core`, the [login hook](coreos/login.sh)
-   opens the [live installer](coreos/install-coreos) in the terminal.
-   It checks the live marker, enforcing SELinux, local offline image,
-   SSH connection, IPv4, MAC, config hash, disk name, size, sector size,
-   partition count, original root PARTUUID and mount state. It repeats
-   the checks immediately after the exact erase phrase. Fedora's offline
-   installer writes the entire disk and provisions the installed host
-   using the embedded Ignition file. An independent systemd service owns
-   that write. The live system stays running until you reboot it. The
-   installer adds the kernel consoles `tty0` and `ttyS0,115200n8` for
-   login and fingerprint display. GRUB keeps Fedora's configuration.
-   The journal may suggest `--console`, which would also rewrite GRUB.
-   In the guided flow the successful unit schedules its own reboot. The
-   separate manual `sudo install-coreos` path still waits for a manual reboot.
-7. On the installed system, `core` signs in with the same public key.
-   The [Tailscale prompt](coreos/vps-join) runs only in an interactive
-   login shell. Enter requests a browser link, an auth key is read with
-   echo off and `skip` defers enrollment. Failed or cancelled setup can
-   resume on the next SSH login. A lock protects concurrent terminals.
-   Remote commands, noninteractive connections and the boot console do
-   not start enrollment. The host agent builds separately through systemd.
+   The file-based kexec syscall respects kernel lockdown. There is no
+   insecure fallback.
+6. **Guided installation.** [The preflight](coreos/check-release) first
+   requires a publicly readable signed VPS release. Compare the selected
+   SSH key, disk and backup before typing `ERASE` with the exact device
+   name and root partition UUID. That approval covers installation and the
+   later switch to the signed VPS channel. The RAM boot receives the hash
+   of this plan including the digest of the installed Ignition file.
+   The [guided unit](coreos/guided-install.service) requires this exact
+   approval. The [installer](coreos/install-coreos) checks the live marker,
+   enforcing SELinux, offline image, SSH listener, selected public key,
+   IPv4, route, MAC, configuration digest, disk name and size, sector size,
+   partition count, original root PARTUUID and mount state. It checks again
+   immediately before starting the write. Fedora's offline installer runs
+   under a separate systemd unit, preserves the stock bootloader settings
+   and adds `tty0` and `ttyS0,115200n8` for console access. Only success
+   triggers the scheduled reboot.
+7. **Installed stock CoreOS.** The first interactive SSH login as `core`
+   [offers Tailscale](coreos/vps-join). Press Enter for a browser URL,
+   paste a single-use auth key at the hidden prompt or type `skip` to
+   defer. The agent build runs independently. Connect privately to prove
+   access. The [launcher](coreos/vps-image) verifies this exact SSH socket
+   and route, Tailscale node and saved state. The [switch](coreos/activate-vps)
+   waits for the box, pins stock, verifies and stages the signed release,
+   then validates the staged digest and Tailscale connectivity. A receipt
+   under `/var/lib/codex-coreos` prevents an automatic repeat on rollback.
+8. **Installed custom CoreOS.** On the next interactive login
+   [host-setup](coreos/host-setup) verifies the agent and services, offers
+   Codex device authorization and opens or restores the `main` and `reviews`
+   conversations. It records completion only after the server confirms the
+   account and both thread IDs. Reconnect after a pause. No SSH startup
+   command, file transfer or noninteractive login launches this prompt.
+
+For a manual inspection of recovery, use `live` in place of `guided`
+in the [root block](README.md#1-start-from-the-cloud-root-shell).
+`BOOT LIVE` enters RAM. Interactive SSH asks separately for the disk
+approval. A confirmed write reboots on success. Running `sudo install-coreos`
+by hand leaves reboot to you. On installed stock this path offers Tailscale
+and requires a manual `vps-image switch` from private SSH and a reboot.
 
 ## Which Ignition file provisions the VPS
 
@@ -103,7 +119,8 @@ these values. A reset can change them, so generate the files again.
 
 - `live.ign` configures the RAM installer with a public key, disk and network
   identity, the installation command and a copy of `host.ign` with its
-  SHA-256 checksum. It has no unattended disk writer.
+  SHA-256 checksum. Only guided mode adds the automatic installation
+  unit. It requires the matching authorization on the live kernel command line.
 - `host.ign` provisions the stock recovery system on the first installed
   boot. It supplies the network profile, local launchers, first-boot agent
   service, stock VPN and the verifier for the signed custom image. Those
@@ -177,12 +194,13 @@ on the disposable Cloud template and inside isolated image builds.
   and Desktop keep independent container lifecycles. Only trusted host
   helpers can use the operator's session bus. Keep that bus out of Dev.
 
-Follow [the private SSH and image steps](README.md#4-stage-the-signed-vps-image).
-`vps-image check` verifies an available release. `vps-image switch` verifies
-the current session and release, pins the stock deployment and stages the
-new digest. Run both as `core` without a sudo prefix. No key, password or
-Tailscale identity is embedded in the image. A test build does not have
-the release signature. Never bypass verification to install it.
+[The private SSH login](README.md#3-connect-privately-to-finish-the-image-switch)
+triggers adoption in guided mode. To inspect a release manually, use
+`vps-image check`. The manual `vps-image switch` path verifies the current
+session and release, pins stock and stages the new digest. Run both as `core`
+without a sudo prefix. No key, password or Tailscale identity is embedded
+in the image. A test build lacks the release signature. Never bypass
+verification to install it.
 
 The console binds only to `127.0.0.1:9090`. On the Cockpit image,
 set a local password for `core` from your existing SSH session with
@@ -203,9 +221,10 @@ password grants administrative access. Keep it out of images and Git.
 |---|---|
 | The plan or download fails | Stay on Cloud. Check available memory, space, addressing, repository access and signatures. Fix the cause and reuse the checkout. Never disable signature checking or lockdown to force a boot. |
 | kexec fails | Check `cat /sys/kernel/kexec_loaded` and `journalctl -b`. If the transition is unsupported, keep Cloud or obtain provider-supported external boot media. |
-| Live SSH or network fails **before** the disk write | Use the provider's full power cycle to boot the original disk. The temporary RAM environment is lost. A failed login is never a reason to approve erasure. |
-| SSH drops **during** the write | Leave the VPS powered on. The guided installer reboots after success. If it is still in RAM, reconnect and run `sudo install-coreos status`. Inspect `sudo journalctl -b -u vps-write-coreos`. |
-| A prompt does not appear | Use a plain SSH login as `core` with a terminal. In RAM, use `sudo install-coreos --reboot` to resume at disk confirmation. On installed CoreOS run `sudo vps-join`. |
+| Recovery appears stalled | Leave the machine powered on. Check `sudo journalctl -b -u guided-install -u vps-write-coreos` and `sudo install-coreos status`. Guided mode can be writing without an SSH login. Only return to Cloud by rebooting if you know no write started and no installation unit can start one. |
+| SSH drops during the write | Keep the VPS powered on. The guided installer reboots after success. If it is still in RAM, inspect the journal and status as above. |
+| A prompt does not appear | Use an interactive SSH login as `core` without a startup command. On installed CoreOS run `host-setup`. For a paused manual RAM install, inspect the status first, then use `sudo install-coreos --reboot` if no write has started. |
+| The private image switch stops | Check `sudo journalctl -t codex-stage-vps` and `sudo bootc status`. If nothing is staged and the cause is fixed, reconnect privately. If a deployment is pending, inspect it before any reboot. An automatic switch will not repeat after a rollback. |
 | Write fails or installed boot is unreachable | Preserve the live session if available. A partial install may already have destroyed Cloud. Use out-of-band recovery and the independent backup. Hostinger's [recovery API](https://github.com/hostinger/api-cli/blob/b8e3d86055c9afff4389356eb8cba0029043ea8a/client/client.gen.go#L42220-L42277) describes the original disk mounted under `/mnt` and warns that provider reinstallation deletes snapshots. Do not write a mounted disk. |
 | A host fingerprint changes unexpectedly | Stop. Compare the exact SHA-256 fingerprint with the trusted console. Never use `StrictHostKeyChecking=no`. The expected changes occur only at the two fresh boots. |
 | Image verification fails before switching | Keep using stock CoreOS. Check the signed release, the private SSH session, the current deployment and `systemctl is-active zincati`. |

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-[[ $# == 2 && $1 == @(vps|strix) && $2 =~ ^[1-9][0-9]{0,14}$ ]]
+[[ $# == 2 && $1 == @(vps|noir) && $2 =~ ^[1-9][0-9]{0,14}$ ]]
 [[ $GITHUB_REPOSITORY == oso-gato/fedora-bootstrap && $GITHUB_REF == refs/heads/main ]]
 [[ $GITHUB_EVENT_NAME == @(push|schedule|workflow_dispatch) ]]
 profile=$1 sequence=$2
@@ -29,28 +29,26 @@ fi
 mkdir -m700 "$tmp/public"
 printf '{"auths":{}}\n' >"$tmp/public/config.json"
 anonymous=(env "DOCKER_CONFIG=$tmp/public" "REGISTRY_AUTH_FILE=$tmp/public/config.json")
-if [[ $profile == vps ]]; then
-    # Copy the exact archive booted by QEMU. No further builds or retagging
-    # may alter the manifest between system tests and signature verification.
-    archive=${VPS_TESTED_ARCHIVE:?missing boot-tested image}
-    [[ -s $archive && -s $archive.digest ]]
-    read -r digest < "$archive.digest"
-    [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
-    [[ $(skopeo inspect --raw "oci-archive:$archive" | sha256sum | cut -d' ' -f1) == "${digest#sha256:}" ]]
-    skopeo copy --authfile "$auth" --retry-times=3 --preserve-digests \
-        "oci-archive:$archive" "docker://$reference:build-$sequence"
-    if ! "${anonymous[@]}" skopeo inspect --authfile "$tmp/public/config.json" --retry-times=3 \
-            --raw "docker://$reference:build-$sequence" >"$tmp/candidate"; then
-        echo 'Anonymous pull failed. Check GHCR package visibility before retrying. Stable was not changed.' >&2
-        exit 1
-    fi
-    [[ $(sha256sum "$tmp/candidate" | cut -d' ' -f1) == "${digest#sha256:}" ]]
-else
-    sudo podman push --authfile "$auth" --format oci --digestfile "$tmp/digest" \
-        "localhost/oso-gato/$profile:test" "docker://$reference:build-$sequence"
-    digest=$(sudo cat "$tmp/digest")
-    [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+# Copy the exact archive booted by QEMU. No further builds or retagging
+# may alter the manifest between system tests and signature verification.
+archive=${TESTED_ARCHIVE:?missing boot-tested image}
+[[ -s $archive && -s $archive.digest ]]
+read -r digest < "$archive.digest"
+[[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+[[ $(skopeo inspect --raw "oci-archive:$archive" | sha256sum | cut -d' ' -f1) == "${digest#sha256:}" ]]
+skopeo inspect --config "oci-archive:$archive" |
+    jq -e --arg profile "$profile" --arg seq "$sequence" --arg inputs "$inputs" '
+    .architecture=="amd64" and .os=="linux" and (.config.Labels |
+       .["io.oso-gato.profile"]==$profile and .["io.oso-gato.sequence"]==$seq and
+       .["io.oso-gato.inputs"]==$inputs and .["containers.bootc"]=="1")' >/dev/null
+skopeo copy --authfile "$auth" --retry-times=3 --preserve-digests \
+    "oci-archive:$archive" "docker://$reference:build-$sequence"
+if ! "${anonymous[@]}" skopeo inspect --authfile "$tmp/public/config.json" --retry-times=3 \
+        --raw "docker://$reference:build-$sequence" >"$tmp/candidate"; then
+    echo 'Anonymous pull failed. Check GHCR package visibility before retrying. Stable was not changed.' >&2
+    exit 1
 fi
+[[ $(sha256sum "$tmp/candidate" | cut -d' ' -f1) == "${digest#sha256:}" ]]
 cosign sign --yes --annotations "profile=$profile" "$reference@$digest"
 "${anonymous[@]}" cosign verify --certificate-identity "$workflow" --certificate-oidc-issuer https://token.actions.githubusercontent.com \
     --annotations "profile=$profile" "$reference@$digest" >/dev/null

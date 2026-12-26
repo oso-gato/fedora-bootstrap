@@ -13,9 +13,45 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "coreos"))
 import plan
 import ignition
+import noir
 
 
 class PlanTests(unittest.TestCase):
+    def test_noir_keep_local_disks_and_network_out_of_ignition(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "test-comment",
+                            "-f", str(d / "operator")], check=True)
+            key = plan.public_key((d / "operator.pub").read_text())
+            cmd = [sys.executable, "-B", str(ROOT / "coreos/noir.py"), "--public-key", "operator.pub"]
+            out = d / "noir.ign"
+            subprocess.run(cmd, cwd=d, check=True, capture_output=True)
+            content = out.read_bytes()
+            self.assertEqual(0o600, out.stat().st_mode & 0o777)
+            self.assertNotEqual(subprocess.run(cmd, cwd=d, capture_output=True).returncode, 0)
+            self.assertEqual(content, out.read_bytes())
+            cfg = json.loads(content)
+            self.assertEqual(cfg, noir.config(key))
+            self.assertEqual(cfg["passwd"], {"users": [{"name": "core", "sshAuthorizedKeys": [key]}]})
+            self.assertEqual(set(cfg["ignition"]), {"version"})
+            self.assertEqual(set(cfg["storage"]), {"files"})
+            files = {f["path"]: base64.b64decode(f["contents"]["source"].split(",", 1)[1], validate=True)
+                     for f in cfg["storage"]["files"]}
+            self.assertEqual(len(files), len(cfg["storage"]["files"]))
+            self.assertEqual(files["/etc/hostname"], b"noir\n")
+            self.assertEqual(files["/var/usrlocal/bin/host-setup"], (ROOT / "coreos/host-setup").read_bytes())
+            self.assertEqual(files["/var/usrlocal/bin/codex-box"], (ROOT / "codex-box").read_bytes())
+            self.assertTrue(any(u["name"] == "codex-firstboot.service" and u["enabled"]
+                                for u in cfg["systemd"]["units"]))
+            self.assertTrue(all(p.startswith(("/etc/", "/var/usrlocal/")) for p in files))
+            self.assertFalse(any("NetworkManager" in p or "tailscale" in p or "vps-image" in p or
+                                 "auto-stage" in p or "activate-vps" in p for p in files))
+            for kwargs in (dict(native=False), dict(native=True, guided=True)):
+                with self.assertRaises(ValueError):
+                    ignition.installed(key, None, "noir", noir=True, **kwargs)
+            with self.assertRaises(ValueError):
+                ignition.installed(key, "vps network", "noir", native=True, noir=True)
+
     def setUp(self):
         self.root = {"name": "vda4", "type": "part", "mountpoints": ["/"],
                      "partuuid": "4565c816-fd2c-455c-b45f-ed9480db6578"}

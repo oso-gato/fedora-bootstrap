@@ -384,7 +384,7 @@ artifact. Do not run it on a personal or production account.
 Before starting the agents, generate the two loopback profiles. Put each
 in the corresponding empty home at `~/.codex/config.toml`. The second
 home is `/home/dev` inside Dev. Check that the host and Dev CLI report
-the expected versions and that both private servers are running. Never
+the expected versions and that both boxes are running. Never
 overwrite a real configuration or enable a live provider for this test.
 
 ```sh

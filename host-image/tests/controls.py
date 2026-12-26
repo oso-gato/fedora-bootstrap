@@ -14,7 +14,6 @@ with TemporaryDirectory() as directory:
     (lab / "sequence").write_text("7001\n")
     (lab / "ready").touch()
     (lab / "ostree-booted").touch()
-    (lab / "oso-gato-vps.inputs").write_text("1"*64 + "\n")
     fixture = lab / "fixture"
     fixture.write_text(r"""#!/usr/bin/env bash
 set -eu
@@ -46,7 +45,7 @@ case "$cmd $1" in
             echo '{"deployments":[{"booted":false},{"booted":true}]}'
         fi ;;
     'ostree admin') [[ $* == "admin pin 1" && $CASE != pinfail ]] ;;
-    'podman run'|'cosign verify') [[ $CASE != unsigned && " $* " == *" --annotations profile=vps "* && " $* " == *" --certificate-identity https://github.com/oso-gato/fedora-bootstrap/.github/workflows/images.yml@refs/heads/main "* && " $* " == *" --certificate-oidc-issuer https://token.actions.githubusercontent.com "* && ${!#} == "$TARGET" ]] ;;
+    'podman run'|'cosign verify') [[ $CASE != unsigned && " $* " == *" --annotations profile=$PROFILE "* && " $* " == *" --certificate-identity https://github.com/oso-gato/fedora-bootstrap/.github/workflows/images.yml@refs/heads/main "* && " $* " == *" --certificate-oidc-issuer https://token.actions.githubusercontent.com "* && ${!#} == "$TARGET" ]] ;;
     'skopeo inspect')
         if [[ " $* " == *" --raw "* ]]; then
             if [[ $CASE == corrupt || ( $CASE == changed_remote && ${!#} == *:build-9001 ) ]]; then
@@ -56,12 +55,18 @@ case "$cmd $1" in
             fi
             exit
         fi
+        if [[ ${!#} == oci-archive:* ]]; then
+            profile=${PROFILE}
+            [[ $CASE != mismatch ]] || profile=other
+            echo "{\"architecture\":\"amd64\",\"os\":\"linux\",\"config\":{\"Labels\":{\"containers.bootc\":\"1\",\"io.oso-gato.profile\":\"$profile\",\"io.oso-gato.sequence\":\"9001\",\"io.oso-gato.inputs\":\"$(cat "$STATE/oso-gato-$PROFILE.inputs")\"}}}"
+            exit
+        fi
         [[ $CASE != new ]] || { echo 'manifest unknown' >&2;exit 1; }
         [[ $CASE != denied ]] || { echo denied >&2;exit 1; }
-        profile=vps; seq=8001; inputs=0
+        profile=$PROFILE; seq=8001; inputs=0
         [[ $CASE != wrong ]] || profile=strix
         [[ $CASE != stale ]] || seq=6001
-        [[ $CASE != same ]] || inputs=$(cat "$STATE/oso-gato-vps.inputs")
+        [[ $CASE != same ]] || inputs=$(cat "$STATE/oso-gato-$PROFILE.inputs")
         echo "{\"architecture\":\"amd64\",\"os\":\"linux\",\"config\":{\"Labels\":{\"containers.bootc\":\"1\",\"io.oso-gato.profile\":\"$profile\",\"io.oso-gato.sequence\":\"$seq\",\"io.oso-gato.inputs\":\"$inputs\"}}}"
         ;;
     'podman build'|'cosign sign'|'skopeo copy') ;;
@@ -79,7 +84,8 @@ esac
     host = host.replace("$EUID == 0", "1 == 1").replace("$(getenforce)", "Enforcing")
     publisher = (root / "ci/publish").read_text().replace("/run/oso-gato-", str(lab) + "/oso-gato-")
 
-    def run(role, case, expect):
+    def run(role, case, expect, profile="vps"):
+        (lab / f"oso-gato-{profile}.inputs").write_text(("1" if profile == "vps" else "2")*64 + "\n")
         for f in ("log", "staged", "fedora-vps-image.hold"):
             (lab / f).unlink(missing_ok=True)
         if case == "hold":
@@ -90,9 +96,13 @@ esac
         if case == "missing":
             archive.unlink()
         pub = role == "publish"
-        cmd = ["bash", "-c", publisher if pub else host, "test"] + (["vps", "9001"] if pub else [role])
+        target = reference.replace("/vps@", f"/{profile}@")
+        program = host
+        if profile == "noir":
+            program = program.replace("/usr/share/fedora-noir/", str(lab)+"/")
+        cmd = ["bash", "-c", publisher if pub else program, "test"] + ([profile, "9001"] if pub else [role])
         env = dict(STATE=directory, PATH=f"{lab}:/usr/bin:/bin", CASE=case, ROLE=role,
-                   IMAGE=image, TARGET=reference, VPS_TESTED_ARCHIVE=str(archive), DOCKER_CONFIG=directory, GITHUB_REF="refs/heads/main",
+                   PROFILE=profile, IMAGE=image.replace("/vps", f"/{profile}"), TARGET=target, TESTED_ARCHIVE=str(archive), DOCKER_CONFIG=directory, GITHUB_REF="refs/heads/main",
                    GITHUB_REPOSITORY="oso-gato/fedora-bootstrap", GITHUB_EVENT_NAME="schedule")
         res = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=10)
         log = (lab / "log").read_text()
@@ -106,15 +116,15 @@ esac
             if log.count("skopeo copy") == 2:
                 assert log.index("skopeo copy") < log.index("cosign sign") < log.index("cosign verify") < log.rindex("skopeo copy")
                 assert "oci-archive:" + str(archive) in log
-                assert "docker://" + reference in log
+                assert "docker://" + target in log
         else:
             assert ("bootc switch" in log) == (case in ("ok", "failed") and role != "check"), log
             if "bootc switch" in log:
                 assert log.index("podman run") < log.index("bootc switch")
-                assert "bootc switch " + reference in log
+                assert "bootc switch " + target in log
             assert ("systemctl start --no-block zincati.service" in log) == (case in ("failed", "pinfail", "ambiguous"))
             assert ("ostree admin pin 1" in log) == (role == "switch" and case in ("ok", "failed", "pinfail"))
-        print("PASS", role, case)
+        print("PASS", profile, role, case)
 
     for action in ("switch", "check", "update"):
         run(action, "ok", True)
@@ -128,5 +138,9 @@ esac
     run("switch", "ambiguous", False)
     run("switch", "pinfail", False)
     run("switch", "failed", False)
-    for name in ("new", "changed", "same", "denied", "unsigned", "missing", "corrupt", "changed_remote", "private"):
+    for name in ("new", "changed", "same", "denied", "unsigned", "missing", "corrupt", "changed_remote", "private", "mismatch"):
         run("publish", name, name in ("new", "changed", "same"))
+    for name in ("new", "changed", "same", "unsigned", "missing", "private", "mismatch"):
+        run("publish", name, name in ("new", "changed", "same"), "noir")
+    for name in ("ok", "unsigned", "wrong", "stale", "pending", "rollback"):
+        run("update", name, name in ("ok", "pending", "rollback"), "noir")

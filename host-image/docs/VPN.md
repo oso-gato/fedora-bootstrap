@@ -7,14 +7,15 @@ you deliberately change that access policy.
 
 ## Before the first switch
 
-The [Bootstrap login prompt](../../README.md#3-join-the-tailnet-and-verify-the-installed-host)
-appears in the first interactive SSH login as `core`. Press Enter to
-sign in via browser, paste a single-use Tailscale auth key at the hidden
-prompt or type `skip` to defer. Resume with `sudo vps-join`.
+The [Bootstrap login prompt](../../README.md#2-authenticate-tailscale)
+appears on the first interactive SSH login as `core`. Press Enter for
+a browser link, paste a single-use auth key at the hidden prompt or
+type `skip`. Resume with `host-setup`. Keep the provider console available.
 
-Keep an independent provider console available. Reach the bootstrapped
-host in a second SSH session over Tailscale. Record the current node ID
-and addresses on your client so you can compare them after reboot.
+Guided mode verifies the exact private connection and saved node state
+automatically. Opening an interactive private SSH session starts the
+switch. For an independent comparison, record the current node ID and
+addresses in the public SSH session **before** opening the private one.
 
 ```sh
 systemctl is-active vps-tailscale.service &&
