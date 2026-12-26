@@ -13,7 +13,9 @@ awk '/^```bash$/ {copy=1; next}
 bash -n "$tmp/first-run"
 # Use the same isolated command directory for the root VPN helper.
 sed 's|^export PATH=.*|export PATH=/usr/sbin:/usr/bin|' coreos/tailscale > "$tmp/vpn"
-chmod +x "$tmp/vpn"
+sed 's|^export PATH=.*|export PATH=/usr/sbin:/usr/bin|' coreos/vps-join > "$tmp/join"
+sed 's|/usr/bin/id|/usr/sbin/id|g; s|/usr/bin/sudo|/usr/sbin/sudo|g' coreos/login.sh > "$tmp/profile"
+chmod +x "$tmp/vpn" "$tmp/join"
 mkdir "$tmp/bin"
 cat > "$tmp/bin/mock" <<'MOCK'
 #!/usr/bin/bash
@@ -21,6 +23,8 @@ set -eu
 cmd=${0##*/}
 echo "$cmd $*" >> /run/calls
 case $cmd in
+    id) [[ $1 == -un ]]; echo "${TEST_LOGIN:-core}" ;;
+    sudo) [[ $1 == -n ]]; shift; exec "$@" ;;
     dnf)
         [[ $* == *'--repo=fedora --repo=updates --setopt=*.gpgcheck=True'* &&
            $* == *'kexec-tools podman NetworkManager iproute util-linux'* ]] ;;
@@ -79,16 +83,18 @@ case $cmd in
     podman)
         [[ ! -e github.keys && ! -e operator.pub ]]
         [[ -z ${TS_AUTHKEY+x} && -z ${TS_AUTH_KEY+x} && -z ${key+x} &&
-           $* != *'--insecure'* && $* != *'test-vpn-key'* ]]
+           $* != *'--insecure'* && $* != *'tskey-auth-test-vpn-key'* ]]
         case "$*" in
             'exec vps-tailscale /usr/bin/tailscale wait '*) test -e /run/enrolled ;;
             'exec -i vps-tailscale /usr/bin/tailscale up --accept-dns=false --timeout=5m --auth-key=file:/dev/stdin')
-                [[ $(cat) == test-vpn-key && ! -e /run/reject ]]
+                [[ $(cat) == tskey-auth-test-vpn-key && ! -e /run/reject ]]
                 touch /run/enrolled ;;
             'exec vps-tailscale /usr/bin/tailscale up --accept-dns=false --timeout=5m')
                 touch /run/enrolled ;;
             'exec vps-tailscale /usr/bin/test -s /var/lib/tailscale/tailscaled.state') test ! -e /run/missing-state ;;
-            'exec vps-tailscale /usr/bin/tailscale ip -4') echo 100.100.1.2 ;;
+            'exec vps-tailscale /usr/bin/tailscale status --json')
+                if [[ -e /run/no-node ]]; then echo '{"BackendState":"NeedsLogin"}'
+                else echo '{"BackendState":"Running","Self":{"ID":"node"},"TailscaleIPs":["100.100.1.2"]}'; fi ;;
             *ignition-validate*) jq -e '.ignition.version=="3.5.0"' "$(basename "${!#}")" >/dev/null ;;
             *'pxe network wrap'*) cp vps.nmconnection net.img ;;
             *'pxe ignition wrap'*) cp live.ign site.img; cp host.ign live.ign /run/ ;;
@@ -119,13 +125,17 @@ case $cmd in
         [[ $* == *'--append-karg console=tty0 --append-karg console=ttyS0,115200n8'* && $* != *'--console '* ]]
         touch /run/wrote
         [[ ! -e /run/write-failed ]]
-        [[ $* == *'ExecStartPost=/usr/bin/touch /run/vps-coreos-installed'* ]]
+        [[ $* == *'ExecStartPost='*'/usr/bin/touch /run/vps-coreos-installed'* ]]
+        if [[ $* == *'systemctl reboot'* ]]; then
+            [[ $* == *'/usr/bin/touch /run/vps-coreos-installed && /usr/bin/systemd-run --quiet --unit=vps-boot-installed --on-active=5s /usr/bin/systemctl reboot'* ]]
+            touch /run/scheduled
+        fi
         if [[ ! -e /run/no-receipt ]]; then touch /run/vps-coreos-installed; fi ;;
     *) exit 1 ;;
 esac
 MOCK
 chmod +x "$tmp/bin/mock"
-for name in dnf git curl systemd-detect-virt swapon df findmnt lsblk ip nmcli podman kexec systemctl getenforce ss systemd-run journalctl; do
+for name in sudo id dnf git curl systemd-detect-virt swapon df findmnt lsblk ip nmcli podman kexec systemctl getenforce ss systemd-run journalctl; do
     ln -s mock "$tmp/bin/$name"
 done
 bwrap --unshare-all --uid 0 --gid 0 --cap-drop ALL --clearenv \
@@ -133,11 +143,14 @@ bwrap --unshare-all --uid 0 --gid 0 --cap-drop ALL --clearenv \
     --ro-bind /usr/share /usr/share --symlink usr/bin bin --symlink usr/lib lib --symlink usr/lib64 lib64 \
     --ro-bind "$(realpath "$(command -v awk)")" /etc/alternatives/awk \
     --ro-bind "$tmp/bin" /usr/sbin --ro-bind "$PWD" /repo --ro-bind "$tmp/key.pub" /operator.pub --ro-bind "$tmp/other.pub" /other.pub \
+    --ro-bind "$tmp/join" /usr/local/bin/vps-join --ro-bind "$tmp/profile" /profile \
+    --ro-bind "$PWD/coreos/install-coreos" /usr/local/bin/install-coreos \
     --ro-bind "$tmp/first-run" /first-run --ro-bind "$tmp/vpn" /vpn \
     --dev /dev --tmpfs /run --tmpfs /tmp --tmpfs /sys --tmpfs /proc --tmpfs /var \
     --setenv PATH /usr/sbin:/usr/bin --setenv HOME /root --setenv SHELL /usr/bin/bash \
-    --chdir /repo -- /usr/bin/bash -eu <<'SANDBOX'
-mkdir -p /var/tmp /root /etc /sys/class/net/ens3/device /sys/kernel /proc/sys/kernel
+    --chdir /repo -- /usr/bin/bash -eu <<'SANDBOX' | tee "$tmp/commands.log"
+trap 'echo "Failed on shell line $LINENO" >&2' ERR
+mkdir -p /var/tmp /var/lib /root /etc /sys/class/net/ens3/device /sys/kernel /proc/sys/kernel
 echo 'root:x:0:0:root:/root:/bin/bash' > /etc/passwd
 printf 'ID=fedora\nVARIANT_ID=cloud\nVERSION_ID=44\n' > /etc/os-release
 echo 'MemAvailable: 14900000 kB' > /proc/meminfo
@@ -269,24 +282,79 @@ rm /run/wrote
 install_live "$phrase"
 test ! -e /run/wrote
 ! grep -q '^systemctl reboot' /run/calls || exit 1
+test ! -e /run/scheduled
+rm /run/vps-coreos-installed
+# Recreate a login shell with its own terminal. Exercise the actual profile
+# twice in one shell to catch duplicate prompts during shell startup.
+profile() { printf '%s\n' "$1" | script -qec "bash --noprofile --norc -ic '. /profile; . /profile' ${2:--bash}" /dev/null >/run/terminal; }
+export SSH_CONNECTION='198.51.100.5 12345 192.0.2.44 22' SSH_TTY=/dev/pts/1
+profile ''
+grep -q 'Cancelled before writing' /run/terminal
+test "$(grep -c 'to install Fedora CoreOS:' /run/terminal)" = 1
+test ! -e /run/wrote && test ! -e /run/scheduled
+touch /run/write-failed
+profile "$phrase"
+grep -q 'Install unconfirmed' /run/terminal
+test -e /run/wrote
+test ! -e /run/scheduled
+rm /run/write-failed /run/wrote
+profile "$phrase"
+grep -Fq 'Installation complete. Reboot scheduled.' /run/terminal
+test -e /run/scheduled
+test -e /run/wrote
+test ! -e /var/lib/vps-tailnet-joined
+rm /run/ostree-live
+touch /run/ostree-booted
+echo 'Interactive live login, cancellation, failed write and successful reboot scheduling passed.'
 echo 'Live guard, wrong host, mount, SELinux, changed disk, failure and installer arguments passed.'
 unset TS_AUTHKEY TS_AUTH_KEY
+before=$(grep -c '^sudo ' /run/calls)
+profile unused bash
+TEST_LOGIN=other profile unused
+SSH_TTY='' profile unused
+SSH_CONNECTION='' profile unused
+script -qec "bash --noprofile --norc -c '. /profile' -bash" /dev/null </dev/null > /run/result
+bash --noprofile --norc -ic '. /profile' -bash </dev/null >/run/result 2>&1
+test "$(grep -c '^sudo ' /run/calls)" = "$before"
+profile skip
+grep -q 'Deferred' /run/terminal
+test ! -e /var/lib/vps-tailnet-joined
+profile 'uname -a'
+grep -q 'setup is pending' /run/terminal
+! grep -qE 'tailscale up ' /run/calls || exit 1
+(
+    flock -n 8
+    profile ''
+    grep -q 'Another terminal' /run/terminal
+) 8>/run/vps-join.lock
+test ! -e /var/lib/vps-tailnet-joined
+echo 'Only interactive core SSH prompts. Skip, invalid input and competing terminals passed.'
 join() { printf '%s\n' "$1" | script -qec '/vpn join' /dev/null > /run/result; }
 touch /run/reject
-if join test-vpn-key || [[ -e /run/enrolled ]]; then exit 1; fi
+if join tskey-auth-test-vpn-key || [[ -e /run/enrolled ]]; then exit 1; fi
 rm /run/reject
-join test-vpn-key
+test ! -e /var/lib/vps-tailnet-joined
+profile tskey-auth-test-vpn-key
 test -e /run/enrolled
-grep -q 'ssh core@100.100.1.2' /run/result
+test -e /var/lib/vps-tailnet-joined
+grep -q 'ssh core@100.100.1.2' /run/terminal
+profile unused
+! grep -q 'Tailscale setup' /run/terminal || exit 1
 join unused
 touch /run/missing-state
 if join unused || grep -q 'Connect over the tailnet' /run/result; then exit 1; fi
-rm /run/missing-state
-rm /run/enrolled
-join ''
+rm /run/missing-state /var/lib/vps-tailnet-joined
+touch /run/no-node
+profile unused
+test ! -e /var/lib/vps-tailnet-joined
+rm /run/no-node /run/enrolled
+profile ''
+grep -q 'ssh core@100.100.1.2' /run/terminal
+test -e /var/lib/vps-tailnet-joined
 test -e /run/enrolled
 test "$(grep -c 'tailscale up ' /run/calls)" = 3
-! grep -qE 'test-vpn-key|--ssh' /run/calls || exit 1
+! grep -qE 'tskey-auth-test-vpn-key|--ssh' /run/calls || exit 1
 echo 'VPN key over stdin, rejection, existing enrollment and browser login passed.'
 SANDBOX
+grep -Fqx 'VPN key over stdin, rejection, existing enrollment and browser login passed.' "$tmp/commands.log"
 tests/coreos-image.sh

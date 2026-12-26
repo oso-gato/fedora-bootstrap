@@ -91,7 +91,7 @@ done
 cat "$initrd" "$rootfs" net.img site.img > live.img
 printf '\nReady for %s in RAM. SSH will disconnect. The disk installer needs a second, separate confirmation.\n' "$prefix"
 echo 'Verify an external backup, out-of-band console, SSH private key and provider recovery access now.'
-echo 'Reconnect as core on port 22. Check the new fingerprint on the console before running sudo install-coreos.'
+echo 'SSH as core on port 22. Check the host fingerprint on the console. The installer will ask before writing.'
 read -r -p 'Type BOOT LIVE to leave Cloud and start the RAM guest: ' answer
 [[ $answer == 'BOOT LIVE' ]] || stop 'Cancelled before loading a kernel.'
 # Never reuse Cloud's root=, selinux=0, enforcing=0 or cloud-init arguments.

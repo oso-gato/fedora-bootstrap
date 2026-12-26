@@ -1,0 +1,24 @@
+#!/usr/bin/bash
+# Input for the booted guest as core. All checks use the local Podman store.
+{
+set -euo pipefail
+[[ $(id -un) == core && $(podman info --format '{{.Host.Security.Rootless}}') == true ]]
+[[ ! -e /usr/bin/distrobox && ! -e /usr/bin/codex ]]
+if command -v distrobox || command -v codex || rpm -q --quiet distrobox; then exit 1; fi
+rpm -q podman
+rpm-ostree status --json | jq -e '
+    [.deployments[] | select(.booted)] | length == 1 and
+    (.[0] | .unlocked == "none" and (.packages|length)==0 and (."requested-packages"|length)==0)' >/dev/null
+tools=$HOME/.local/share/codex-tools/bin
+[[ -L $tools && -x $tools/distrobox && -x $tools/distrobox-create && -x $tools/distrobox-enter ]]
+[[ $(realpath "$tools") == "$HOME"/.local/share/codex-tools/bin.* ||
+   $(realpath "$tools") == "$(realpath "$HOME")"/.local/share/codex-tools/bin.* ]]
+run=(podman run --rm --pull=never --network=none --read-only --cap-drop=all localhost/codex-tools:1)
+"${run[@]}" rpm -q distrobox
+"${run[@]}" bash -ec 'cd /usr/bin; sha256sum distrobox distrobox-*' | (cd "$tools" && sha256sum --check --quiet -)
+read -r box _ < "$HOME/.codex-box/current"
+[[ $box == codex-box || $box == codex-box-next ]]
+[[ $(podman container inspect --format '{{ index .Config.Labels "io.codex-box.role" }}' "$box") == host ]]
+podman exec "$box" sh -ec 'command -v codex && codex --version'
+echo 'PASS Fedora Distrobox RPM in rootless tools image, matching private scripts, Codex inside agent, no host layer'
+} </dev/null

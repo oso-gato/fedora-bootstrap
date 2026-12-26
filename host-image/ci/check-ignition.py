@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import json
+import re
 from pathlib import Path
 import sys
 
@@ -24,10 +25,12 @@ for record in config["storage"]["files"]:
     source = record["contents"]["source"]
     assert source.startswith("data:;base64,")
     files[path] = base64.b64decode(source.split(",", 1)[1], validate=True)
-    assert b"PRIVATE KEY-----" not in files[path] and b"tskey-auth-" not in files[path]
+    assert b"PRIVATE KEY-----" not in files[path] and not re.search(rb"tskey-[a-z]+-[a-zA-Z0-9_]", files[path])
 network = files["/etc/NetworkManager/system-connections/vps.nmconnection"].decode()
 assert "mac-address=" + identity["mac"] in network
 for dest, src in {
+    "/etc/profile.d/95-vps-bootstrap.sh": "coreos/login.sh",
+    "/var/usrlocal/bin/vps-join": "coreos/vps-join",
     "/var/usrlocal/bin/vps-image": "coreos/vps-image",
     "/var/usrlocal/libexec/fedora-vps-image": "host-image/vps/rootfs/usr/libexec/fedora-vps-image",
     "/etc/containers/systemd/vps-tailscale.container": "coreos/vps-tailscale.container",

@@ -27,6 +27,26 @@ Environment=TS_NO_LOGS_NO_SUPPORT=true
 Environment=TS_DISABLE_PORTMAPPER=true
 Environment=TS_NETCHECK_GENERATE_204_URL=http://127.0.0.1:9911/generate_204
 UNIT
+# In the installer lab only, direct the real CLI's up command to the
+# isolated controller. No test flag or alternate server in the shipped helper.
+if [[ -e /var/lib/codex-coreos/ready ]]; then
+    [[ $(cat /sys/block/vda/serial) == FCOS_CI_ONLY ]]
+    podman run --rm --pull=never --network=none --entrypoint=/usr/bin/cat \
+        localhost/vps-tailscale:1 /usr/bin/tailscale >cli
+    cat >redirect <<'CLI'
+#!/usr/bin/bash
+if [[ $1 == up ]]; then
+    shift
+    exec /usr/bin/test-client up --login-server=http://127.0.0.1:9911 "$@"
+fi
+exec /usr/bin/test-client "$@"
+CLI
+    chmod 755 cli redirect
+    cat >>/etc/containers/systemd/vps-tailscale.container.d/offline.conf <<'UNIT'
+Volume=/var/tmp/vps-lab/cli:/usr/bin/test-client:ro,Z
+Volume=/var/tmp/vps-lab/redirect:/usr/bin/tailscale:ro,Z
+UNIT
+fi
 restorecon -RF /etc/containers/systemd
 systemctl daemon-reload
 touch ready

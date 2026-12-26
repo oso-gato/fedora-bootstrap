@@ -20,31 +20,6 @@ case ${1:-} in
         fi
         [[ $(podman image inspect --format '{{ index .Labels "io.codex-box.vpn" }}' "localhost/$name:1") == 1 ]]
         ;;
-    join)
-        [[ -t 0 ]] || { echo 'Use an interactive SSH session.' >&2; exit 2; }
-        systemctl start vps-tailscale.service
-        cli=(podman exec "$name" /usr/bin/tailscale)
-        if ! "${cli[@]}" wait --timeout=5s >/dev/null 2>&1; then
-            # Read in the already trusted terminal. Never write the token into a unit or image.
-            declare +x key=''
-            read -rs -p 'Tailscale auth key (blank for browser login): ' key
-            echo
-            if [[ -n $key ]]; then
-                printf '%s' "$key" | podman exec -i "$name" /usr/bin/tailscale up \
-                    --accept-dns=false --timeout=5m --auth-key=file:/dev/stdin
-            else
-                "${cli[@]}" up --accept-dns=false --timeout=5m
-            fi
-            unset key
-        fi
-        "${cli[@]}" wait --timeout=1m
-        # A daemon can stay connected using only memory if state is unwritable.
-        # Require an actual saved identity before recommending a reconnect.
-        podman exec "$name" /usr/bin/test -s /var/lib/tailscale/tailscaled.state || {
-            echo 'VPN identity was not saved. Keep the recovery connection open and check the state volume.' >&2
-            exit 1
-        }
-        printf 'Connect over the tailnet with ssh core@%s\n' "$("${cli[@]}" ip -4)"
-        ;;
+    join) exec /usr/local/bin/vps-join ;;
     *) exec podman exec "$name" /usr/bin/tailscale "$@" ;;
 esac

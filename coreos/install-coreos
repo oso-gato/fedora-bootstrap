@@ -19,7 +19,8 @@ if [[ $* == status ]]; then
     echo 'No successful install recorded in this live boot. Stay in RAM until verified.'
     exec journalctl -b -u vps-write-coreos --no-pager -n 20
 fi
-[[ $# == 0 && -t 0 && -t 1 ]] || stop 'Use an interactive SSH login. For logs, use sudo install-coreos status.'
+[[ $# == 0 || ( $# == 1 && ${1:-} == --reboot ) ]] || stop 'Use sudo install-coreos or sudo install-coreos status.'
+[[ -t 0 && -t 1 ]] || stop 'Use an interactive SSH login. For logs, use sudo install-coreos status.'
 exec 9>/run/install-coreos.lock
 flock -n 9 || stop 'An install is already active.'
 compgen -G '/run/coreos-installer/osmet/*.osmet' >/dev/null || stop 'The offline metal image is absent.'
@@ -55,6 +56,12 @@ check
 lsblk -o NAME,SIZE,FSTYPE,PARTUUID,MOUNTPOINTS "$disk"
 printf '\nThis will ERASE %s on %s, including Fedora Cloud and every partition.\n' "$disk" "$address"
 echo 'Verify your independent backup and provider recovery access. To cancel press Enter.'
+finish='/usr/bin/touch /run/vps-coreos-installed'
+if [[ ${1:-} == --reboot ]]; then
+    echo 'A successful install will reboot automatically. Then SSH as core again for Tailscale setup.'
+    # ExecStartPost runs only after a successful write, even if SSH has dropped.
+    finish="/usr/bin/bash -ec '/usr/bin/touch /run/vps-coreos-installed && /usr/bin/systemd-run --quiet --unit=vps-boot-installed --on-active=5s /usr/bin/systemctl reboot'"
+fi
 expected="ERASE $disk $part"
 read -r -p "Type '$expected' to install Fedora CoreOS: " answer
 [[ $answer == "$expected" ]] || stop 'Cancelled before writing. Reboot to return to Cloud.'
@@ -63,11 +70,15 @@ check
 # Keep the stock GRUB config. Enable both kernel consoles for SSH key verification.
 echo 'Writing CoreOS. In another SSH session, run sudo install-coreos status to check progress.'
 systemd-run --unit=vps-write-coreos --service-type=oneshot --wait --collect --quiet \
-    --property=TimeoutStartSec=infinity --property='ExecStartPost=/usr/bin/touch /run/vps-coreos-installed' \
+    --property=TimeoutStartSec=infinity --property="ExecStartPost=$finish" \
     /usr/bin/coreos-installer install --offline --ignition-file /etc/vps/host.ign \
     --append-karg console=tty0 --append-karg console=ttyS0,115200n8 "$disk" || {
         echo 'Install unconfirmed. Stay in RAM. Run sudo install-coreos status.' >&2
         exit 1
     }
 [[ -f /run/vps-coreos-installed ]] || stop 'Missing completion record. Stay in RAM and check sudo install-coreos status.'
-echo 'Installation complete. Run sudo systemctl reboot, then reconnect as core with the new host fingerprint.'
+if [[ ${1:-} == --reboot ]]; then
+    echo 'Installation complete. Reboot scheduled. Reconnect as core and verify the new host fingerprint.'
+else
+    echo 'Installation complete. Run sudo systemctl reboot, then reconnect as core with the new host fingerprint.'
+fi

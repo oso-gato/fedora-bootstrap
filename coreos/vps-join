@@ -1,0 +1,55 @@
+#!/usr/bin/bash
+# Interactive only. No token in Ignition, sudo arguments, images or service logs.
+set -euo pipefail
+export PATH=/usr/bin:/usr/sbin
+unset TS_AUTHKEY TS_AUTH_KEY
+umask 077
+fail() { echo "$*" >&2; exit 1; }
+[[ $# == 0 || ( $# == 1 && $1 == --auto ) ]] || fail 'Usage: sudo vps-join'
+[[ $EUID == 0 && -t 0 && -t 1 && -t 2 && -e /run/ostree-booted && ! -e /run/ostree-live &&
+   $(getenforce) == Enforcing ]] || fail 'Use sudo vps-join in an interactive terminal on installed, enforcing CoreOS.'
+done_file=/var/lib/vps-tailnet-joined
+exec 9>/run/vps-join.lock
+flock -n 9 || fail 'Another terminal is already setting up Tailscale.'
+[[ ${1:-} != --auto || ! -e $done_file ]] || exit 0
+
+echo 'Starting Tailscale. The first container build can take a few minutes. Ctrl+C returns to the shell.'
+if [[ -x /usr/libexec/fedora-vps-vpn ]]; then
+    systemctl start tailscaled.service
+    cli=(/usr/bin/tailscale)
+    input=("${cli[@]}")
+    state=(/usr/bin/test -s /var/lib/tailscale/tailscaled.state)
+else
+    systemctl start vps-tailscale.service
+    cli=(podman exec vps-tailscale /usr/bin/tailscale)
+    input=(podman exec -i vps-tailscale /usr/bin/tailscale)
+    state=(podman exec vps-tailscale /usr/bin/test -s /var/lib/tailscale/tailscaled.state)
+fi
+
+if ! "${cli[@]}" wait --timeout=5s >/dev/null 2>&1; then
+    # Never hand a line meant for the shell to Tailscale as an auth key.
+    declare +x key=''
+    echo 'Press Enter for a browser link, paste a Tailscale auth key, or type skip for a shell.'
+    read -rs -p 'Tailscale setup (input hidden): ' key
+    echo
+    case $key in
+        skip) echo 'Deferred. Reconnect or run sudo vps-join to resume.'; exit 0 ;;
+        '') "${cli[@]}" up --accept-dns=false --timeout=5m ;;
+        tskey-auth-?*)
+            [[ $key != *[[:space:]]* ]] || fail 'Expected one Tailscale auth key.'
+            printf '%s' "$key" | "${input[@]}" up --accept-dns=false --timeout=5m --auth-key=file:/dev/stdin ;;
+        *) fail 'Use a Tailscale auth key or press Enter for the browser.' ;;
+    esac
+    unset key
+fi
+"${cli[@]}" wait --timeout=1m
+"${state[@]}" || fail 'VPN identity was not saved. Keep the recovery connection open and check the state volume.'
+address=$("${cli[@]}" status --json | jq -er '
+    select(.BackendState == "Running" and (.Self.ID | type == "string" and length > 0))
+    | first(.TailscaleIPs[] | select(test("^[0-9]+([.][0-9]+){3}$")))')
+[[ -n $address ]] || fail 'Tailscale has no private IPv4 address.'
+# A one-time completion flag survives the image switch and subsequent rollbacks.
+# Manual re-enrollment remains available even after a deliberate logout.
+touch "$done_file"
+echo 'Tailscale is connected. Keep this session open.'
+printf 'From a device on your tailnet, open a second terminal and run ssh core@%s\n' "$address"

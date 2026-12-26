@@ -190,8 +190,8 @@ if [[ ${VPS_TEST_GITHUB_KEYS:-} == 1 ]]; then
 else
     boot_live first 'sudo bash /run/root-entry'
 fi
-if printf '\n' | remote tty 'sudo install-coreos' > cancelled 2>&1; then exit 1; fi
-grep -q 'Cancelled before writing' cancelled || { tail -20 cancelled; exit 1; }
+python3 -B "$ci/login-probe.py" cancel "$port" "$alias" "$uuid"
+remote 'sudo test ! -e /run/vps-coreos-installed && ! systemctl is-active --quiet vps-boot-installed.timer'
 remote 'sudo systemd-run --on-active=3s systemctl reboot'
 account=fedora alias=cloud
 wait_boot
@@ -205,8 +205,8 @@ cmp host-first.ign host-second.ign
 echo 'PASS repeat generation of the same host Ignition after recovery'
 # Only our blank 200 GB QEMU fixture can ever be the target here.
 remote 'test "$(cat /sys/block/vda/serial)" = FCOS_CI_ONLY && test "$(sudo blockdev --getsize64 /dev/vda)" = 200000000000 && test -e /run/ostree-live'
-printf 'ERASE /dev/vda %s\n' "$uuid" | remote tty 'sudo install-coreos'
-remote 'sudo test -f /run/vps-coreos-installed && sudo systemd-run --on-active=3s systemctl reboot'
+python3 -B "$ci/login-probe.py" install "$port" "$alias" "$uuid"
+echo 'PASS live installer prompted on SSH, wrote the confirmed disk and scheduled its own reboot'
 alias=installed
 wait_boot
 check_address installed

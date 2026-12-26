@@ -186,6 +186,7 @@ echo 'PASS native.ign files, rootless codex-box, validation service, daily refre
 } </dev/null
 AGENT
 grep -Fxq 'PASS native.ign files, rootless codex-box, validation service, daily refresh and no stock VPN volume' agent-check.log
+ssh_lab bash -seu < "$ci/check-tools"
 first_agent=$(ssh_lab /usr/local/bin/codex-box image)
 [[ $first_agent =~ ^(sha256:)?[a-f0-9]{64}$ ]]
 shutdown_vm

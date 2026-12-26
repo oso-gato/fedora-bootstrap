@@ -34,6 +34,7 @@ def encode(obj):
 def installed(key, keyfile, hostname, *, native=False):
     """Provision stock recovery by default. A fresh custom disk has no VPN to migrate."""
     host = config(key)
+    add(host, "/etc/profile.d/95-vps-bootstrap.sh", (HERE / "login.sh").read_bytes())
     add(host, "/etc/hostname", (hostname + "\n").encode())
     add(host, "/etc/NetworkManager/system-connections/vps.nmconnection", keyfile.encode(), 0o600)
     for source, target in (
@@ -50,6 +51,7 @@ def installed(key, keyfile, hostname, *, native=False):
     for name in support:
         add(host, f"{SUPPORT}/{name}", (HERE / name).read_bytes())
     for filename, target in (
+        ("vps-join", "bin/vps-join"),
         ("firstboot", "libexec/codex-firstboot"), ("tools", "libexec/codex-tools"),
         ("python3", "libexec/codex-coreos/python3"),
     ):
@@ -72,6 +74,7 @@ def render(folder, key, keyfile, identity, hostname="fedora-vps"):
     # No passwords, auth keys, copied SSH host keys, git credentials or remote includes.
     host = encode(installed(key, keyfile, hostname))
     live = config(key)
+    add(live, "/etc/profile.d/95-vps-bootstrap.sh", (HERE / "login.sh").read_bytes())
     identity = {**identity, "sha256": hashlib.sha256(host).hexdigest()}
     add(live, "/etc/vps/identity.json", encode(identity), 0o600)
     add(live, "/etc/vps/host.ign", host, 0o600)

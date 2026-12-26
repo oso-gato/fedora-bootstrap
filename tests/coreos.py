@@ -102,8 +102,15 @@ class PlanTests(unittest.TestCase):
             self.assertEqual(json.loads(ram["/etc/vps/identity.json"])["sha256"],
                              hashlib.sha256(hostdata).hexdigest())
             self.assertEqual(dest["/var/usrlocal/bin/codex-box"], (ROOT / "codex-box").read_bytes())
+            hook = "/etc/profile.d/95-vps-bootstrap.sh"
+            self.assertEqual(ram[hook], (ROOT / "coreos/login.sh").read_bytes())
+            self.assertEqual(dest[hook], ram[hook])
+            for cfg in (host, live):
+                self.assertEqual([f["mode"] for f in cfg["storage"]["files"] if f["path"] == hook], [0o644])
+            self.assertNotIn(b"tskey-auth-test-vpn-key", b"".join([*ram.values(), *dest.values()]))
             modes = {f["path"]: f["mode"] for f in host["storage"]["files"]}
             for target, source in (
+                ("/var/usrlocal/bin/vps-join", ROOT / "coreos/vps-join"),
                 ("/var/usrlocal/bin/vps-image", ROOT / "coreos/vps-image"),
                 ("/var/usrlocal/libexec/fedora-vps-image",
                  ROOT / "host-image/vps/rootfs/usr/libexec/fedora-vps-image"),

@@ -34,8 +34,24 @@ private_login() {
     ssh -fNM -S "$lab/$mode.sock" -i key -p "$port" -o BatchMode=yes -o IdentitiesOnly=yes \
         -o ExitOnForwardFailure=yes -o UserKnownHostsFile="$lab/known_hosts" -o StrictHostKeyChecking=yes \
         -R 127.0.0.1:9911:127.0.0.1:9911 -R "$relay:$relay" core@127.0.0.1
-    if [[ $mode == stock || $mode == fresh ]]; then
+    if [[ $mode == fresh || ( $mode == stock && ${2:-} == installed ) ]]; then
+        ssh_lab 'test ! -e /var/lib/vps-tailnet-joined'
+        python3 -B "$ci/login-probe.py" defer "$port"
+        ssh_lab 'test ! -e /var/lib/vps-tailnet-joined'
+    fi
+    if [[ $mode == stock && ${2:-} == installed ]]; then
+        python3 -B "$ci/login-probe.py" join "$port"
+        echo 'PASS deferred Tailscale prompt resumed and joined the offline test tailnet from an ordinary SSH shell'
+    elif [[ $mode == stock || $mode == fresh ]]; then
         ssh_lab sudo "$vpn" up --login-server=http://127.0.0.1:9911 --accept-dns=false --timeout=45s
+        if [[ $mode == fresh ]]; then
+            python3 -B "$ci/login-probe.py" existing "$port"
+        fi
+    fi
+    if [[ -f installed-files.sha256 || -f native-files.sha256 ]]; then
+        ssh_lab 'test -f /var/lib/vps-tailnet-joined'
+        python3 -B "$ci/login-probe.py" quiet "$port"
+        echo "PASS $mode later SSH login opened a shell without repeating setup"
     fi
     ssh_lab sudo "$vpn" wait --timeout=60s
     key=$(ssh_lab sudo "$vpn" status --json |
