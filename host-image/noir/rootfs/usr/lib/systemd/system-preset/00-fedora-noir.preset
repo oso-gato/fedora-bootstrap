@@ -1,0 +1,7 @@
+# Preserve these choices when systemd applies first-boot presets.
+enable cockpit.socket
+enable tailscaled.service
+enable fedora-noir-image.timer
+disable zincati.service
+disable bootc-fetch-apply-updates.timer
+enable bluetooth.service

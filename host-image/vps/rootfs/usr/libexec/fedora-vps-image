@@ -2,7 +2,16 @@
 # Bootstrap supplies the first switch. Future updates run from the signed OS.
 set -euo pipefail
 export PATH=/usr/bin:/usr/sbin
-repository=ghcr.io/oso-gato/fedora-host-images/vps
+# The profile is part of the immutable deployment, never a caller argument.
+profile=vps
+sequence_file=/usr/share/fedora-vps/sequence
+hold=/var/lib/fedora-vps-image.hold
+if [[ -f /usr/share/fedora-noir/sequence ]]; then
+    profile=noir
+    sequence_file=/usr/share/fedora-noir/sequence
+    hold=/var/lib/fedora-noir-image.hold
+fi
+repository=ghcr.io/oso-gato/fedora-host-images/$profile
 workflow=https://github.com/oso-gato/fedora-bootstrap/.github/workflows/images.yml@refs/heads/main
 # Official Cosign v3.1.6, linux/amd64
 verifier=ghcr.io/sigstore/cosign/cosign@sha256:513fd126c4287646111bd8e40c52ec2f49d81e7a1021ee09cef3e456c359812e
@@ -20,13 +29,13 @@ status=$(bootc status --json)
 booted=$(jq -er '.status.booted.image.image.image' <<<"$status")
 current=$(jq -er '.status.booted.image.imageDigest' <<<"$status")
 if [[ $booted == "$repository"@sha256:* ]]; then
-    [[ $1 != switch && $booted == "$repository@$current" ]] || fail 'Already on the VPS image. Use update.'
-    [[ -r /usr/share/fedora-vps/sequence ]] || fail 'Missing release sequence.'
-    read -r sequence </usr/share/fedora-vps/sequence
+    [[ $1 != switch && $booted == "$repository@$current" ]] || fail 'Already on the custom image. Use update.'
+    [[ -r $sequence_file ]] || fail 'Missing release sequence.'
+    read -r sequence <"$sequence_file"
     [[ $sequence =~ ^[1-9][0-9]{0,14}$ ]] || fail 'Invalid local release sequence.'
-    if [[ -e /var/lib/fedora-vps-image.hold && $1 == update ]]; then echo 'Updates paused.'; exit 0; fi
+    if [[ -e $hold && $1 == update ]]; then echo 'Updates paused.'; exit 0; fi
 else
-    [[ $booted == quay.io/fedora/fedora-coreos:stable && $1 != update ]] ||
+    [[ $profile == vps && $booted == quay.io/fedora/fedora-coreos:stable && $1 != update ]] ||
         fail 'The first switch requires stock Fedora CoreOS Stable.'
     [[ -e /var/lib/codex-coreos/ready ]] || fail 'Finish Bootstrap first.'
     sequence=0
@@ -44,12 +53,12 @@ if [[ $digest == "$current" ]]; then echo "Already current at $digest"; exit 0; 
 podman run --pull=missing --rm --read-only --cap-drop=all --security-opt=no-new-privileges \
     --tmpfs /tmp:rw,nosuid,nodev,noexec,size=128m --env HOME=/tmp "$verifier" \
     verify --certificate-identity "$workflow" --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-    --annotations profile=vps "$target" >/dev/null
+    --annotations "profile=$profile" "$target" >/dev/null
 candidate=$(skopeo inspect --retry-times=3 --config "docker://$target" |
-    jq -er 'select(.architecture == "amd64" and .os == "linux") | .config.Labels |
-        select(.["io.oso-gato.profile"] == "vps" and .["containers.bootc"] == "1") | .["io.oso-gato.sequence"]')
+    jq -er --arg profile "$profile" 'select(.architecture == "amd64" and .os == "linux") | .config.Labels |
+        select(.["io.oso-gato.profile"] == $profile and .["containers.bootc"] == "1") | .["io.oso-gato.sequence"]')
 [[ $candidate =~ ^[1-9][0-9]{0,14}$ && $candidate -gt $sequence ]] || fail 'Release sequence is missing or older. Use bootc rollback for recovery.'
-echo "Verified VPS build $candidate at $digest"
+echo "Verified $profile build $candidate at $digest"
 [[ $1 != check ]] || exit 0
 # Only the booted stock OS runs Zincati. Keep it available on failed adoption.
 if [[ $1 == switch ]]; then

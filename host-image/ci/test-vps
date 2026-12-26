@@ -2,12 +2,13 @@
 # This stage verifies the filesystem with no network, writable OS, or host bus.
 # Service activation and PAM login run on the booted OS in ci/boot-vps.
 set -euo pipefail
-[[ $# == 2 && $1 == localhost/oso-gato/vps:test && $2 =~ ^[1-9][0-9]{0,14}$ ]]
+[[ $# == 2 && $1 == localhost/oso-gato/@(vps|noir):test && $2 =~ ^[1-9][0-9]{0,14}$ ]]
+profile=${1##*/}
 timeout 120 podman run --rm -i --pull=never --read-only --network=none --cap-drop=all \
-    "$1" bash -seu -- "$2" <<'CHECK'
+    "$1" bash -seu -- "$2" "${profile%:test}" <<'CHECK'
 set -o pipefail
 trap 'echo "Filesystem check failed at line $LINENO" >&2' ERR
-[[ $(cat /usr/share/fedora-vps/sequence) == "$1" ]]
+[[ $(cat "/usr/share/fedora-$2/sequence") == "$1" ]]
 # An unbooted OCI filesystem does not expose /sysroot/ostree. Check all
 # installed page manifests here, test login in the guest.
 for package in cockpit-system cockpit-files cockpit-podman cockpit-networkmanager cockpit-selinux cockpit-ostree; do
@@ -18,11 +19,11 @@ for package in cockpit-system cockpit-files cockpit-podman cockpit-networkmanage
     done <<<"$pages"
 done
 test -x /usr/libexec/cockpit-session
-test -x /usr/libexec/fedora-vps-image
+test -x "/usr/libexec/fedora-$2-image"
 [[ $(systemctl --root=/ is-enabled zincati.service) == masked ]]
 [[ $(systemctl --root=/ is-enabled bootc-fetch-apply-updates.timer) == masked ]]
 systemctl --root=/ is-enabled cockpit.socket
-systemctl --root=/ is-enabled fedora-vps-image.timer
+systemctl --root=/ is-enabled "fedora-$2-image.timer"
 systemctl --root=/ is-enabled tailscaled.service
 test ! -e /var/lib/tailscale/tailscaled.state
 

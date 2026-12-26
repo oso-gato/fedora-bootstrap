@@ -1,15 +1,18 @@
 # The builder imports the GPG-verified x86_64 CoreOS Stable manifest locally.
 FROM localhost/oso-gato/fcos:verified
-LABEL io.oso-gato.profile="vps" containers.bootc="1"
+ARG PROFILE=vps
+LABEL io.oso-gato.profile="$PROFILE" containers.bootc="1"
 COPY rootfs/ /
 ARG SEQUENCE
-RUN test -n "$SEQUENCE" && mkdir -p /usr/share/fedora-vps && \
-    printf '%s\n' "$SEQUENCE" >/usr/share/fedora-vps/sequence
+RUN (test "$PROFILE" = vps || test "$PROFILE" = noir) && test -n "$SEQUENCE" && mkdir -p /usr/share/fedora-${PROFILE} && \
+    printf '%s\n' "$SEQUENCE" >/usr/share/fedora-${PROFILE}/sequence
 # Cache and runtime files from RPM scriptlets do not belong in the OS.
 RUN --mount=type=bind,source=install-cockpit,target=/run/install-cockpit \
+    --mount=type=bind,source=.,target=/run/recipe \
     --mount=type=tmpfs,target=/var/cache \
     --mount=type=tmpfs,target=/var/lib/dnf \
     /usr/bin/bash /run/install-cockpit && \
+    if [ "$PROFILE" = noir ]; then /usr/bin/bash /run/recipe/install-hardware; fi && \
     rm -rf /run/cockpit /run/dnf /run/tailscale /run/selinux-policy && \
     test ! -e /var/lib/tailscale/tailscaled.state && \
     if [ -d /var/lib/tailscale ]; then rmdir /var/lib/tailscale; fi
@@ -21,5 +24,5 @@ RUN test -f /usr/lib/systemd/system/cockpit.socket && test -f /usr/lib/systemd/s
     ln -sfn /dev/null /etc/systemd/system/bootc-fetch-apply-updates.timer && \
     ln -sfn /usr/lib/systemd/system/cockpit.socket /etc/systemd/system/sockets.target.wants/cockpit.socket && \
     ln -sfn /usr/lib/systemd/system/tailscaled.service /etc/systemd/system/multi-user.target.wants/tailscaled.service && \
-    ln -sfn /usr/lib/systemd/system/fedora-vps-image.timer /etc/systemd/system/timers.target.wants/fedora-vps-image.timer && \
+    ln -sfn /usr/lib/systemd/system/fedora-${PROFILE}-image.timer /etc/systemd/system/timers.target.wants/fedora-${PROFILE}-image.timer && \
     bootc container lint

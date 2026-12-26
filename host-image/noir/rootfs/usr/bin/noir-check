@@ -1,0 +1,69 @@
+#!/usr/bin/bash
+# Read-only checks. The build can verify support, only Noir can prove binding.
+set -euo pipefail
+export PATH=/usr/bin:/usr/sbin
+[[ $# == 0 || ( $# == 1 && $1 == --image ) ]] || { echo 'Use noir-check [--image]' >&2; exit 2; }
+fail() { echo "FAIL $*" >&2; exit 1; }
+k=$(rpm -q --qf '%{VERSION}-%{RELEASE}.%{ARCH}' kernel-core)
+[[ -s /usr/share/fedora-noir/sequence && -d /usr/lib/modules/$k ]] || fail 'Expected one Noir kernel'
+rpm -q amd-gpu-firmware amd-ucode-firmware linux-firmware mt7xxx-firmware NetworkManager-wifi \
+    wpa_supplicant wireless-regdb bluez
+for option in AMD_IOMMU PCI_PRI PCI_PASID BT_HCIBTUSB_MTK; do
+    grep -Fxq "CONFIG_$option=y" "/usr/lib/modules/$k/config" || fail "$option disabled"
+done
+for module in amdgpu amdxdna r8169 mt7925e btusb btmtk kvm_amd nvme thunderbolt snd_hda_intel; do
+    file=$(modinfo -k "$k" -F filename "$module")
+    [[ -s $file && -n $(modinfo -k "$k" -F signer "$module") ]] || fail "Unsigned or missing $module"
+    echo "PASS $module in $k"
+done
+for pair in r8169:10ECd00008127 mt7925e:14C3d00007925 amdxdna:1022d000017F0; do
+    aliases=$(modinfo -k "$k" -F alias "${pair%%:*}")
+    [[ $aliases == *"pci:v0000${pair#*:}"* ]] || fail "Missing PCI match for $pair"
+done
+firmware() {
+    local f path
+    for f in "$@"; do
+        path="/usr/lib/firmware/$f"
+        [[ -s $path || -s $path.xz || -s $path.zst ]] || fail "Missing $f"
+    done
+}
+firmware rtl_nic/rtl8127a-1.fw mediatek/mt7925/{WIFI_MT7925_PATCH_MCU_1_1_hdr,WIFI_RAM_CODE_MT7925_1_1,BT_RAM_CODE_MT7925_1_1_hdr}.bin \
+    amdgpu/gc_11_5_1_{imu,me,mec,mes1,mes_2,pfp,rlc}.bin
+for rev in 10 11; do
+    dir=amdnpu/17f0_$rev
+    if [[ -n $(find -L "/usr/lib/firmware/$dir" -type f -name 'npu_7.sbin*' -print -quit) ]]; then
+        firmware "$dir/npu_7.sbin"
+    else
+        firmware "$dir/npu.sbin"
+    fi
+done
+echo 'PASS Realtek, MediaTek, gfx1151 and XDNA firmware in image'
+[[ $# == 0 ]] || exit 0
+[[ $(uname -r) == "$k" && -e /run/ostree-booted && $(getenforce) == Enforcing ]] || fail 'Boot Noir with SELinux enforcing'
+errors=0
+check() {
+    if "$@"; then echo "PASS $*"; else echo "CHECK $*" >&2; errors=$((errors+1)); fi
+}
+bindings() {
+    local count=0 dev driver
+    for dev in /sys/bus/pci/devices/*; do
+        [[ $(<"$dev/vendor") == "$1" && ( $2 == any || $(<"$dev/device") == "$2" ) && -L $dev/driver ]] || continue
+        driver=$(readlink "$dev/driver")
+        if [[ ${driver##*/} == "$3" ]]; then count=$((count+1)); fi
+    done
+    (( count >= $4 ))
+}
+check grep -Eqi 'Ryzen AI Max[+]?[[:space:]]+(PRO[[:space:]]+)?395' /proc/cpuinfo
+check bindings 0x10ec 0x8127 r8169 2
+check bindings 0x14c3 0x7925 mt7925e 1
+check bindings 0x1002 any amdgpu 1
+check bindings 0x1022 0x17f0 amdxdna 1
+check test -c /dev/kfd
+check compgen -G '/dev/dri/renderD*'
+check compgen -G '/dev/accel/accel*'
+check compgen -G '/sys/class/bluetooth/hci*'
+check test -c /dev/kvm
+check systemctl is-active NetworkManager.service tailscaled.service cockpit.socket fedora-noir-image.timer
+check test -f /var/lib/codex-coreos/ready
+(( errors == 0 )) || fail "$errors physical checks need attention. Check UEFI, IOMMU, SVM and the kernel journal."
+echo 'PASS Noir device binding and host services. Link speed and accelerator workloads need separate tests.'
