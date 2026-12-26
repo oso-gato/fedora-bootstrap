@@ -1,9 +1,10 @@
-"""Disposable guest only. Use the installed Codex server and a local test responder."""
+"""Isolated VM only. Exercise the installed Codex server with a local test responder."""
 from http.server import ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
 import runpy
+import shlex
 import subprocess
 import tempfile
 import threading
@@ -12,50 +13,76 @@ import time
 from local_model import LocalModel
 
 slot = os.environ.get("CONTAINER_ID")
-assert slot in ("codex-box", "codex-box-next") and Path("/run/codex-box-host.md").is_file()
-assert not (Path.home() / ".codex/auth.json").exists()
-assert not any(os.getenv(k) for k in ("OPENAI_API_KEY", "CODEX_API_KEY"))
 helper = "/usr/local/bin/codex-box-sessions"
+if (slot not in ("codex-box", "codex-box-next") or not Path("/run/codex-box-host.md").is_file()
+        or Path("/sys/block/vda/serial").read_text().strip() != "FCOS_CI_ONLY"
+        or (Path.home() / ".codex/auth.json").exists()
+        or any(os.getenv(k) for k in ("OPENAI_API_KEY", "CODEX_API_KEY"))):
+    raise SystemExit("Requires a disposable host agent without user credentials")
+
+read = "distrobox-host-exec cat /etc/os-release"
+reason = "Read the OS release on the disposable CoreOS test guest once?"
+local = "echo BOX-SHELL; command -v distrobox-host-exec && command -v host-spawn && id -un"
 packets = []
+
+
+def host_release(output):
+    return "VARIANT_ID=coreos" in output.replace('"', '')
 
 
 class Probe(LocalModel):
     def reply(self, packet):
         packets.append(packet)
         if len(packets) == 1:
-            return "distrobox-host-exec cat /etc/os-release"
+            return local
+        if len(packets) == 2:
+            return read
+        if len(packets) == 3 and not host_release(packet.get("output", "")):
+            return dict(cmd=read, login=False, yield_time_ms=20000,
+                        sandbox_permissions="require_escalated", justification=reason)
 
 
-def verify(socket):
+def verify(socket, cwd):
     api = runpy.run_path(helper)
     server = api["Server"](socket)
     try:
-        assert server.call("config/read")["config"]["model_provider"] == "fixture"
+        if server.call("config/read")["config"]["model_provider"] != "fixture":
+            raise RuntimeError("Only the loopback responder may run")
         tid = api["conversation"](server, "host", "probe")
-        server.deliver(tid, "command-read", "Read the host OS release using Distrobox.")
-        deadline = time.monotonic() + 45
-        while len(packets) < 2:
+        server.deliver(tid, "command-read", "Check the box tools and read the VM's OS release.")
+        deadline = time.monotonic() + 75
+        accepted = False
+        while len(packets) < 3 or (len(packets) == 3 and not host_release(packets[2].get("output", ""))):
+            if time.monotonic() >= deadline:
+                raise RuntimeError("Missing Codex tool response")
             try:
                 item = json.loads(server.ws.recv(timeout=1))
             except TimeoutError:
-                if time.monotonic() >= deadline:
-                    raise RuntimeError("No Codex tool response")
                 continue
-            if "id" in item and "method" in item:
-                # Never grant approvals in an unattended test.
-                if item["method"] == "item/commandExecution/requestApproval":
-                    print("OBSERVED Codex requested approval for the host command. No approval granted.")
-                    return
-                raise RuntimeError(item["method"])
-        result = packets[1]
-        assert result["type"] == "function_call_output", result["type"]
-        output = result["output"]
-        if "exited with code 0" in output and "VARIANT_ID=coreos" in output.replace('"', ''):
-            print("PASS host Codex read CoreOS through distrobox-host-exec under the standard session policy")
-        elif "Operation not permitted" in output or "Permission denied" in output:
-            print("OBSERVED host command permission error", output[:420])
-        else:
-            raise RuntimeError(output[:420])
+            if "id" not in item or "method" not in item:
+                continue
+            # Simulate the operator in this offline VM for exactly one fixed
+            # diagnostic read. Never accept a rule, a prefix or a different call.
+            params = item["params"]
+            cmd = shlex.split(params.get("command", ""))
+            if (accepted or len(packets) != 3 or item["method"] != "item/commandExecution/requestApproval"
+                    or params.get("threadId") != tid or params.get("reason") != reason
+                    or params.get("cwd") != str(cwd) or params.get("environmentId") != "local"
+                    or cmd not in (["/usr/bin/bash", "-c", read], ["/bin/bash", "-c", read])):
+                raise RuntimeError("Unexpected request", item["method"], cmd, params.get("reason"))
+            accepted = True
+            server.ws.send(json.dumps(dict(id=item["id"], result={"decision": "accept"})))
+            print("PASS one-time approval prompt for the exact OS release read on the disposable VM")
+        for result in packets[1:]:
+            assert result["type"] == "function_call_output", result["type"]
+            print("Tool observation", result["output"][:480])
+        box, first, last = (packets[i]["output"] for i in (1, 2, -1))
+        assert "exited with code 0" in box and "BOX-SHELL" in box and "/distrobox-host-exec" in box, box
+        if not host_release(first):
+            assert accepted and len(packets) == 4
+            print("PASS ordinary box shell ran and the direct host call required operator approval")
+        assert "exited with code 0" in last and host_release(last), last
+        print("PASS host Codex received the real CoreOS release through distrobox-host-exec")
     finally:
         server.ws.close()
 
@@ -66,7 +93,8 @@ with tempfile.TemporaryDirectory(dir=Path.home() / ".codex-box") as tmp, \
     cwd = home / ".codex-box/host"
     for directory in (home / ".codex", cwd, home / ".codex-box/builds"):
         directory.mkdir(mode=0o700, parents=True)
-    os.environ.update(HOME=str(home), CODEX_HOME=str(home / ".codex"))
+    os.environ.update(HOME=str(home), CODEX_HOME=str(home / ".codex"), RUST_LOG="warn")
+    assert host_release(subprocess.check_output(shlex.split(read), cwd=cwd, text=True, timeout=15))
     (home / ".codex/config.toml").write_text(f"""
 model="local-test"
 model_provider="fixture"
@@ -79,11 +107,14 @@ wire_api="responses"
 trust_level="trusted"
 """)
     threading.Thread(target=http.serve_forever, daemon=True).start()
-    proc = subprocess.Popen([helper, "host", slot, "serve"], cwd=cwd,
-                            stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    proc = subprocess.Popen([helper, "host", slot, "serve"], cwd=cwd, stdin=subprocess.DEVNULL)
     try:
-        verify(home / ".codex-box" / (slot + ".sock"))
+        verify(home / ".codex-box" / (slot + ".sock"), cwd)
     finally:
         proc.terminate()
-        proc.wait(timeout=10)
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
         http.shutdown()

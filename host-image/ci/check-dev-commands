@@ -14,7 +14,54 @@ codex-box run git fetch --quiet --depth=1 https://github.com/oso-gato/fedora-dev
 codex-box run git checkout --quiet --detach FETCH_HEAD
 [[ $(codex-box run git rev-parse HEAD) == "$dev_revision" ]]
 echo "PASS Git in the host box checked out Fedora Dev $dev_revision in the shared directory"
+# Temporary rehearsal of the Fedora Dev candidate. No change to either main.
+codex-box run git apply --unidiff-zero - <<'DEV_CHANGES'
+diff --git a/run.sh b/run.sh
+index c4dfc29e3af40aaa0f1e0954b4391b869b711f3b..6bf7904a8ea106722a70a1757f98a0eb8e10fdb7 100755
+--- a/run.sh
++++ b/run.sh
+@@ -269 +269,6 @@ tty=()
+-if [[ -t 0 && -t 1 ]]; then tty=(-it); fi
++if [[ -t 0 && -t 1 && ( ${1:-} != run || -t 2 ) ]]; then
++    tty=(-it)
++elif [[ ${1:-} == run ]]; then
++    # Forward stdin across both containers. A PTY would merge stderr into stdout.
++    tty=(-i)
++fi
+diff --git a/tests/commands.sh b/tests/commands.sh
+new file mode 100755
+index 0000000000000000000000000000000000000000..7c1b0210435cc9fdb0b0ba955c5851ef9c348604
+--- /dev/null
++++ b/tests/commands.sh
+@@ -0,0 +1,21 @@
++#!/usr/bin/env bash
++# Run after ./run.sh smoke on a bootstrapped machine. No model or login needed.
++set -euo pipefail
++cd "$(dirname "$(realpath "$0")")/.."
++podman container exists fedora-dev || { echo 'Run ./run.sh smoke first.' >&2; exit 1; }
++tmp=$(mktemp -d)
++trap 'rm -rf -- "$tmp"' EXIT
++
++# shellcheck disable=SC2016 # Pass syntax literally through both container boundaries.
++args=('two words' '' '*' '$(false)' --help $'line\nbreak')
++head -c 262144 /dev/urandom | tee "$tmp/expected" | ./run.sh run cat > "$tmp/output"
++cmp "$tmp/expected" "$tmp/output"
++printf '%s\0' "${args[@]}" > "$tmp/expected"
++./run.sh run /usr/bin/printf '%s\0' "${args[@]}" > "$tmp/output"
++cmp "$tmp/expected" "$tmp/output"
++rc=0
++./run.sh run sh -c 'echo output; echo error >&2; exit 37' > "$tmp/out" 2> "$tmp/err" || rc=$?
++[[ $rc == 37 && $(cat "$tmp/out") == output && $(cat "$tmp/err") == error ]]
++[[ $(./run.sh run id -un) == dev ]]
++[[ $(./run.sh run host-check selinux) == Enforcing ]]
++echo 'PASS VPS shell through Fedora Dev into its box, 256 KiB pipe, arguments, streams, exit 37 and SELinux reply'
+DEV_CHANGES
+sha256sum --check - <<'DEV_INPUTS'
+36d27e3a59b533175941a3c855978276ce8cc1be7a52c816907dc46eba9712b1  run.sh
+976fc0c0bf07c1296196cf6c91cfcefc3b6f685ce139d4082e96a67a47d7c48b  tests/commands.sh
+DEV_INPUTS
 ./run.sh smoke
+bash tests/commands.sh
 ./run.sh run sh -ec '
     test "$(id -un)" = dev
     test -s /run/codex-box-dev.md

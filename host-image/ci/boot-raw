@@ -69,7 +69,9 @@ launch() {
     pid=$!
 }
 ssh_lab() {
-    ssh -F /dev/null -T -i key -p "$port" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=5 \
+    local tty=-T
+    if [[ ${1:-} == tty ]]; then tty=-tt; shift; fi
+    ssh -F /dev/null "$tty" -i key -p "$port" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=5 \
         -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$lab/known_hosts" core@127.0.0.1 "$@"
 }
 wait_boot() {
@@ -204,7 +206,8 @@ echo "PASS shell shortcut followed the real refresh from $before to $after"
 REFRESH
     ssh_lab bash -seu < "$ci/check-commands"
     # Record a failure but still exercise the independent offline host tests.
-    if ! ssh_lab bash -seu < "$ci/check-dev-commands"; then
+    if ! ssh_lab bash -seu < "$ci/check-dev-commands" ||
+        ! ssh_lab tty "cd fedora-dev && ./run.sh run sh -ec 'test -t 0; test -t 1; test -t 2; echo PASS-nested-Dev-tty'" </dev/null; then
         echo 'Fedora Dev command test failed' >&2
         touch dev-failed
     fi
@@ -219,8 +222,8 @@ ssh_lab 'sudo sha256sum --check --quiet -' <native-files.sha256
 [[ $(ssh_lab /usr/local/bin/codex-box image) == "$first_agent" ]]
 echo 'PASS native.ign files and codex-box unchanged after a cold boot without Ignition input'
 if [[ ${VPS_TEST_COMMANDS:-} == 1 ]]; then
-    # Outbound access is disabled. A loopback fixture requests one read
-    # under the actual host conversation policy, without granting approval.
+    # Outbound access is disabled. Exercise the installed conversation
+    # policy, including a simulated one-time decision on a fixed test read.
     {
         cat "$repo/tests/local_model.py"
         sed '/^from local_model import LocalModel$/d' "$ci/check-codex.py"

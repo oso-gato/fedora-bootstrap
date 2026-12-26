@@ -52,7 +52,7 @@ echo 'PASS agent returned the real CoreOS release, core user, SELinux state and 
 codex-box run sh -ec 'distrobox-export --bin "$(command -v codex)" --export-path "$1"' sh "$scratch/bin"
 test -x "$scratch/bin/codex"
 grep -Fxq "# name: $slot" "$scratch/bin/codex"
-[[ $("$scratch/bin/codex" --version) == "$version" ]]
+[[ $(PATH="$scratch/bin:$PATH" codex --version) == "$version" ]]
 echo "PASS native distrobox-export created a working local codex command for $slot"
 codex() { codex-box run codex "$@"; }
 [[ $(codex --version) == "$version" ]]

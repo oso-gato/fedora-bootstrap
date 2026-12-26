@@ -19,6 +19,7 @@ run=(podman run --rm --pull=never --network=none --read-only --cap-drop=all loca
 read -r box _ < "$HOME/.codex-box/current"
 [[ $box == codex-box || $box == codex-box-next ]]
 [[ $(podman container inspect --format '{{ index .Config.Labels "io.codex-box.role" }}' "$box") == host ]]
-podman exec "$box" sh -ec 'command -v codex && codex --version'
+# Even --version initializes CLI scratch files in the shared home.
+podman exec --user "$(id -u):$(id -g)" "$box" sh -ec 'test "$(id -un)" = core && command -v codex && codex --version'
 echo 'PASS Fedora Distrobox RPM in rootless tools image, matching private scripts, Codex inside agent, no host layer'
 } </dev/null

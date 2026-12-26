@@ -28,7 +28,9 @@ class LocalModel(BaseHTTPRequestHandler):
             item = dict(type="function_call", id="fc_" + uid, call_id="call_" + uid,
                         name="exec_command", arguments="")
             send("response.output_item.added", item=item, output_index=0)
-            item["arguments"] = json.dumps(dict(cmd=command, yield_time_ms=20000, login=False))
+            if isinstance(command, str):
+                command = dict(cmd=command, yield_time_ms=20000, login=False)
+            item["arguments"] = json.dumps(command)
             send("response.function_call_arguments.delta", item_id=item["id"],
                  output_index=0, delta=item["arguments"])
             send("response.output_item.done", item=item, output_index=0)
