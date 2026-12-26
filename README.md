@@ -397,8 +397,12 @@ as `core`, before the switch to the custom image.
 Its outer Podman container has Distrobox and a private Podman engine.
 Inside it, the `dev` user runs a second, nested `codex-box`.
 
-Only the [agent images](Containerfile) install the Codex CLI. Each box
-has its own OpenAI login and session state. Dev has no access to the
+Only the [agent images](Containerfile) install the Codex CLI. The
+[installer](install-codex.sh) checks Fedora first. The verified build used
+OpenAI's release archive and checked its SHA-256. Inside either box,
+`cat /usr/local/share/codex-source` shows the source used for that build.
+
+Each box has its own OpenAI login and session state. Dev has no access to the
 host Podman socket or the host agent's home. The host login command
 is below. For Dev, use `./run.sh login --device-auth` from the Fedora Dev
 checkout after its smoke test passes.
@@ -440,6 +444,55 @@ checks the active attempt and Git revision before routing each result
 back to its original conversation. Reviews and continuations can consume
 Codex usage. See
 [checks and recovery](CHECKS.md).
+
+## Run a command through Distrobox
+
+From the operator's SSH shell, use `codex-box run COMMAND [ARG ...]`.
+It enters the active box and runs the program directly. No model call or
+OpenAI login is needed for ordinary shell commands. `codex-box exec` still
+calls Codex's own `exec` command.
+
+```sh
+cd "$HOME"
+codex-box run git --version
+printf '%s\n' 'two words' | codex-box run cat
+codex-box run distrobox-host-exec getenforce
+```
+
+Git and `cat` run inside the box. The last command goes through the box
+and back to CoreOS to read its SELinux mode. Use a shared directory under
+`$HOME` for relative paths. The program receives the arguments and standard
+input from your shell and returns its output and exit status.
+
+For a shell **inside the host box**, run `codex-box run bash`. There,
+`distrobox-host-exec podman ps` lists the operator's host containers.
+Host commands run as the operator. Dev has its own nested box. From
+a Fedora Dev shell, `codex-box run host-check selinux` requests a VPS
+check through the [validation service](CHECKS.md).
+
+**Inside a Codex conversation**, the sandbox can block access to the
+operator's session bus. The host agent can request one-time approval
+for the exact command. Check the command before approving it. In the
+[VM test](host-image/VALIDATION.md#distrobox-commands), the first host
+read returned 127 with empty output. The same read returned the CoreOS
+release after one approval.
+
+For a bare `codex` command in the current Bash session, use
+
+```bash
+codex() { codex-box run codex "$@"; }
+codex --version
+```
+
+The function starts the regular CLI in your current shared directory
+and follows the active container after a refresh. You can keep the
+function in your own `~/.bashrc` across SSH logins. Bootstrap leaves your
+shell startup files alone. Use `codex-box session ops` for a conversation
+that reconnects across devices.
+
+[Distrobox's native export](host-image/ci/check-commands) also works.
+It creates an executable for one specific box. After a refresh that
+name can point to the old box. Use the function above for daily use.
 
 ## Check setup progress
 

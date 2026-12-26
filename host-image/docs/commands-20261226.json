@@ -1,0 +1,104 @@
+{
+  "scope": "Distrobox commands on disposable KVM guests, no VPS deployment",
+  "jobs": {
+    "raw-cloud": {
+      "completed_at": "2026-12-26T09:45:38Z",
+      "conclusion": "success",
+      "head_branch": "codex/coreos-vps-build-20261225",
+      "head_sha": "c70896994593a4f7d653725fa8c2db066282266b",
+      "html_url": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/51928785365/job/160552791085",
+      "id": 160552791085,
+      "name": "raw-cloud",
+      "started_at": "2026-12-26T09:33:16Z",
+      "status": "completed"
+    },
+    "raw-native": {
+      "completed_at": "2026-12-26T09:45:06Z",
+      "conclusion": "success",
+      "head_branch": "codex/coreos-vps-build-20261225",
+      "head_sha": "c70896994593a4f7d653725fa8c2db066282266b",
+      "html_url": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/51928785365/job/160552790676",
+      "id": 160552790676,
+      "name": "raw-native",
+      "started_at": "2026-12-26T09:33:16Z",
+      "status": "completed"
+    }
+  },
+  "guest": {
+    "vcpu": 4,
+    "memory_mib": 16384,
+    "raw_disk_bytes": 200000000000,
+    "selinux": "Enforcing"
+  },
+  "image_manifest": "sha256:ce917c5592e11c096712a6a6e28befe870639ae22aadeb28d8d67f23f1151f16",
+  "packages": {
+    "tools": "distrobox-1.8.2.6-1.fc45.noarch",
+    "host": "podman-6.2.1-1.fc45.x86_64",
+    "agent": "codex-cli 0.180.0",
+    "agent_source": "https://github.com/openai/codex/releases/download/rust-v0.180.0/codex-x86_64-unknown-linux-musl.tar.gz",
+    "agent_archive_sha256": "5e71d014a798f154f0bf569f7b3b580b6506ddc3981fadbe8c7947c9bb8ea008"
+  },
+  "dev": {
+    "base": "bf163b920bba50007b3750b99db439e7be20fa25",
+    "local_revision": "dda44b64d0e4d91eba5994ec6502de253ae8aed0",
+    "launcher_sha256": "36d27e3a59b533175941a3c855978276ce8cc1be7a52c816907dc46eba9712b1",
+    "test_sha256": "976fc0c0bf07c1296196cf6c91cfcefc3b6f685ce139d4082e96a67a47d7c48b",
+    "method": "The test guest applied only run.sh and tests/commands.sh to the named public base. Both files were checked by SHA-256 before the smoke test.",
+    "base_test_url": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/51925413400/job/160542156154",
+    "base_test_scope": "Upstream Fedora Dev passed the nested checks in this earlier job. Its later Codex test stopped at the unapproved host call and the job failed."
+  },
+  "host": {
+    "stages": [
+      "stock",
+      "custom",
+      "rollback"
+    ],
+    "slots": [
+      "codex-box",
+      "codex-box-next"
+    ],
+    "tests": [
+      "operator UID",
+      "real host OS, SELinux and Podman identity",
+      "native export on PATH",
+      "refresh-aware Bash function",
+      "literal arguments",
+      "shared cwd with spaces",
+      "binary stdin",
+      "separate stdout and stderr",
+      "exit status 37",
+      "SSH terminal descriptors"
+    ]
+  },
+  "session": {
+    "method": "Real Codex server with a loopback test responder and temporary home",
+    "one_time_decisions": 1,
+    "tool_exit_codes": [
+      0,
+      127,
+      0
+    ],
+    "instructions_received": true,
+    "command": "distrobox-host-exec cat /etc/os-release",
+    "observations": [
+      "normal command inside the box",
+      "host read without approval",
+      "host read with simulated one-time approval"
+    ]
+  },
+  "nested": [
+    "PASS VPS shell through Fedora Dev into its box, 256 KiB pipe, arguments, streams, exit 37 and SELinux reply",
+    "PASS nested Dev box commands, pipe and failure status, host checks over the mailbox, no VPS bus or Podman socket",
+    "PASS-nested-Dev-tty"
+  ],
+  "limits": [
+    "No live OpenAI account or generated model response.",
+    "No production host, SSH endpoint, tailnet or published OS release was changed."
+  ],
+  "local_checks": [
+    "CoreOS and Cloud setup, Ignition assets, installer and package policy",
+    "Mock host and nested launcher lifecycle including stale refresh with piped input",
+    "Real Codex 0.180.0, loopback responder, PTY, resize, restart and handoff correction with no production accounts",
+    "Bubblewrap tree isolation, reclamation and exchange service regression tests"
+  ]
+}

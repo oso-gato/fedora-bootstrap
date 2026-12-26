@@ -5,6 +5,40 @@ agent, development handoff and rollback. These tests cover the additional
 VPS packages, access policy, update verification and recovery. No production
 tailnet, VPS disk, Strix machine, registry package or release was modified.
 
+## Distrobox commands
+
+The [command test record](docs/commands-20261226.json) identifies the
+two builds, test revisions and package sources. The lab used rootless
+Podman, SELinux enforcing and the same verified CoreOS image as the
+guided installation. The temporary test workflow did not publish an image.
+
+| Path | Verified result |
+|---|---|
+| [SSH to the host box and back](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51928785365/job/160552791085) | The terminal reached the box and returned to the host. On stock CoreOS, the custom image and the restored stock deployment, the host OS, user, SELinux mode and Podman container ID matched direct observations. |
+| [Local commands and exports](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51928785365/job/160552790676) | Quoted and empty arguments, a shared directory with spaces, a binary pipe, separate output and error streams and exit code 37 survived both directions. A native export worked on the shell search path. The Bash function selected the new box after a real refresh. |
+| [Codex conversation](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51928785365/job/160552790676) | The installed host instructions reached the first turn. The server ran a box command successfully. An unapproved host read returned 127 without output. The identical read returned the CoreOS release after a simulated operator accepted that one command. |
+| [Nested Fedora Dev](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51928785365/job/160552790676) | The operator passed a 256 KiB binary stream through both containers without a byte changing. Arguments, separate streams, exit code 37, a real SSH terminal, a reusable build tree and real host checks passed. Dev had no VPS bus or Podman socket. |
+
+The host agent test used a temporary home and no OpenAI credentials.
+A local responder supplied the tool calls. The installed Codex server ran
+them and the guest supplied the actual OS release. The only simulated
+approval covered that one read in the offline VM. Bootstrap does not
+install the test driver or automatically approve commands.
+
+Earlier tests caught a file bind mount rejected by the nested builder
+and a test that typed into the terminal before the login helper had
+released it. The builder now copies the public installer into the
+temporary image and removes it before committing. The login test waits
+for the Bash prompt. The CLI probe runs as the operator so it cannot
+create root-owned scratch files in that user's profile.
+
+To repeat the tests, follow [Reproduce](#reproduce). Set
+`VPS_TEST_COMMANDS=1` for the additional raw guest refresh, nested Dev and
+Codex tests. The [exact paired test](https://github.com/oso-gato/fedora-bootstrap/blob/c70896994593a4f7d653725fa8c2db066282266b/host-image/ci/check-dev-commands)
+applies the two Fedora Dev runtime and test files by checksum in a throwaway
+guest. For the matching Dev checkout, run `./run.sh smoke` and
+`bash tests/commands.sh` from the operator's shell.
+
 ## Guided SSH setup
 
 The [26 December test record](docs/login-20261226.json) lists the script,
