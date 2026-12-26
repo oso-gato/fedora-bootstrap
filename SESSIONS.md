@@ -1,11 +1,11 @@
 # Keep working across devices
 
 Use Ghostty on the Mac or Prompt 3 on iPhone, iPad or Mac. Both connect
-over SSH. The VPS and Dev need no monitor, desktop, GPU, Mosh or Ghostty
+over SSH. Neither host nor Dev needs a monitor, desktop, GPU, Mosh or Ghostty
 installation. Codex draws directly into the connecting terminal. Use the
 same conversation name from each device.
 
-| In an SSH terminal on the VPS | What opens |
+| In an SSH terminal on the VPS or Noir | What opens |
 |---|---|
 | `codex-box` | The host conversation named `main` |
 | `codex-box session ops` | A separate administration conversation |
@@ -57,6 +57,13 @@ the [Codex app-server API](https://github.com/openai/codex/tree/rust-v0.177.4/co
 and its experimental queue. A fresh server resumes all registered threads
 by UUID during an image refresh. Reconnecting does not resubmit an old
 prompt or consume a new model turn.
+
+Restoring a thread keeps its identity. It can also keep its original model
+provider. If a custom check stays at `review-notified` after an account or
+provider change, open `codex-box session reviews` and check the sign-in
+and request. A notification confirms delivery to the conversation. A
+[reply with evidence](CHECKS.md) confirms that the check actually ran.
+Do not repeat a host action until you know what completed.
 
 An idle conversation can later show `notLoaded` in the sessions list.
 Codex has released it from memory. Its registration and history remain.

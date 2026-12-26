@@ -3,6 +3,111 @@
 These tests use disposable systems. Agent handoff exercises use scripted
 model responses. No Hostinger instance or production tailnet was used.
 
+## Guided setup on the VPS and Noir
+
+See [current boot evidence](host-image/VALIDATION.md#two-coreos-profiles)
+for release candidates, signatures and the difference between VM tests
+and a real installation.
+
+### End-to-end result, 26 December 2026
+
+The [VPS](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51998288261/job/160772679517)
+and [Noir](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51998288261/job/160772679511)
+passed on the same Bootstrap commit. Each machine started its own
+rootless host `codex-box` and a separate one nested inside Fedora Dev.
+The test used the real Codex CLI and local scripted model responses.
+Only the disposable guests used test credentials.
+
+After setup and a further reboot, the [test](host-image/ci/check-handoff)
+required the original `reviews` thread to receive each custom request.
+The test client closed its chat connection after submitting the task.
+The watcher had to return each result to the originating Dev thread
+and work had to continue there.
+
+| Attempt | Host observation | What happened next |
+|---|---|---|
+| 1 | The candidate claimed AArch64. The host measured x86-64. | Dev corrected the architecture and rebuilt. |
+| 2 | The candidate claimed kernel major 0. The host measured 7. | Dev corrected the kernel version and rebuilt. |
+| 3 | Both fields matched the host. | The review passed. Dev submitted a standard SELinux check. |
+| 4 | The host reported `Enforcing`. | Dev retained the accepted file and verified its SHA-256. |
+
+The [record](host-image/docs/verification-20261226.json) contains the
+four request IDs per machine, both pairs of test threads and the identical
+final artifact hash. Each role reused its own temporary directory.
+The [receipt checks](tests/paired.py) required the original source revision,
+matching request hashes, exactly one completed notification per request
+and removal of both build trees. The VPS then rolled back to stock CoreOS.
+Its original Tailscale identity and both host conversations survived. Dev
+received a new validation from that recovered host.
+
+### Additional tests and earlier trials
+
+- [Routed VPS, KVM 4](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51990133967/job/160746230764)
+  used Cloud 44 with SELinux disabled and a 200 GB virtual disk. The
+  approved installation checked the disk and key again in enforcing RAM
+  recovery. It installed without a second erase prompt. Tailscale resumed
+  after deferral. A real private SSH login triggered the switch. The
+  client disconnected while the staging process was active. The host
+  booted the verified image and offered Codex device sign-in. A second
+  interrupted login resumed with an inert test credential. Rolling back
+  kept the node identity and the two original conversation IDs.
+- [Noir, two NVMe drives](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51988155881/job/160739945216)
+  rejected a wrong disk serial, installed from a Fedora live ISO and
+  preserved the marker on the separate drive. UEFI startup, six Cockpit
+  pages, the host box, nested Dev, a real agent refresh and private SSH
+  passed. The VM passed `noir-check --image` and correctly failed the
+  physical-device checks.
+- [Session tests](tests/live-sessions.py) exercised the real local CLI and
+  terminal resizing, cold restart, queue replay and partial initialization
+  with no duplicate messages. [The interrupted handoff](tests/cycle.py)
+  initialized `main` and `reviews`, restarted both servers while the
+  failure was pending, delivered it to the same Dev conversation, then
+  accepted the correction. It confirmed the same scratch directory was
+  reused and removed and the source checkout stayed clean.
+- [The Mac helper tests](tests/connect.py) passed on a hosted
+  [Apple silicon Mac](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51993434016/job/160756759353)
+  with macOS 15.8.3 and OpenSSH 9.9p2 and on a [second Apple silicon
+  Mac](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51995870494/job/160764469617)
+  with macOS 26.7.3 and OpenSSH 10.5p1. Both used Bash 3.2.57 and zsh 5.9.
+  Both shells ran the README paste and rejected changed contents before
+  connecting.
+  OpenSSH parsed the actual options with `-G`. Simulated peers exercised
+  deferral, invalid private addresses, refusal, retry limits and success.
+  Both Macs prepared private Noir Ignition with disposable keys. The newer
+  Mac also tested the complete folder preparation and refusal paths. The
+  [KVM helper test](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51989697246/job/160745274953)
+  used Linux and real SSH over an isolated tailnet. These tests excluded
+  Ghostty, Prompt or an operator device.
+- A [Noir trial](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51991970989/job/160752524222)
+  encountered a refused connection downloading Codex after the disk test.
+  The shared installer now retries its two read-only HTTPS downloads
+  within time and attempt limits. A local HTTPS server exercised the
+  actual curl options with a refused connection, HTTP 503 and a truncated
+  response. The next response matched byte for byte. A continuing outage
+  failed after five attempts without accepting a file. The [package
+  tests](tests/packages.sh) still rejected bad digests and versions.
+- The Noir Ignition generator was also tested locally against all three
+  public SSH keys available from `oso-gato`. Each generated file held
+  exactly one matching key and mode 0600. Cancellation produced no file.
+  All trial files were discarded. No personal key was used to boot a VM.
+  The media command produced the same configuration, kept the original
+  disk bytes and refused a missing bundle, changed image, redirected
+  installer path and a second write.
+- [Provisioning retries](tests/firstboot.sh) run in an isolated root
+  with no network, system bus or drives. The first agent build failed
+  twice and succeeded on the third attempt without rebuilding the tools.
+  The test intercepted both delays. Permanent failures stopped after
+  three attempts. Inactive user services and an invalid ID mapping
+  also prevented a false completion marker.
+- In an [earlier integration test](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51995180549/job/160762740053)
+  Noir booted twice, retained both session IDs and accepted a standard
+  request. A custom review then timed out. In a separate offline test,
+  a thread created with the default provider continued trying that
+  provider after the server switched to a local one. The [boot lab](host-image/ci/test-tailnet)
+  now selects the local provider before first sign-in and keeps it
+  for that entire conversation. This is confined to disposable guests.
+  Installed systems use the operator's Codex account.
+
 ## KVM 4 profile
 
 The [guided SSH setup test](host-image/VALIDATION.md#guided-ssh-setup)
@@ -10,13 +115,13 @@ exercised the automatic installer prompt, reboot after a confirmed write,
 Tailscale enrollment, deferral and resumption, quiet subsequent logins
 and Distrobox placement on both installation paths.
 
-The [current root block](host-image/VALIDATION.md#github-key-selection-and-tailscale-enrollment)
+The [earlier root block](host-image/VALIDATION.md#github-key-selection-and-tailscale-enrollment)
 selects one GitHub key by fingerprint. Both Ignition files passed validation
 on Fedora Cloud 44. The VM used a disposable key for actual boots.
 The [earlier RAW disk and browser results](host-image/VALIDATION.md#kvm-4-verification)
 cover a blank disk, the full host Ignition configuration and the manual
 public key path on Cloud 44 with DHCP and static IPv4. The combined
-login and local forward from stage 5 also passed an independent OpenSSH
+login and local forward in that version also passed an independent OpenSSH
 test against an isolated loopback HTTP service. No provider console or
 personal account was used. The release and provider limits still apply.
 

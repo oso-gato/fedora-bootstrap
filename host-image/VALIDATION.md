@@ -5,6 +5,73 @@ agent, development handoff and rollback. These tests cover the additional
 VPS packages, access policy, update verification and recovery. No production
 tailnet, VPS disk, Strix machine, registry package or release was modified.
 
+## Two CoreOS profiles
+
+The [inventory](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51983066063)
+used Fedora's signed x86-64 CoreOS Stable `45.20261201.3.2` with kernel
+`7.3.6-300.fc45.x86_64`. The base already contained the signed AMD GPU,
+XDNA, Realtek and MediaTek kernel drivers. Noir adds the missing wireless
+userspace and MediaTek firmware. Neither installed OS receives local RPM
+layers. The two update channels are separate.
+
+### Booted candidates, 26 December 2026
+
+Both profiles passed the [same build](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51998288261)
+from [`e1a9ce0`](https://github.com/oso-gato/fedora-bootstrap/tree/e1a9ce07188aa708e246c2225c15724615b933cc).
+Both used Fedora's signed Tailscale RPM, private Cockpit and enforcing
+SELinux. All six console views opened over private SSH. The VM tests
+ran Codex CLI 0.180.0 in both roles with the public [Dev launcher](https://github.com/oso-gato/fedora-dev/tree/bf163b920bba50007b3750b99db439e7be20fa25).
+
+| Candidate | What passed |
+|---|---|
+| [VPS](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51998288261/job/160772679517) | One disk confirmation from Fedora Cloud, RAM recovery, stock install, private SSH, automatic image switch and reconnect, interrupted Codex login, both conversations, nested Dev and rollback on the same disk |
+| [Noir](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51998288261/job/160772679511) | Media preparation, live UEFI installation, wrong-serial refusal, second-drive marker intact, exact RAW manifest, driver and firmware checks, real agent refresh, two cold boots and nested Dev |
+| [Repeated validation](../VALIDATION.md#end-to-end-result-26-december-2026) | On both custom images the original host reviewer handled three requests, Dev received all four results and the accepted artifact hash matched across machines |
+
+The [verification record](docs/verification-20261226.json) gives the
+booted manifests, package samples, disk and ZIP hashes, download links,
+expiry times and handoff receipts. GitHub lists 9 January 2027 as the
+expiry date. A GitHub sign-in may be required. **These are lab builds.**
+Neither signed production channel was advanced. Use only a signed
+`main` release for installation.
+
+An [independent download check](https://github.com/oso-gato/fedora-bootstrap/actions/runs/52001255404)
+fetched all three original archives on separate workers and checked
+their sizes and SHA-256 values. The [VPS](https://github.com/oso-gato/fedora-bootstrap/actions/runs/52001255404/job/160781789209)
+and [Noir](https://github.com/oso-gato/fedora-bootstrap/actions/runs/52001255404/job/160781789550)
+archives each passed the [OCI verifier](ci/verify-archive.py) for 307
+blobs, 306 layers, platform, host profile, source revision and exact booted
+manifest. The [metal download](https://github.com/oso-gato/fedora-bootstrap/actions/runs/52001255404/job/160781789499)
+matched both the compressed file and the original 10 GiB disk before
+personalization. The preparation command correctly refused to turn this
+unsigned test archive into installation media.
+
+### Installer and recovery
+
+| Experiment | Result |
+|---|---|
+| [Guided installation with a routed /32](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51990133967/job/160746230764) | Four vCPUs, 16 GiB RAM, a single 200 GB disk, Fedora Cloud 44 with SELinux off. The README key selector used GitHub in plan mode. An ephemeral key was used for actual boots. Cancelling the separate manual path returned to Cloud. Guided mode then required one exact disk authorization. |
+| [Private switch and rollback](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51990133967/job/160746230764) | An unreachable registry and a wrong profile were refused. A signed guest registry supplied the exact tested image. A deliberate SSH disconnection during staging did not interrupt the switch. Native Tailscale kept the same node ID, address and public key. Device sign-in resumed after interruption. A rollback reached the original stock digest and restored the VPN container and Zincati without immediately switching back. |
+| [DHCP and automatic SSH reconnection](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51989697246/job/160745274953) | The Mac-compatible helper ran under Linux with a real OpenSSH client. It kept the installed host key while moving to the private peer, triggered the signed switch, followed the reboot and reached the Codex device prompt. Nested Dev requested fresh checks on stock, custom and recovered stock. This VPS job passed. Its separate Noir job encountered a test profile permissions issue. |
+| [macOS 15](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51993434016/job/160756759353) and [macOS 26](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51995870494/job/160764469617) | Bash and zsh passed the README paste, integrity and reconnection scenarios on Apple silicon. OpenSSH parsed the flags using simulated peer responses. Each Mac generated an Ignition file with one disposable key. macOS 26 also exercised the complete Noir media command. |
+| [Two-disk installer](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51988155881/job/160739945216) | The official Fedora live ISO booted with UEFI and two virtual NVMe disks. A 4 TB data disk was enumerated before the 200 GB system drive. The installer rejected the wrong serial before writing and accepted the correct system disk. A 1 MiB marker on the data drive was unchanged. The system disk was then booted under UEFI with a virtio disk controller. |
+| [Noir first boot and cold starts](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51988155881/job/160739945216) | The disk grew to the expected size. Enforcing SELinux, native Tailscale, private SSH, six authenticated Cockpit views, the host agent, nested Fedora Dev, automatic management and review initialization and stable thread IDs passed. A VM correctly failed the physical hardware check. |
+
+### Test boundaries
+
+The lab used Fedora signatures for stock inputs. Its private registry and
+RAW checksum used **ephemeral lab signing keys**. Only disposable copies
+of the verification helpers referenced those keys. Production scripts
+require the exact GitHub Actions identity on `main` and a matching
+profile for OCI. The test archives cannot meet the production checks.
+
+The lab included a real CLI, Distrobox, Podman, OpenSSH and two Tailscale
+peers on an isolated coordinator. It used a dummy login and scripted local
+responses. There was no personal OpenAI authorization, live tailnet or
+provider console test. Physical boot, Secure Boot, link speeds and
+accelerator workloads on Noir remain unverified. The records below describe
+prior builds and are retained for reproducibility.
+
 ## Distrobox commands
 
 The [command test record](docs/commands-20261226.json) identifies the
@@ -338,8 +405,14 @@ address with a /32 mask. `VPS_TEST_BROWSER=1` runs the
 [browser checks](ci/cockpit-browser.py). `VPS_TEST_OFFLINE_GATE=1`
 exercises the signed-release commands while the guest has no public
 network. The guest clones `main` by default. For a test branch, set
-`VPS_TEST_REF` to its name and keep its tip fixed until the guest has
-cloned it. The guest verifies the fetched commit against the runner.
+`VPS_TEST_REF` to its name. The guest fetches and verifies the exact runner revision.
+Set `VPS_GUIDED=1` to exercise the signed lab registry. Use
+`VPS_TEST_DROP=1` to disconnect the SSH client during staging or
+`VPS_TEST_CONNECT=1` to run the reconnect helper. The two modes exercise
+different client behavior. `VPS_TEST_COMMANDS=1` adds real nested Dev
+requests on stock, custom and recovered CoreOS. No personal account is
+required. The isolated Noir boot uses `VPS_TEST_HANDOFF=1` to run the
+paired lab with the two locally scripted responders.
 
 ## Release checks
 
