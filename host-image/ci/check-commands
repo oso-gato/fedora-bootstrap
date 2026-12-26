@@ -15,6 +15,7 @@ version=$(codex-box --version)
 [[ $version == 'codex-cli '* ]]
 [[ $(codex-box run printenv CONTAINER_ID) == "$slot" ]]
 codex-box run test -f /run/.containerenv
+codex-box run test ! -e /tmp/install-codex.sh
 [[ $(codex-box run id -u) == "$(id -u)" ]]
 echo "PASS host shell entered the active agent $slot as the operator"
 

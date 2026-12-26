@@ -203,7 +203,11 @@ echo "PASS shell shortcut followed the real refresh from $before to $after"
 } </dev/null
 REFRESH
     ssh_lab bash -seu < "$ci/check-commands"
-    ssh_lab bash -seu < "$ci/check-dev-commands"
+    # Record a failure but still exercise the independent offline host tests.
+    if ! ssh_lab bash -seu < "$ci/check-dev-commands"; then
+        echo 'Fedora Dev command test failed' >&2
+        touch dev-failed
+    fi
 fi
 first_agent=$(ssh_lab /usr/local/bin/codex-box image)
 [[ $first_agent =~ ^(sha256:)?[a-f0-9]{64}$ ]]
@@ -214,6 +218,14 @@ wait_boot
 ssh_lab 'sudo sha256sum --check --quiet -' <native-files.sha256
 [[ $(ssh_lab /usr/local/bin/codex-box image) == "$first_agent" ]]
 echo 'PASS native.ign files and codex-box unchanged after a cold boot without Ignition input'
+if [[ ${VPS_TEST_COMMANDS:-} == 1 ]]; then
+    # Outbound access is disabled. A loopback fixture requests one read
+    # under the actual host conversation policy, without granting approval.
+    {
+        cat "$repo/tests/local_model.py"
+        sed '/^from local_model import LocalModel$/d' "$ci/check-codex.py"
+    } | ssh_lab 'test "$(hostname)" = raw-vps && codex-box run python3 -Bu -'
+fi
 # shellcheck disable=SC1091
 source "$ci/test-tailnet"
 start_tailnet
@@ -227,4 +239,4 @@ private_login persisted
 ssh_lab 'test "$(hostname)" = raw-vps && test ! -f /boot/ignition.firstboot && ! grep -Fqw ignition.firstboot /proc/cmdline'
 [[ $(ssh_lab /usr/local/bin/codex-box image) == "$first_agent" ]]
 echo 'PASS second cold boot without Ignition input, existing keys and native private SSH'
-[[ ! -e browser-failed ]] || exit 1
+[[ ! -e browser-failed && ! -e dev-failed ]] || exit 1

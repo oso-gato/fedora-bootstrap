@@ -59,6 +59,9 @@ try:
     elif mode == "existing":
         wait(b"ssh core@100.")
     if mode != "install":
+        # The login helper can still own the tty after its final message.
+        # Wait for the unprivileged Bash prompt before sending shell input.
+        wait(b"$ ")
         # Never accept the command's terminal echo as a successful shell.
         send("printf 'SHELL-%s\\n' READY; exit")
         wait(b"SHELL-READY")

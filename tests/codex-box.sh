@@ -45,7 +45,10 @@ case "${0##*/}:$1" in
         inspect) cat "$HOME/${tag##*:}.image";;
         rm) rm "$HOME/${tag##*:}.image";;
       esac ;;
-    codex-box-build:*) [[ ! -f $HOME/bad-build ]] || exit 43; echo true > "$HOME/${1##*:}.image" ;;
+    codex-box-build:*)
+        if [[ -e $HOME/consume-input ]]; then cat >/dev/null; fi
+        [[ ! -f $HOME/bad-build ]] || exit 43
+        echo true > "$HOME/${1##*:}.image" ;;
     distrobox:create) echo "${CODEX_BOX_ROLE:-host}" > "$HOME/$5" ;;
     distrobox:enter)
         if [[ ${2:-} == --no-tty && ${4:-} == -- && ${5:-} == /bin/* ]]; then
@@ -103,6 +106,16 @@ test "$(codex-box image)" = abc123
     grep -Fq "distrobox enter --no-tty codex-box -- stderr-probe in $PWD" "$HOME/log"
 )
 echo 'PASS command arguments, cwd, streams, status, shared refresh lock and terminal selection'
+pipehome=$root/pipe
+mkdir -p "$pipehome/.codex-box"
+echo 'codex-box 1999-01-01 2' > "$pipehome/.codex-box/current"
+echo host > "$pipehome/codex-box"
+touch "$pipehome/consume-input"
+printf 'before\0after\n' > "$pipehome/input"
+HOME=$pipehome codex-box run /bin/cat < "$pipehome/input" > "$pipehome/output"
+grep -q '^codex-box-next ' "$pipehome/.codex-box/current"
+cmp "$pipehome/input" "$pipehome/output"
+echo 'PASS automatic refresh did not consume the command input'
 codex-box inbox
 codex-box reply abc 0
 grep 'codex-box-checks reply abc 0' "$HOME/log"
