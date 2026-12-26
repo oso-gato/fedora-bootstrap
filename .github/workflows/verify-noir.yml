@@ -1,0 +1,36 @@
+name: CoreOS hardware inventory
+on:
+  push:
+    branches: [codex/coreos-vps-build-20261225]
+permissions:
+  contents: read
+jobs:
+  baseline:
+    if: github.repository == 'oso-gato/fedora-bootstrap' && contains(github.event.head_commit.message, '[noir-probe]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Inspect Fedora CoreOS Stable and official RPMs
+        working-directory: host-image
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y podman skopeo
+          df -h /
+          sudo ci/import-fcos
+          sudo podman run -i --pull=never --rm localhost/oso-gato/fcos:verified bash -seu <<'INVENTORY'
+          rpm -qa | grep -E '^(NetworkManager|kernel-|.*firmware|amd-|wireless|wpa_supplicant|bluez|iwl)' | sort
+          k=$(rpm -q --qf '%{VERSION}-%{RELEASE}.%{ARCH}' kernel-core)
+          echo "kernel $k"
+          for m in r8169 mt7925e mt7925_common btusb btmtk amdgpu amdxdna kvm_amd thunderbolt nvme snd_hda_intel; do
+              echo "MODULE $m"
+              modinfo -k "$k" -F filename "$m" || :
+              modinfo -k "$k" -F firmware "$m" | grep -Ei '11_5|amdnpu|8127|7925' || :
+              modinfo -k "$k" -F alias "$m" | grep -Ei '8127|7925|17f0|1502|1586' || :
+          done
+          ls /usr/lib/firmware/{amdgpu,amdnpu,rtl_nic,mediatek/mt7925} | grep -E '11_5|17f0|1502|8127|7925' || :
+          grep -E 'CONFIG_(AMD_IOMMU|DRM_ACCEL_AMDXDNA|MT7925|DRM_AMDGPU|R8169|KVM_AMD|BT_HCIBTUSB|PCI_PRI|PCI_PASID)' "/usr/lib/modules/$k/config" || :
+          dnf -q --repo=fedora --repo=updates --repo=updates-archive repoquery --available '*firmware*' "kernel-modules*-$k" 'NetworkManager-wifi*' wireless-regdb wpa_supplicant bluez | grep -E 'amd|realtek|mt7|kernel-modules|wifi-|linux-firmware-|wpa_|bluez-|wireless-' | sort
+          INVENTORY
