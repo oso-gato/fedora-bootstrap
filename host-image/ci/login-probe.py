@@ -68,8 +68,25 @@ try:
     elif mode == "stage":
         wait(b"Private login detected.")
         wait(b"Verified private SSH")
-        wait(b"Verified the staged image. Reboot scheduled.", 360)
-        assert proc.wait(timeout=90) in (0, 255)
+        if os.getenv("VPS_TEST_DROP") == "1":
+            # Check the actual staging process via a separate connection.
+            # Kill our private client before bootc can finish the switch.
+            probe = ["ssh", "-F", "/dev/null", "-T", "-i", "key", "-p", port, "-o", "BatchMode=yes",
+                     "-o", "IdentitiesOnly=yes", "-o", "StrictHostKeyChecking=yes",
+                     "-o", "UserKnownHostsFile=known_hosts", "core@127.0.0.1",
+                     'test "$(cat /sys/block/vda/serial)" = FCOS_CI_ONLY || exit 1; '
+                     'for i in {1..300}; do if systemctl is-active --quiet codex-stage-vps.scope && '
+                     'sudo -n pgrep -f "^/usr/bin/bash /usr/local/libexec/activate-vps$" >/dev/null; '
+                     'then exit 0; fi; sleep .1; done; exit 1']
+            subprocess.run(probe, check=True, timeout=60)
+            print("PASS disconnected private client during the running image switch")
+        else:
+            wait(b"Verified the staged image. Reboot scheduled.", 360)
+        # A reboot can leave a stale private SSH proxy. The caller independently
+        # proves the boot ID changed and the target digest is running.
+        if proc.poll() is None:
+            proc.terminate()
+            proc.wait(timeout=10)
     elif mode == "device":
         wait(b"Approve the Codex device code in your browser.")
         # No account or external routing. Disconnect before approval.

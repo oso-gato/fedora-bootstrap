@@ -60,9 +60,13 @@ if [[ ${VPS_GUIDED:-} == 1 ]]; then
         ssh_lab 'sudo bootc status; sudo journalctl --no-pager -b -t codex-stage-vps -n 30; sudo journalctl -b --no-pager -g "fsetxattr|invalid_context|invalidatetrans|avc:.*denied" -n 10' || :
         exit 1
     fi
-    echo 'PASS confirmed private SSH login automatically staged the local signed image and scheduled reboot'
 fi
 wait_boot
+if [[ ${VPS_GUIDED:-} == 1 ]]; then
+    ssh_lab 'sudo bootc status --json' |
+        jq -e --arg target "$TESTED_MANIFEST" '.status.booted.image.imageDigest==$target and .status.staged==null'
+    echo 'PASS private SSH triggered automatic staging and reboot into the exact signed image'
+fi
 private_login native
 check_agent native
 ssh_lab sudo bash -seu <"$ci/guest-test"

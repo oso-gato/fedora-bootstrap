@@ -327,6 +327,12 @@ rm /run/vps-coreos-installed
 # twice in one shell to catch duplicate prompts during shell startup.
 profile() { printf '%s\n' "$1" | script -qec "bash --noprofile --norc -ic '. /profile; . /profile' ${2:--bash}" /dev/null >/run/terminal; }
 export SSH_CONNECTION='198.51.100.5 12345 192.0.2.44 22' SSH_TTY=/dev/pts/1
+mkdir -p /etc/systemd/system
+touch /etc/systemd/system/guided-install.service
+profile "$phrase"
+grep -Fq 'No successful install recorded' /run/terminal
+test ! -e /run/wrote && test ! -e /run/scheduled
+rm /etc/systemd/system/guided-install.service
 profile ''
 grep -q 'Cancelled before writing' /run/terminal
 test "$(grep -c 'to install Fedora CoreOS:' /run/terminal)" = 1
