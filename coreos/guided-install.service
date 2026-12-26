@@ -1,0 +1,17 @@
+[Unit]
+Description=Install the one CoreOS disk approved in the Cloud console
+ConditionPathExists=/run/ostree-live
+ConditionKernelCommandLine=bootstrap.install
+Wants=network-online.target
+After=network-online.target sshd.service
+Requires=sshd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/install-coreos --authorized
+TimeoutStartSec=infinity
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

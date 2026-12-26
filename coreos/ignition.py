@@ -86,6 +86,12 @@ def render(folder, key, keyfile, identity, hostname="fedora-vps", *, guided=Fals
     live = config(key)
     add(live, "/etc/profile.d/95-vps-bootstrap.sh", (HERE / "login.sh").read_bytes())
     identity = {**identity, "sha256": hashlib.sha256(host).hexdigest()}
+    if guided:
+        # Only the explicit disk approval adds the matching kernel argument.
+        # No secret or reusable authorization is written to the installed OS.
+        (folder / "identity.json").write_bytes(encode(identity))
+        live["systemd"]["units"].append({"name": "guided-install.service", "enabled": True,
+                                        "contents": (HERE / "guided-install.service").read_text()})
     add(live, "/etc/vps/identity.json", encode(identity), 0o600)
     add(live, "/etc/vps/host.ign", host, 0o600)
     add(live, f"{LOCAL}/bin/install-coreos", (HERE / "install-coreos").read_bytes(), 0o755)

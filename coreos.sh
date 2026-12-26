@@ -6,8 +6,8 @@ unset TS_AUTHKEY TS_AUTH_KEY
 export LC_ALL=C
 stop() { echo "$*" >&2; exit 1; }
 action=${1:-plan}
-usage='Usage: ./coreos.sh [plan|live] [operator.pub | --github USER]'
-[[ $action == plan || $action == live ]] || stop "$usage"
+usage='Usage: ./coreos.sh [plan|live|guided] [operator.pub | --github USER]'
+[[ $action == @(plan|live|guided) ]] || stop "$usage"
 if [[ ${2:-} == --github ]]; then
     [[ $# == 3 && $3 =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,38}$ && $3 != *- && $3 != *--* ]] ||
         stop 'Use --github followed by a GitHub username.'
@@ -32,7 +32,7 @@ printf 'Cloud SELinux: %s. Leaving Cloud unchanged. Both CoreOS boots require En
 (( $(df -Pk /var/tmp | awk 'END {print $4}') >= 6*1024*1024 )) || stop 'Need 6 GiB free on /var/tmp.'
 [[ -z $(swapon --noheadings --show=NAME,TYPE | awk '$1 !~ /^\/dev\/zram/ {print}') ]] ||
     stop 'Stop disk-backed swap before preparing the in-memory installer.'
-if [[ $action == live ]]; then
+if [[ $action != plan ]]; then
     [[ -t 0 && -t 1 ]] || stop 'Use an interactive root console.'
 fi
 exec 8>/run/fedora-coreos-prep.lock
@@ -55,7 +55,12 @@ else
     printf '%s\n' "$public" > "$stage/operator.pub"
 fi
 cd "$(dirname "$(realpath "$0")")"
-python3 -EsB coreos/plan.py "$stage"
+args=()
+if [[ $action == guided ]]; then
+    ./coreos/check-release || stop 'The signed public VPS channel is unavailable. No boot or disk change.'
+    args=(guided)
+fi
+python3 -EsB coreos/plan.py "$stage" "${args[@]}"
 # The same official, digest-pinned tools validate the dry run and the live boot.
 # Pass only the selected key in Ignition. Discard the list before validation.
 rm -f -- "$stage/operator.pub" "$stage/github.keys"
@@ -89,15 +94,25 @@ for image in "${kernel[0]}" "$initrd" "$rootfs"; do
     [[ -s $image && ! -L $image ]] || stop "Missing live artifact $image"
 done
 cat "$initrd" "$rootfs" net.img site.img > live.img
-printf '\nReady for %s in RAM. SSH will disconnect. The disk installer needs a second, separate confirmation.\n' "$prefix"
-echo 'Verify an external backup, out-of-band console, SSH private key and provider recovery access now.'
-echo 'SSH as core on port 22. Check the host fingerprint on the console. The installer will ask before writing.'
-read -r -p 'Type BOOT LIVE to leave Cloud and start the RAM guest: ' answer
-[[ $answer == 'BOOT LIVE' ]] || stop 'Cancelled before loading a kernel.'
+printf '\nReady for %s in RAM. SSH will disconnect.\n' "$prefix"
+echo 'Verify an external backup, provider console and recovery access, and your SSH private key now.'
+cmdline='ignition.firstboot ignition.platform.id=metal enforcing=1 console=tty0 console=ttyS0,115200n8'
+if [[ $action == guided ]]; then
+    expected=$(python3 -I -c 'import json; d=json.load(open("identity.json")); print("ERASE", d["device"], d["root_partuuid"])')
+    echo 'Guided setup will ERASE every partition on the identified disk after it is rechecked in RAM.'
+    echo 'It reboots to installed CoreOS. SSH as core for Tailscale. Private SSH will trigger one signed image switch and reboot.'
+    read -r -p "Type '$expected' to authorize this installation and its reboots: " answer
+    [[ $answer == "$expected" ]] || stop 'Cancelled before loading a kernel.'
+    cmdline+=" bootstrap.install=$(sha256sum identity.json | cut -d' ' -f1)"
+else
+    echo 'SSH as core on port 22. Verify the host fingerprint. The RAM installer will ask before writing.'
+    read -r -p 'Type BOOT LIVE to leave Cloud and start the RAM guest: ' answer
+    [[ $answer == 'BOOT LIVE' ]] || stop 'Cancelled before loading a kernel.'
+fi
 # Never reuse Cloud's root=, selinux=0, enforcing=0 or cloud-init arguments.
 # FILE_LOAD honors the running kernel security policy. Never disable lockdown.
 kexec -s --load "${kernel[0]}" --initrd=live.img \
-    --command-line='ignition.firstboot ignition.platform.id=metal enforcing=1 console=tty0 console=ttyS0,115200n8'
+    --command-line="$cmdline"
 [[ $(cat /sys/kernel/kexec_loaded) == 1 ]] || stop 'No kernel staged.'
 cd /
 rm -rf -- "$stage"

@@ -226,6 +226,22 @@ trust_level="trusted"
         uid = uuid.uuid4().hex
         with serve():
             call("session", "../bad", success=False)
+            if role == "host":
+                # Interrupt after creating main and before registering reviews.
+                # No model call or input turn is needed to initialize either.
+                before = len(requests)
+                reviews = state / "review-replies"
+                reviews.rmdir()
+                call("init-host", success=False)
+                first = record("main")
+                reviews.mkdir(mode=0o700)
+                both = call("init-host")
+                assert both == call("init-host")
+                assert record("main") == first and record("reviews") != first
+                assert len(requests) == before and call("sessions").count(" idle -") == 2
+                print("Host initialization resumed after interruption with the same UUIDs and no turns")
+            else:
+                call("init-host", success=False)
             with terminal("main"):
                 pass
             with terminal(name, *(["proj"] if role == "dev" else [])):

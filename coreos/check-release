@@ -1,0 +1,15 @@
+#!/usr/bin/bash
+# Confirm public access and the signing authority before leaving the original OS.
+# The installed host separately resolves and verifies its exact digest at adoption.
+set -euo pipefail
+[[ $# == 0 ]]
+workflow=https://github.com/oso-gato/fedora-bootstrap/.github/workflows/images.yml@refs/heads/main
+verifier=ghcr.io/sigstore/cosign/cosign@sha256:513fd126c4287646111bd8e40c52ec2f49d81e7a1021ee09cef3e456c359812e
+empty=$(mktemp)
+trap 'rm -f -- "$empty"' EXIT
+printf '{"auths":{}}\n' >"$empty"
+podman run --authfile "$empty" --pull=missing --rm --read-only --cap-drop=all --security-opt=no-new-privileges \
+    --tmpfs /tmp:rw,nosuid,nodev,noexec,size=128m --env HOME=/tmp "$verifier" \
+    verify --certificate-identity "$workflow" --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+    --annotations profile=vps ghcr.io/oso-gato/fedora-host-images/vps:stable >/dev/null
+echo 'Verified a publicly readable VPS release signed by Fedora Bootstrap on main.'

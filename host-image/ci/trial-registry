@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Sourced only by boot-cloud. A disposable TLS registry and an ephemeral
+# signing authority for the exact candidate, no access to production GHCR.
+# shellcheck disable=SC2154,SC2016
+trial_registry() {
+    [[ $VPS_CI_ENVIRONMENT == github-hosted && -c /dev/kvm && -f $VPS_CLOUD_ARCHIVE &&
+       $TESTED_MANIFEST =~ ^sha256:[a-f0-9]{64}$ && -n $lab && $PWD == "$lab" ]]
+    local target=127.0.0.1:5127/trial/vps
+    export DOCKER_CONFIG="$lab/empty"
+    mkdir -m700 tls empty registry certificates
+    openssl req -x509 -newkey rsa:3072 -nodes -days 1 -keyout tls/server.key -out certificates/ca.crt \
+        -subj /CN=localhost -addext subjectAltName=IP:127.0.0.1 2>/dev/null
+    apt-get download docker-registry
+    dpkg-deb -x docker-registry*.deb dist
+    cat >registry.yml <<EOF_REG
+version: 0.1
+storage:
+  filesystem:
+    rootdirectory: $lab/registry
+http:
+  addr: 127.0.0.1:5127
+  tls:
+    certificate: $lab/certificates/ca.crt
+    key: $lab/tls/server.key
+EOF_REG
+    dist/usr/bin/docker-registry serve registry.yml >registry.log 2>&1 &
+    registry_pid=$!
+    kill -0 "$registry_pid"
+    curl --retry 6 --retry-connrefused --cacert certificates/ca.crt -fsS https://127.0.0.1:5127/v2/
+    skopeo copy --quiet --preserve-digests --dest-cert-dir certificates \
+        "oci-archive:$VPS_CLOUD_ARCHIVE" "docker://$target:stable"
+    [[ "sha256:$(skopeo inspect --raw --cert-dir certificates "docker://$target:stable" | sha256sum | cut -d' ' -f1)" == "$TESTED_MANIFEST" ]]
+    # This key never leaves the runner. The public half is the lab trust root.
+    export COSIGN_PASSWORD
+    COSIGN_PASSWORD=$(openssl rand -hex 24)
+    cosign generate-key-pair
+    mv cosign.pub certificates/
+    cosign sign --yes --key cosign.key --registry-cacert certificates/ca.crt --annotations profile=vps \
+        --tlog-upload=false --new-bundle-format=false --use-signing-config=false "$target@$TESTED_MANIFEST"
+    rm cosign.key
+    unset COSIGN_PASSWORD
+    local -a verify=(cosign verify --key certificates/cosign.pub --registry-cacert certificates/ca.crt --insecure-ignore-tlog)
+    "${verify[@]}" --annotations profile=vps "$target@$TESTED_MANIFEST" >/dev/null
+    if "${verify[@]}" --annotations profile=noir "$target@$TESTED_MANIFEST" >/dev/null 2>&1; then return 1; fi
+    python3 -B "$ci/trial-trust.py"
+    echo 'PASS independent private registry, exact manifest and local signature. Cross-profile signature refused.'
+}
+forward_registry() {
+    ssh -fNM -S "$lab/$alias.registry" -i operator -p "$port" -o BatchMode=yes -o IdentitiesOnly=yes \
+        -o ExitOnForwardFailure=yes -o "HostKeyAlias=$alias" -o UserKnownHostsFile="$lab/known" \
+        -o StrictHostKeyChecking=yes -R 127.0.0.1:5127:127.0.0.1:5127 "$account@127.0.0.1"
+    tar -cf - certificates | remote 'test "$(cat /sys/block/vda/serial)" = FCOS_CI_ONLY && sudo tar -xf - -C /run'
+    remote 'sudo test -s /run/certificates/ca.crt && sudo test -s /run/certificates/cosign.pub'
+}

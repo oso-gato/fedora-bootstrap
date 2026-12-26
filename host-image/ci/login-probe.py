@@ -13,12 +13,17 @@ if live:
     alias, part = extra
     assert alias in ("live-first", "live-second") and re.fullmatch("[0-9a-f-]{10,36}", part)
     options = ["-i", "operator", "-o", "UserKnownHostsFile=known", "-o", f"HostKeyAlias={alias}"]
+elif mode in ("stage", "device", "finish"):
+    peer, address = extra
+    assert re.fullmatch("[0-9a-f]{64}", peer) and re.fullmatch(r"100(?:[.]\d{1,3}){3}", address)
+    options = ["-i", "key", "-o", "UserKnownHostsFile=known_hosts", "-o", f"HostKeyAlias=[127.0.0.1]:{port}",
+               "-o", f"ProxyCommand=sudo -n podman exec -i {peer} /usr/bin/tailscale --socket=/run/peer.sock nc %h 22"]
 else:
     assert mode in ("defer", "join", "existing", "quiet") and not extra
     options = ["-i", "key", "-o", "UserKnownHostsFile=known_hosts"]
 ssh = ["ssh", "-F", "/dev/null", "-tt", "-p", port, "-o", "IdentitiesOnly=yes",
        "-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
-       *options, "core@127.0.0.1"]
+       *options, "core@" + (address if mode in ("stage", "device", "finish") else "127.0.0.1")]
 proc = subprocess.Popen(ssh, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                         env={**os.environ, "TERM": "dumb"})
 log = bytearray()
@@ -58,7 +63,19 @@ try:
         wait(b"Deferred." if mode == "defer" else b"ssh core@100.", 95)
     elif mode == "existing":
         wait(b"ssh core@100.")
-    if mode != "install":
+    elif mode == "stage":
+        wait(b"Private login detected.")
+        wait(b"Verified private SSH")
+        wait(b"Verified the staged image. Reboot scheduled.", 360)
+        assert proc.wait(timeout=90) in (0, 255)
+    elif mode == "device":
+        wait(b"Approve the Codex device code in your browser.")
+        # No account or external routing. Disconnect before approval.
+        proc.terminate()
+        proc.wait(timeout=10)
+    elif mode == "finish":
+        wait(b"Ready. Run codex-box for host management", 75)
+    if mode not in ("install", "stage", "device"):
         # The login helper can still own the tty after its final message.
         # Wait for the unprivileged Bash prompt before sending shell input.
         wait(b"$ ")
@@ -71,6 +88,7 @@ try:
         assert b"to install Fedora CoreOS" not in log
     if mode == "quiet":
         assert b"Starting Tailscale" not in log
+        assert b"Approve the Codex" not in log and b"Private login detected." not in log
     print(f"PASS ordinary SSH login, {mode}")
 except Exception:
     # Never log login URLs, even in a throwaway test.

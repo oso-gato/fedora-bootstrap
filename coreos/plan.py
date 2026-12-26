@@ -162,7 +162,7 @@ def network():
     return expected, body
 
 
-def main(folder):
+def main(folder, *, guided=False):
     root = str(Path(run("findmnt", "--noheadings", "--raw", "--nofsroot", "--output", "SOURCE", "/")).resolve())
     blocks = json.loads(run("lsblk", "--json", "--bytes", "--output",
                             "NAME,TYPE,SIZE,LOG-SEC,RO,RM,PARTUUID,MOUNTPOINTS"))["blockdevices"]
@@ -176,11 +176,12 @@ def main(folder):
     name = socket.gethostname().split(".")[0]
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,61}[A-Za-z0-9]", name) or name == "localhost":
         name = "fedora-vps"
-    render(folder, key, keyfile, {**disk, **expected}, name)
+    render(folder, key, keyfile, {**disk, **expected}, name, guided=guided)
 
 
 if __name__ == "__main__":
     try:
-        main(Path(sys.argv[1]))
+        require(len(sys.argv) == 2 or sys.argv[2:] == ["guided"], "Invalid planning mode")
+        main(Path(sys.argv[1]), guided=len(sys.argv) == 3)
     except (EOFError, KeyError, ValueError, TypeError, OSError, subprocess.CalledProcessError) as exc:
         sys.exit(f"Cannot prepare CoreOS. {exc}")

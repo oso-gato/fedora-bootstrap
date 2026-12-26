@@ -5,7 +5,7 @@ cd /var/tmp/vps-lab
 [[ $(systemd-detect-virt --vm) =~ ^(kvm|qemu)$ && $(getenforce) == Enforcing ]]
 [[ -d os/blobs && -s /etc/containers/systemd/vps-tailscale.container && ! -e /usr/libexec/fedora-vps-vpn ]]
 trap 'echo "Guest staging failed, line $LINENO"; journalctl -n 20 -u vps-tailscale --no-pager' ERR
-systemctl stop vps-tailscale.service
+if [[ ! -f /etc/codex-host/auto-stage ]]; then systemctl stop vps-tailscale.service; fi
 state=$(podman volume inspect --format '{{.Mountpoint}}' vps-tailscale-state)/tailscaled.state
 test -s "$state"
 sha256sum "$state" > source.sha256
@@ -20,6 +20,22 @@ ExecStartPre=+/usr/bin/cmp $state /var/lib/tailscale/tailscaled.state
 ExecStartPre=+/usr/bin/touch /run/state-matched
 UNIT
 restorecon -RF /etc/systemd/system/tailscaled.service.d
+if [[ -f /etc/codex-host/auto-stage ]]; then
+    [[ $(cat /sys/block/vda/serial) == FCOS_CI_ONLY ]]
+    jq -er '.manifests[0].digest' os/index.json >after
+    # Test transport and signing keys exist only in this disposable boot.
+    # Mount over the two helpers in RAM, leaving their installed bytes intact.
+    mkdir -p /etc/containers/certs.d/127.0.0.1:5127
+    cp /run/certificates/ca.crt /etc/containers/certs.d/127.0.0.1:5127/
+    restorecon -RF /etc/containers/certs.d/127.0.0.1:5127
+    for helper in fedora-vps-image activate-vps; do
+        dest=/usr/local/libexec/$helper
+        chmod 0755 "/run/$helper"
+        chcon --reference="$dest" "/run/$helper"
+        mount --bind "/run/$helper" "$dest"
+    done
+    exit 0
+fi
 ostree admin pin 0
 bootc switch --transport oci "$PWD/os"
 bootc status --json | jq -er .status.staged.image.imageDigest > after

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs only in a live FCOS boot. No systemd unit invokes this command.
+# Runs only in a live boot. Guided mode requires the specific Cloud disk approval.
 set -euo pipefail
 export PATH=/usr/sbin:/usr/bin
 stop() { echo "$*" >&2; exit 1; }
@@ -19,8 +19,15 @@ if [[ $* == status ]]; then
     echo 'No successful install recorded in this live boot. Stay in RAM until verified.'
     exec journalctl -b -u vps-write-coreos --no-pager -n 20
 fi
-[[ $# == 0 || ( $# == 1 && ${1:-} == --reboot ) ]] || stop 'Use sudo install-coreos or sudo install-coreos status.'
-[[ -t 0 && -t 1 ]] || stop 'Use an interactive SSH login. For logs, use sudo install-coreos status.'
+[[ $# == 0 || ( $# == 1 && ${1:-} == @(--reboot|--authorized) ) ]] || stop 'Use sudo install-coreos or sudo install-coreos status.'
+mode=${1:-manual}
+if [[ $mode == --authorized ]]; then
+    expected_hash=$(sha256sum /etc/vps/identity.json | cut -d' ' -f1)
+    grep -Fqw "bootstrap.install=$expected_hash" /proc/cmdline ||
+        stop 'No matching Cloud approval for this installation.'
+else
+    [[ -t 0 && -t 1 ]] || stop 'Use an interactive SSH login. For logs, use sudo install-coreos status.'
+fi
 exec 9>/run/install-coreos.lock
 flock -n 9 || stop 'An install is already active.'
 compgen -G '/run/coreos-installer/osmet/*.osmet' >/dev/null || stop 'The offline metal image is absent.'
@@ -37,7 +44,13 @@ check() {
         any(.[]; .address == $mac and any(.addr_info[]?; .local == $ip))' >/dev/null ||
         stop 'The live MAC or IPv4 address differs from the Cloud VPS.'
     ip -j -4 route show default | jq -e 'length == 1' >/dev/null || stop 'Check the live default route.'
-    ss -Htn state established '( sport = :22 )' | grep -q . || stop 'Reconnect to the live environment via SSH first.'
+    if [[ $mode == --authorized ]]; then
+        # An existing SSH connection is only required in the two-step workflow.
+        ss -Hltn 'sport = :22' | grep -q . || stop 'The live SSH listener is missing.'
+        [[ -s /var/home/core/.ssh/authorized_keys.d/ignition ]] || stop 'Missing operator key in recovery.'
+    else
+        ss -Htn state established '( sport = :22 )' | grep -q . || stop 'Reconnect to the live environment via SSH first.'
+    fi
     lsblk --json --bytes --output NAME,TYPE,SIZE,LOG-SEC,RO,RM,PARTUUID,MOUNTPOINTS |
         jq -e --slurpfile expected "$identity" '
         $expected[0] as $e | [.blockdevices[] | select(.type=="disk") |
@@ -55,16 +68,20 @@ check() {
 check
 lsblk -o NAME,SIZE,FSTYPE,PARTUUID,MOUNTPOINTS "$disk"
 printf '\nThis will ERASE %s on %s, including Fedora Cloud and every partition.\n' "$disk" "$address"
-echo 'Verify your independent backup and provider recovery access. To cancel press Enter.'
+if [[ $mode != --authorized ]]; then echo 'Verify backup and recovery access. Press Enter to cancel.'; fi
 finish='/usr/bin/touch /run/vps-coreos-installed'
-if [[ ${1:-} == --reboot ]]; then
+if [[ $mode != manual ]]; then
     echo 'A successful install will reboot automatically. Then SSH as core again for Tailscale setup.'
     # ExecStartPost runs only after a successful write, even if SSH has dropped.
     finish="/usr/bin/bash -ec '/usr/bin/touch /run/vps-coreos-installed && /usr/bin/systemd-run --quiet --unit=vps-boot-installed --on-active=5s /usr/bin/systemctl reboot'"
 fi
-expected="ERASE $disk $part"
-read -r -p "Type '$expected' to install Fedora CoreOS: " answer
-[[ $answer == "$expected" ]] || stop 'Cancelled before writing. Reboot to return to Cloud.'
+if [[ $mode == --authorized ]]; then
+    echo 'The disk, deployment and network match the approval given in the Cloud console.'
+else
+    expected="ERASE $disk $part"
+    read -r -p "Type '$expected' to install Fedora CoreOS: " answer
+    [[ $answer == "$expected" ]] || stop 'Cancelled before writing. Reboot to return to Cloud.'
+fi
 check
 # A transient system unit lets the installer finish even if the SSH connection drops.
 # Keep the stock GRUB config. Enable both kernel consoles for SSH key verification.
@@ -77,7 +94,7 @@ systemd-run --unit=vps-write-coreos --service-type=oneshot --wait --collect --qu
         exit 1
     }
 [[ -f /run/vps-coreos-installed ]] || stop 'Missing completion record. Stay in RAM and check sudo install-coreos status.'
-if [[ ${1:-} == --reboot ]]; then
+if [[ $mode != manual ]]; then
     echo 'Installation complete. Reboot scheduled. Reconnect as core and verify the new host fingerprint.'
 else
     echo 'Installation complete. Run sudo systemctl reboot, then reconnect as core with the new host fingerprint.'

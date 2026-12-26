@@ -53,7 +53,7 @@ private_login() {
             echo 'PASS interactive sign-in detection created both idle host conversations automatically'
         fi
     fi
-    if [[ -f installed-files.sha256 || -f native-files.sha256 ]]; then
+    if [[ ( -f installed-files.sha256 && $mode != native ) || -f native-files.sha256 ]]; then
         ssh_lab 'test -f /var/lib/vps-tailnet-joined'
         python3 -B "$ci/login-probe.py" quiet "$port"
         echo "PASS $mode later SSH login opened a shell without repeating setup"
@@ -110,6 +110,15 @@ private_login() {
         printf '%s\n' "$answer"
         [[ $answer == *"Verified private SSH"* && $answer == *"Finish Bootstrap first"* ]]
     elif [[ $mode == native || $mode == fresh ]]; then
+        if [[ $mode == native && -f installed-files.sha256 ]]; then
+            python3 -B "$ci/login-probe.py" device "$port" "$peer" "$address"
+            ssh_lab 'test "$(cat /sys/block/vda/serial)" = FCOS_CI_ONLY && test ! -e ~/.codex-box/host-initialized &&
+                printf "%s" offline-fixture | codex-box login --with-api-key'
+            python3 -B "$ci/login-probe.py" finish "$port" "$peer" "$address"
+            ssh_lab bash -seu <"$ci/check-pair" > pair
+            python3 -B "$ci/login-probe.py" quiet "$port"
+            echo 'PASS private SSH offered Codex device login, resumed after disconnect and initialized the two host sessions'
+        fi
         "${private[@]}" 'curl -fsS http://127.0.0.1:9090/ping' | jq -e '.service=="cockpit"' >/dev/null
         if [[ ${VPS_TEST_BROWSER:-} == 1 ]]; then
             # Never use real credentials. This account exists only on the temporary test disk.
@@ -125,6 +134,13 @@ private_login() {
             "${private[@]}" 'sudo passwd -l core >/dev/null && rm "$HOME/kvm4-file-proof.txt"'
             if (( trial != 0 )); then touch "$lab/browser-failed"; fi
         fi
+    fi
+    if [[ $mode == recovered && -f installed-files.sha256 ]]; then
+        ssh_lab bash -seu <"$ci/check-pair" | cmp - pair
+        if [[ ${VPS_GUIDED:-} == 1 ]]; then
+            ssh_lab 'test -s /var/lib/codex-coreos/switch-requested && sudo bootc status --json | jq -e ".status.staged==null"'
+        fi
+        echo 'PASS original pair survived stock rollback without another automatic switch'
     fi
     echo "PASS $mode authenticated SSH through the isolated peer with same node ID, public key and $address"
 }
