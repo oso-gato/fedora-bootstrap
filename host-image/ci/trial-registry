@@ -35,6 +35,9 @@ EOF_REG
     COSIGN_PASSWORD=$(openssl rand -hex 24)
     cosign generate-key-pair
     mv cosign.pub certificates/
+    # The verification image runs as an unprivileged user. Only public material travels.
+    chmod 755 certificates
+    chmod 644 certificates/ca.crt certificates/cosign.pub
     cosign sign --yes --key cosign.key --registry-cacert certificates/ca.crt --annotations profile=vps \
         --tlog-upload=false --new-bundle-format=false --use-signing-config=false "$target@$TESTED_MANIFEST"
     rm cosign.key

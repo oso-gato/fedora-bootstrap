@@ -95,6 +95,9 @@ case $cmd in
             'exec vps-tailscale /usr/bin/tailscale status --json')
                 if [[ -e /run/no-node ]]; then echo '{"BackendState":"NeedsLogin"}'
                 else echo '{"BackendState":"Running","Self":{"ID":"node"},"TailscaleIPs":["100.100.1.2"]}'; fi ;;
+            *'ghcr.io/sigstore/cosign/cosign@sha256:'*' --annotations profile=vps ghcr.io/oso-gato/fedora-host-images/vps:stable')
+                [[ $* == *'--certificate-identity https://github.com/oso-gato/fedora-bootstrap/.github/workflows/images.yml@refs/heads/main'* &&
+                   $* == *'--certificate-oidc-issuer https://token.actions.githubusercontent.com'* && ! -e /run/no-release ]] ;;
             *ignition-validate*) jq -e '.ignition.version=="3.5.0"' "$(basename "${!#}")" >/dev/null ;;
             *'pxe network wrap'*) cp vps.nmconnection net.img ;;
             *'pxe ignition wrap'*) cp live.ign site.img; cp host.ign live.ign /run/ ;;
@@ -220,7 +223,15 @@ touch /run/reboot-fail
 if run_live 'BOOT LIVE'; then exit 1; fi
 grep -q '^kexec -s --unload' /run/calls
 rm /run/reboot-fail
-printf '2\nBOOT LIVE\n' | script -qec 'bash /first-run' /dev/null > /run/result ||
+touch /run/no-release
+if run_live 'ERASE /dev/vda 12345678-04'; then exit 1; fi
+if printf '%s\n' 'ERASE /dev/vda 12345678-04' | script -qec './coreos.sh guided /operator.pub' /dev/null >/run/result; then exit 1; fi
+grep -Fq 'signed public VPS channel is unavailable' /run/result
+rm /run/no-release
+if printf '%s\n' 'ERASE /dev/vda 00000000-04' | script -qec './coreos.sh guided /operator.pub' /dev/null >/run/result; then exit 1; fi
+grep -q 'Cancelled before loading' /run/result
+test "$(cat /sys/kernel/kexec_loaded)" = 0
+printf '2\nERASE /dev/vda 12345678-04\n' | script -qec 'bash /first-run' /dev/null > /run/result ||
     { cat /run/result; exit 1; }
 check_key /operator.pub
 grep -Fq 'https://github.com/oso-gato.keys' /run/result
@@ -235,6 +246,10 @@ touch /run/coreos-installer/osmet/test.osmet
 cp /run/host.ign /etc/vps/
 jq -r '.storage.files[]|select(.path=="/etc/vps/identity.json")|.contents.source|split(",")[1]' /run/live.ign | base64 -d >/etc/vps/identity.json
 test "$(jq -r .root_partuuid /etc/vps/identity.json)" = 12345678-04
+approval=$(sha256sum /etc/vps/identity.json | cut -d' ' -f1)
+grep -Fq "bootstrap.install=$approval" /run/calls
+jq -e 'any(.systemd.units[]; .name=="guided-install.service" and .enabled)' /run/live.ign >/dev/null
+jq -e 'any(.storage.files[]; .path=="/etc/codex-host/auto-stage")' /run/host.ign >/dev/null
 install_live() { printf '%s\n' "$1" | script -qec './coreos/install-coreos' /dev/null > /run/result; }
 phrase='ERASE /dev/vda 12345678-04'
 refuse() {
@@ -259,6 +274,24 @@ touch /run/change-disk
 refuse
 rm /run/change-disk
 sed -i 's/00000000-04/12345678-04/g' /run/blocks
+# No command-line approval, no matching live key or changed disk plan.
+if ./coreos/install-coreos --authorized >/run/result 2>&1; then exit 1; fi
+grep -Fq 'No matching Cloud approval' /run/result
+echo "bootstrap.install=$approval" >/proc/cmdline
+if ./coreos/install-coreos --authorized >/run/result 2>&1; then exit 1; fi
+grep -Fq 'Missing operator key' /run/result
+mkdir -p /var/home/core/.ssh/authorized_keys.d
+cp /operator.pub /var/home/core/.ssh/authorized_keys.d/ignition
+echo ' ' >>/etc/vps/identity.json
+if ./coreos/install-coreos --authorized >/run/result 2>&1; then exit 1; fi
+grep -Fq 'No matching Cloud approval' /run/result
+sed -i '$d' /etc/vps/identity.json
+test ! -e /run/wrote
+./coreos/install-coreos --authorized </dev/null >/run/result
+test -f /run/wrote && test -f /run/scheduled && test -f /run/vps-coreos-installed
+grep -Fq 'Installation complete. Reboot scheduled.' /run/result
+rm /run/wrote /run/scheduled /run/vps-coreos-installed
+echo 'PASS guided approval, no second prompt and reboot on success only'
 touch /run/in-progress
 ./coreos/install-coreos status | grep 'Install in progress'
 install_live "$phrase"
