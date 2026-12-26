@@ -11,15 +11,23 @@ if [[ $1 == prepare ]]; then
     [[ -f $HOME/.codex-box/host-initialized && -d $HOME/.codex-box/dev ]]
     jq -e '.OPENAI_API_KEY=="offline-fixture"' "$HOME/.codex/auth.json" >/dev/null
     codex-box logout
-    for user in "$HOME" "$HOME/.codex-box/dev"; do
-        [[ ! -e $user/.codex/auth.json && ! -L $user/.codex && ! -L $user/.codex/config.toml ]]
-        if [[ $user == "$HOME" ]]; then profile=host; else profile=dev; fi
-        install -d -m700 "$user/.codex"
-        if [[ -e $user/.codex/config.toml ]]; then
-            mv "$user/.codex/config.toml" "$profile.initial.toml"
+    # Have each agent write its own profile. Creating Dev's files from
+    # the operator account can give them the wrong SELinux label.
+    # shellcheck disable=SC2016
+    prepare='set -euo pipefail
+        umask 077
+        cd "$HOME"
+        [[ ! -e .codex/auth.json && ! -L .codex && ! -L .codex/config.toml ]]
+        mkdir -p .codex
+        if [[ -e .codex/config.toml ]]; then
+            [[ ! -e .codex/initial.toml ]]
+            mv .codex/config.toml .codex/initial.toml
         fi
-        install -m600 "$profile.toml" "$user/.codex/config.toml"
-    done
+        set -C
+        cat >.codex/config.toml'
+    codex-box run bash -c "$prepare" <host.toml
+    podman exec -i --user=dev fedora-dev codex-box run bash -c "$prepare" <dev.toml
+    podman exec --user=dev fedora-dev codex-box run cat /home/dev/.codex/config.toml | cmp - dev.toml
     echo 'PASS installed two loopback-only test profiles for next boot in credential-free guest'
     exit 0
 fi
@@ -31,7 +39,12 @@ cd "$HOME/fedora-dev"
 [[ $(./run.sh run host-check selinux) == Enforcing ]]
 cd "$HOME/handoff"
 review=$(jq -er .id "$HOME/.codex-box/sessions/reviews.json")
-trap 'tail -n 25 host.log dev.log 2>/dev/null || :' ERR
+diagnose() {
+    tail -n 25 host.log dev.log 2>/dev/null || :
+    journalctl --user -u codex-box-checks -b --no-pager -n 24 || :
+    sudo -n journalctl -b --no-pager -g 'avc: *denied.*(podman|python|codex|container)' -n 8 || :
+}
+trap diagnose ERR
 timeout 600 bash paired.sh host pairnoir >host.log 2>&1 &
 worker=$!
 for _ in {1..120}; do

@@ -16,7 +16,8 @@ has a separate signed channel and cannot adopt the other profile.
 
 Files provides file management. The optional Storage plugin covers disks,
 partitions and filesystems and is excluded. This image also omits Cockpit
-session recording, libvirt and Strix-specific drivers. The stock VPN uses
+session recording, libvirt and the additional Noir Wi-Fi and Bluetooth
+packages. Both hosts retain Fedora's standard kernel modules. The stock VPN uses
 a Quadlet. The custom image has one native daemon so private administration
 can work when the container engine needs repair.
 
@@ -69,7 +70,9 @@ The [workflow](../.github/workflows/images.yml) belongs in
 Only reviewed code on `main` can sign and publish. A manual build, push
 to main or daily check at 04:23 UTC rebuilds against Fedora Stable and
 signed repository packages. An unchanged base, recipe and package
-inventory leaves the current release in place.
+inventory leaves the current release in place. The daily run still checks
+that the existing release is accessible without credentials and that the
+profile signature verifies.
 
 1. [Verify the Fedora manifest](ci/import-fcos) using the Fedora CoreOS
    signature policy and public keys for releases 44–46. Update that trust

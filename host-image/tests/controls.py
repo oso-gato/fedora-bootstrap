@@ -22,7 +22,7 @@ echo "$cmd $*" >>"$STATE/log"
 if [[ $cmd == cosign && $1 == verify || $cmd == skopeo && $1 == inspect && ${!#} == *:build-9001 ]]; then
     [[ $DOCKER_CONFIG == */public && $REGISTRY_AUTH_FILE == "$DOCKER_CONFIG/config.json" ]]
     [[ $(cat "$REGISTRY_AUTH_FILE") == '{"auths":{}}' ]]
-    [[ $CASE != private ]] || exit 1
+    [[ $CASE != private && $CASE != same_private ]] || exit 1
 fi
 case "$cmd $1" in
     'sudo '*) exec "$@" ;;
@@ -45,7 +45,7 @@ case "$cmd $1" in
             echo '{"deployments":[{"booted":false},{"booted":true}]}'
         fi ;;
     'ostree admin') [[ $* == "admin pin 1" && $CASE != pinfail ]] ;;
-    'podman run'|'cosign verify') [[ $CASE != unsigned && " $* " == *" --annotations profile=$PROFILE "* && " $* " == *" --certificate-identity https://github.com/oso-gato/fedora-bootstrap/.github/workflows/images.yml@refs/heads/main "* && " $* " == *" --certificate-oidc-issuer https://token.actions.githubusercontent.com "* && ${!#} == "$TARGET" ]] ;;
+    'podman run'|'cosign verify') [[ $CASE != unsigned && $CASE != same_unsigned && " $* " == *" --annotations profile=$PROFILE "* && " $* " == *" --certificate-identity https://github.com/oso-gato/fedora-bootstrap/.github/workflows/images.yml@refs/heads/main "* && " $* " == *" --certificate-oidc-issuer https://token.actions.githubusercontent.com "* && ${!#} == "$TARGET" ]] ;;
     'skopeo inspect')
         if [[ " $* " == *" --raw "* ]]; then
             if [[ $CASE == corrupt || ( $CASE == changed_remote && ${!#} == *:build-9001 ) ]]; then
@@ -66,7 +66,7 @@ case "$cmd $1" in
         profile=$PROFILE; seq=8001; inputs=0
         [[ $CASE != wrong ]] || profile=strix
         [[ $CASE != stale ]] || seq=6001
-        [[ $CASE != same ]] || inputs=$(cat "$STATE/oso-gato-$PROFILE.inputs")
+        [[ $CASE != same* ]] || inputs=$(cat "$STATE/oso-gato-$PROFILE.inputs")
         echo "{\"architecture\":\"amd64\",\"os\":\"linux\",\"config\":{\"Labels\":{\"containers.bootc\":\"1\",\"io.oso-gato.profile\":\"$profile\",\"io.oso-gato.sequence\":\"$seq\",\"io.oso-gato.inputs\":\"$inputs\"}}}"
         ;;
     'podman build'|'cosign sign'|'skopeo copy') ;;
@@ -112,6 +112,8 @@ esac
             assert log.count("skopeo copy") == (2 if expect and case != "same" else
                                                 1 if case in ("changed_remote", "unsigned", "private") else 0), log
             assert ("cosign sign" in log) == (case in ("new", "changed", "unsigned")), log
+            if case.startswith("same"):
+                assert "cosign verify" in log and "cosign sign" not in log
             assert "podman build" not in log
             if log.count("skopeo copy") == 2:
                 assert log.index("skopeo copy") < log.index("cosign sign") < log.index("cosign verify") < log.rindex("skopeo copy")
@@ -138,9 +140,9 @@ esac
     run("switch", "ambiguous", False)
     run("switch", "pinfail", False)
     run("switch", "failed", False)
-    for name in ("new", "changed", "same", "denied", "unsigned", "missing", "corrupt", "changed_remote", "private", "mismatch"):
+    for name in ("new", "changed", "same", "same_unsigned", "same_private", "denied", "unsigned", "missing", "corrupt", "changed_remote", "private", "mismatch"):
         run("publish", name, name in ("new", "changed", "same"))
-    for name in ("new", "changed", "same", "unsigned", "missing", "private", "mismatch"):
+    for name in ("new", "changed", "same", "same_unsigned", "same_private", "unsigned", "missing", "private", "mismatch"):
         run("publish", name, name in ("new", "changed", "same"), "noir")
     for name in ("ok", "unsigned", "wrong", "stale", "pending", "rollback"):
         run("update", name, name in ("ok", "pending", "rollback"), "noir")

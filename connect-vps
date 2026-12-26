@@ -6,6 +6,7 @@ fail() { echo "$*" >&2; exit 1; }
 ipv4() {
     local a b c d
     [[ $1 =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
+    [[ ! $1 =~ (^|\.)0[0-9] ]] || return 1
     IFS=. read -r a b c d <<<"$1"
     (( 10#$a <= 255 && 10#$b <= 255 && 10#$c <= 255 && 10#$d <= 255 ))
 }
@@ -31,7 +32,15 @@ IFS=. read -r a b _ <<<"$address"
 private=core@$address
 echo "Confirming private access as $private. Keep the provider console available."
 ssh -t "${same[@]}" "$private" '
-    if ! test -x /usr/libexec/fedora-vps-image; then /usr/local/bin/host-setup --auto; fi' ||
+    if test -x /usr/libexec/fedora-vps-image; then exit 0; fi
+    if systemctl is-active --quiet codex-stage-vps.scope; then
+        echo "The image switch is already running."
+    elif test -e /var/lib/codex-coreos/switch-requested; then
+        echo "Stock CoreOS is running after a switch request. Inspect sudo bootc status before continuing."
+        exit 1
+    else
+        /usr/local/bin/host-setup --auto
+    fi' ||
     fail 'Private setup stopped. Check sudo bootc status and sudo journalctl -t codex-stage-vps.'
 echo "Waiting for the installed image. To reconnect manually, run ssh -o HostKeyAlias=$1-coreos-installed $private"
 for _ in {1..45}; do

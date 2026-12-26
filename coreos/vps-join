@@ -51,5 +51,9 @@ address=$("${cli[@]}" status --json | jq -er '
 # A one-time completion flag survives the image switch and subsequent rollbacks.
 # Manual re-enrollment remains available even after a deliberate logout.
 touch "$done_file"
-echo 'Tailscale is connected. Keep this session open.'
-printf 'From a device on your tailnet, open a second terminal and run ssh core@%s\n' "$address"
+if [[ -x /usr/libexec/fedora-vps-vpn || -f /usr/share/fedora-noir/sequence ]]; then
+    printf 'Tailscale is connected. After setup, check private access with ssh core@%s\n' "$address"
+else
+    printf 'Tailscale is connected. Your private login is ssh core@%s\n' "$address"
+    echo 'The connect-vps helper reconnects automatically. Otherwise keep this session open and connect from your tailnet.'
+fi

@@ -16,5 +16,6 @@ for key in ci/keys/*; do
     [[ $(gpg --batch --show-keys --with-colons "$key" | awk -F: '$1=="fpr"{print $10;exit}') == "$expected" ]]
 done
 python3 -B tests/controls.py
+python3 -B tests/artifacts.py
 python3 -B tests/packages.py
 python3 -B tests/vpn.py

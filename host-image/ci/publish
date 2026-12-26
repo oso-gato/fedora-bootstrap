@@ -11,24 +11,33 @@ read -r inputs <"/run/oso-gato-$profile.inputs"
 [[ $inputs =~ ^[0-9a-f]{64}$ ]]
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
+# Bootstrap has no registry credentials. Verify what the VPS can actually
+# read without using the runner's authenticated Docker configuration.
+mkdir -m700 "$tmp/public"
+printf '{"auths":{}}\n' >"$tmp/public/config.json"
+anonymous=(env "DOCKER_CONFIG=$tmp/public" "REGISTRY_AUTH_FILE=$tmp/public/config.json")
+verify_public() {
+    "${anonymous[@]}" cosign verify --certificate-identity "$workflow" --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+        --annotations "profile=$profile" "$reference@$1" >/dev/null
+}
 if skopeo inspect --authfile "$auth" --retry-times=3 --config "docker://$reference:stable" >"$tmp/prev" 2>"$tmp/err"; then
     previous=$(jq -er '.config.Labels["io.oso-gato.sequence"]' "$tmp/prev")
     [[ $previous =~ ^[1-9][0-9]{0,14}$ && $sequence -gt $previous ]] || {
         echo 'Refusing to replace a newer release.' >&2; exit 1;
     }
     if [[ $(jq -r '.config.Labels["io.oso-gato.inputs"]' "$tmp/prev") == "$inputs" ]]; then
-        echo 'Base, recipe and installed RPMs unchanged. Keeping the current release.'
+        # An unchanged installation must still be recoverable and usable
+        # from a fresh host without GHCR credentials.
+        current=$("${anonymous[@]}" skopeo inspect --authfile "$tmp/public/config.json" --retry-times=3 \
+            --raw "docker://$reference:stable" | sha256sum | cut -d' ' -f1)
+        verify_public "sha256:$current"
+        echo 'Unchanged base, recipe and installed RPMs. Verified the public release.'
         exit 0
     fi
 elif ! grep -Eiq 'MANIFEST_UNKNOWN|manifest unknown|NAME_UNKNOWN|name unknown' "$tmp/err"; then
     cat "$tmp/err" >&2
     exit 1
 fi
-# Bootstrap has no registry credentials. Verify what the VPS can actually
-# read without using the runner's authenticated Docker configuration.
-mkdir -m700 "$tmp/public"
-printf '{"auths":{}}\n' >"$tmp/public/config.json"
-anonymous=(env "DOCKER_CONFIG=$tmp/public" "REGISTRY_AUTH_FILE=$tmp/public/config.json")
 # Copy the exact archive booted by QEMU. No further builds or retagging
 # may alter the manifest between system tests and signature verification.
 archive=${TESTED_ARCHIVE:?missing boot-tested image}
@@ -50,8 +59,7 @@ if ! "${anonymous[@]}" skopeo inspect --authfile "$tmp/public/config.json" --ret
 fi
 [[ $(sha256sum "$tmp/candidate" | cut -d' ' -f1) == "${digest#sha256:}" ]]
 cosign sign --yes --annotations "profile=$profile" "$reference@$digest"
-"${anonymous[@]}" cosign verify --certificate-identity "$workflow" --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-    --annotations "profile=$profile" "$reference@$digest" >/dev/null
+verify_public "$digest"
 # Stable only moves once the new, immutable manifest has passed verification.
 skopeo copy --authfile "$auth" --retry-times=3 --preserve-digests \
     "docker://$reference@$digest" "docker://$reference:stable"

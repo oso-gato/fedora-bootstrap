@@ -29,10 +29,15 @@ are independent optional Podman workloads.
 
 ## Install Fedora CoreOS
 
-**One root paste, one disk authorization and three SSH connections.** Use
-ordinary SSH with no startup command in Ghostty or Prompt. The final login
-offers device authorization and prepares both host conversations. A reboot
-closes the SSH connection. The work continues on the server.
+**On a Mac use two pastes.** Use the root block in the Hostinger web
+terminal. When installed CoreOS reaches its login prompt, run the
+[Mac shortcut](#optional-mac-shortcut-for-steps-2-to-4). It handles the
+SSH connections and the image reboot. You still choose the key, authorize
+the disk, verify the host fingerprint and sign in to Tailscale and Codex.
+
+**In Prompt 3, or with plain SSH**, use the same root block, then make
+three interactive connections without a startup command. Each login
+continues the setup. A reboot closes the SSH session.
 
 | Where | Your input | What Bootstrap does |
 |---|---|---|
@@ -123,15 +128,30 @@ then leaves custom image adoption manual.
 
 ### Optional Mac shortcut for steps 2 to 4
 
-When the **installed** CoreOS login appears on the provider console, run
-this once in a trusted checkout on your Mac. Replace the example IP with
-your public IPv4 address. The Mac must already be on the tailnet, with
-the SSH key available to OpenSSH. Load it in the agent first if it needs
-a passphrase. Local SSH probes cannot prompt while the host reboots.
+When the **installed** CoreOS login appears on the provider console,
+use this block in Ghostty on a Mac already on your tailnet. Replace the
+example address with the public IPv4 address. Your key must be available
+to OpenSSH. Load it into the agent first if it has a passphrase.
 
 ```sh
-bash connect-vps 192.0.2.13
+(
+  set -eu
+  address=192.0.2.13
+  folder=$(mktemp -d)
+  trap 'rm -f "$folder/connect-vps" && rmdir "$folder"' EXIT
+  curl --disable -fsS --proto '=https' --connect-timeout 10 --max-time 60 \
+    https://raw.githubusercontent.com/oso-gato/fedora-bootstrap/main/connect-vps -o "$folder/connect-vps"
+  expected=577826977a0b97fb087817b351b45ca574bca5c5ae81efc5a23d70cc3b603273
+  [ "$(shasum -a 256 "$folder/connect-vps" | awk '{print $1}')" = "$expected" ] ||
+    { echo 'Unexpected helper version. Check the matching README before continuing.' >&2; exit 1; }
+  bash "$folder/connect-vps" "$address"
+)
 ```
+
+This downloads only [the SSH helper](connect-vps) and checks the version
+before running it. If you already have the trusted checkout, use
+`bash connect-vps 192.0.2.13` in that directory instead. The read-only
+connection checks cannot prompt while the host reboots.
 
 Verify the installed host fingerprint against the console. Approve Tailscale
 and Codex when prompted. The helper reads the assigned private IPv4 address,

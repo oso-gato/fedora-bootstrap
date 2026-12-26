@@ -4,7 +4,6 @@ on:
     branches: [codex/coreos-vps-build-20261225]
 permissions:
   contents: read
-  actions: read
 defaults:
   run:
     working-directory: host-image
@@ -100,7 +99,7 @@ jobs:
           if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then
             VPS_RAW_ARCHIVE="$VPS_CLOUD_ARCHIVE" ci/boot-raw
           fi
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: matrix.profile == 'noir'
         with:
           name: noir-coreos-metal
@@ -108,58 +107,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: candidate-${{ matrix.profile }}
           path: ${{ runner.temp }}/fedora-${{ matrix.profile }}.oci.tar*
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
-  drop:
-    defaults:
-      run:
-        working-directory: .
-    if: github.repository == 'oso-gato/fedora-bootstrap' && contains(github.event.head_commit.message, '[drop]')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 55
-    env:
-      TESTED_MANIFEST: sha256:634af8054186bb524edc7ecf13ae985dcff1849bc87a72fb2d4cd2043e270cd4
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - name: Retrieve exact VPS archive
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh api repos/oso-gato/fedora-bootstrap/actions/artifacts/17925252878/zip > "$RUNNER_TEMP/image.zip"
-      - name: Verify GitHub digest and OCI graph
-        run: |
-          echo "8387a701f26e56e11f6ed2d4560a1de67bbe38bd55af88628a2b1267a7a9f086  $RUNNER_TEMP/image.zip" | sha256sum -c
-          unzip -q "$RUNNER_TEMP/image.zip" -d "$RUNNER_TEMP/candidate"
-          rm "$RUNNER_TEMP/image.zip"
-          python3 -B - <<'PY'
-          import runpy, os
-          runpy.run_path("host-image/ci/verify-archive.py")["verify_oci"](os.environ["RUNNER_TEMP"]+"/candidate/fedora-vps.oci.tar", os.environ["TESTED_MANIFEST"], "142f40b235c580f29860dfa99e377934d45b20e8")
-          PY
-      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
-        with:
-          cosign-release: v3.1.6
-      - name: Rehearse single approval, signed adoption, login and rollback
-        env:
-          VPS_CI_ENVIRONMENT: ${{ runner.environment }}
-          VPS_TEST_BROWSER: "1"
-          VPS_TEST_REF: codex/coreos-vps-build-20261225
-          VPS_TEST_GITHUB_KEYS: "1"
-          VPS_GUIDED: "1"
-          VPS_TEST_DROP: "1"
-          VPS_TEST_NETWORK: routed
-          VPS_TEST_OFFLINE_GATE: "1"
-          VPS_CLOUD_ARCHIVE: ${{ runner.temp }}/candidate/fedora-vps.oci.tar
-          VPS_TESTCONTROL: ${{ runner.temp }}/testnet/testcontrol
-        run: |
-          sudo apt-get -qq update
-          sudo apt-get -qq install -y acl cloud-image-utils skopeo podman qemu-system-x86 qemu-utils
-          host-image/ci/build-controller "$RUNNER_TEMP/testnet" > "$RUNNER_TEMP/control-build.log" 2>&1 &
-          toolchain=$!
-          host-image/ci/boot-cloud
-          wait "$toolchain" || { tail -25 "$RUNNER_TEMP/control-build.log"; exit 1; }

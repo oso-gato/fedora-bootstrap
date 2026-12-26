@@ -78,7 +78,8 @@ tool pxe network wrap -k vps.nmconnection -o net.img
 tool pxe ignition wrap -i live.ign -o site.img
 sha256sum host.ign live.ign
 if [[ $action == plan ]]; then
-    echo 'Plan validated. No kernel loaded, reboot or disk replacement. Rerun with live to proceed.'
+    echo 'Plan validated. No kernel loaded, reboot or disk replacement.'
+    echo 'Use guided for one disk approval or live to inspect recovery before a separate confirmation.'
     exit 0
 fi
 # coreos-installer checks the Fedora signatures on all three artifacts.
