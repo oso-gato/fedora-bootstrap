@@ -1,0 +1,59 @@
+{
+  "scope": "SSH-guided CoreOS bootstrap on disposable KVM guests only",
+  "jobs": {
+    "raw-cloud": {
+      "completed_at": "2026-12-26T03:54:06Z",
+      "conclusion": "success",
+      "head_branch": "codex/coreos-vps-build-20261225",
+      "head_sha": "22e28141a58d1074c9fa023929d382fe4e006305",
+      "html_url": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/51891909300/job/160435068758",
+      "name": "raw-cloud",
+      "started_at": "2026-12-26T03:42:02Z",
+      "status": "completed"
+    },
+    "raw-native": {
+      "completed_at": "2026-12-26T03:51:41Z",
+      "conclusion": "success",
+      "head_branch": "codex/coreos-vps-build-20261225",
+      "head_sha": "22e28141a58d1074c9fa023929d382fe4e006305",
+      "html_url": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/51891909300/job/160435069188",
+      "name": "raw-native",
+      "started_at": "2026-12-26T03:42:02Z",
+      "status": "completed"
+    }
+  },
+  "guest": {
+    "vcpu": 4,
+    "memory_mib": 16384,
+    "raw_disk_bytes": 200000000000,
+    "disk_interface": "virtio-blk",
+    "hardware_accelerator": "KVM"
+  },
+  "manifest": "sha256:ce917c5592e11c096712a6a6e28befe870639ae22aadeb28d8d67f23f1151f16",
+  "root_block_sha256": "403b5e00b0c0b52d81ca32fbfb9c8da9d43da8e9efab1f526a5b7684c6d9bf76",
+  "manual_inputs": {
+    "cloud_root": "Paste once, select a GitHub key and type BOOT LIVE",
+    "live_ssh": "Review the target and type the disk-specific erase phrase",
+    "installed_ssh": "Press Enter for browser enrollment, paste a Tailscale auth key, or type skip to defer",
+    "after_join": "A separate private SSH connection is required for the signed image switch"
+  },
+  "host_agent": {
+    "tools_image_distrobox_rpm": [
+      "distrobox-1.8.2.6-1.fc45.noarch"
+    ],
+    "host_podman_rpm": [
+      "podman-6.2.1-1.fc45.x86_64"
+    ],
+    "checked": "Private copies matched the files in the Fedora tools container. The booted deployment was locked with no local package layers. The agent container ran Codex."
+  },
+  "cloud": "GitHub lookup in plan mode. Only temporary keys for actual boots. Cancelled the first install and recovered Cloud. Confirmed the second, observed automatic reboot, deferred enrollment, then joined the isolated test network through the SSH prompt. The prompt stayed silent after switching and rolling back.",
+  "direct_raw": "On a separate blank disk, deferred at the native prompt. Supplied the isolated test server explicitly, verified the helper recognized the enrolled node, then verified persistence over a cold boot.",
+  "vpn": "Two test peers on a private Tailscale controller. Only the test container redirects tailscale up to that controller. The controller authorizes these disposable peers without human login.",
+  "terminal": "14 offline cases with the upstream 1.102.5 CLI, an emulated daemon and test commands. Verified hidden input, URL display, skip, existing state and repeat login paths for stock and native.",
+  "exclusions": [
+    "Production accounts or tokens",
+    "Real Hostinger hardware, recovery console or network",
+    "Public image signing and release",
+    "OpenAI login or model execution"
+  ]
+}

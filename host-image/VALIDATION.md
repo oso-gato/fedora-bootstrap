@@ -5,6 +5,29 @@ agent, development handoff and rollback. These tests cover the additional
 VPS packages, access policy, update verification and recovery. No production
 tailnet, VPS disk, Strix machine, registry package or release was modified.
 
+## Guided SSH setup
+
+The [26 December test record](docs/login-20261226.json) lists the script,
+guest hardware, source revisions, image digest and limits. Both guests used
+the same candidate image. Ignition installed the login hook in
+`/etc/profile.d`. The OS image itself was unchanged.
+
+| Verification | Observed result |
+|---|---|
+| [Cloud to stock CoreOS](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51891909300/job/160435068758) | A plain interactive SSH login offered the erase phrase. Cancelling preserved Cloud. After a second RAM boot the exact phrase started installation. Success triggered the reboot without an extra command. |
+| [Enrollment and recovery](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51891909300/job/160435068758) | The first interactive login to installed CoreOS offered Tailscale setup. Typing `skip` opened a shell. The next login prompted again. Enter joined the isolated test network. Later logins opened a shell without prompts on stock, custom and recovered stock. The same private node and SSH identity worked on all three. |
+| [Fresh custom disk](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51891909300/job/160435069188) | The first interactive login offered enrollment with native Tailscale. After deferral the lab joined the private controller explicitly. The helper recognized the saved state. The next login stayed quiet, including after another cold boot. |
+| [Distrobox placement](ci/check-tools) | Booted deployments were locked and had zero local package layers. The host had Podman and no Distrobox RPM. Each private Distrobox script matched the signed Fedora package in the rootless tools image. Codex ran in the separate agent container. |
+
+The [SSH probe](ci/login-probe.py) opens a login shell with no remote
+command. Tests use temporary SSH keys. In the stock guest, a test-only
+mount directs the CLI to Tailscale's isolated test controller. That
+controller admits test peers without a human login. A separate offline
+terminal check ran the real Tailscale 1.102.5 CLI against a simulated
+daemon for 14 cases. Both deployment types kept input hidden, displayed
+the supplied test URL on Enter and recognized an existing identity.
+These tests did not enroll a production device or use a customer's account.
+
 ## GitHub key selection and Tailscale enrollment
 
 The [Cloud 44 rehearsal](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51864057142/job/160345486770)

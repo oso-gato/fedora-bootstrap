@@ -72,7 +72,8 @@ recovery deployment when you later select the signed VPS image.
    archives. The installer and validator containers are digest-pinned.
    Only `BOOT LIVE` schedules the RAM boot. The file-based kexec syscall
    respects kernel lockdown. There is no insecure fallback.
-6. The [live installer](coreos/install-coreos) has no automatic trigger.
+6. On the first interactive SSH login as `core`, the [login hook](coreos/login.sh)
+   opens the [live installer](coreos/install-coreos) in the terminal.
    It checks the live marker, enforcing SELinux, local offline image,
    SSH connection, IPv4, MAC, config hash, disk name, size, sector size,
    partition count, original root PARTUUID and mount state. It repeats
@@ -83,6 +84,15 @@ recovery deployment when you later select the signed VPS image.
    installer adds the kernel consoles `tty0` and `ttyS0,115200n8` for
    login and fingerprint display. GRUB keeps Fedora's configuration.
    The journal may suggest `--console`, which would also rewrite GRUB.
+   In the guided flow the successful unit schedules its own reboot. The
+   separate manual `sudo install-coreos` path still waits for a manual reboot.
+7. On the installed system, `core` signs in with the same public key.
+   The [Tailscale prompt](coreos/vps-join) runs only in an interactive
+   login shell. Enter requests a browser link, an auth key is read with
+   echo off and `skip` defers enrollment. Failed or cancelled setup can
+   resume on the next SSH login. A lock protects concurrent terminals.
+   Remote commands, noninteractive connections and the boot console do
+   not start enrollment. The host agent builds separately through systemd.
 
 ## Which Ignition file provisions the VPS
 
@@ -99,6 +109,13 @@ these values. A reset can change them, so generate the files again.
   service, stock VPN and the verifier for the signed custom image. Those
   files persist across the OS switch and rollback. The custom image starts
   native Tailscale and suppresses the stock VPN container.
+
+Ignition places a small, root-owned login hook in
+`/etc/profile.d/95-vps-bootstrap.sh`. The executables and recipes it uses
+are under `/var/usrlocal`. Both locations are writable CoreOS configuration
+or data. Distrobox scripts stay in `~/.local/share/codex-tools/bin` for
+`core`. The booted OS deployment stays locked. See the
+[checks on stock, custom and recovered stock](host-image/VALIDATION.md#guided-ssh-setup).
 
 Ignition does not run again when bootc changes deployments. The temporary
 Cloud directory is removed after kernel staging or a plan-only check.
@@ -125,9 +142,14 @@ The Hostinger procedure keeps stock CoreOS as the recovery deployment.
 | Fedora Desktop | A separate rootless pod exposes the same CPU-rendered desktop through loopback. Use SSH forwarding or `sudo tailscale serve` on the host for private access. |
 
 Use ordinary OpenSSH over the private address. Tailscale SSH inside
-the VPN container would terminate there. The [join command](coreos/tailscale)
-sends the key to the CLI over stdin or offers a browser login. It leaves
-host DNS alone. The host remains reachable on its public address until
+the VPN container would terminate there. [Enrollment](coreos/vps-join)
+leaves host DNS alone. It writes an empty `/var/lib/vps-tailnet-joined`
+flag only after the daemon is running, the node has an ID and private
+IPv4 address, and the state file exists and is nonempty. The flag stops
+login prompts after the switch and on rollback. It holds no credentials.
+Use `sudo vps-join` to run the same check again, including on a fresh
+native disk. The original `sudo tailscale join` still works on stock.
+The host remains reachable on its public address until
 you restrict it at the provider firewall. Test a second private SSH
 session before doing so.
 
@@ -182,7 +204,8 @@ password grants administrative access. Keep it out of images and Git.
 | The plan or download fails | Stay on Cloud. Check available memory, space, addressing, repository access and signatures. Fix the cause and reuse the checkout. Never disable signature checking or lockdown to force a boot. |
 | kexec fails | Check `cat /sys/kernel/kexec_loaded` and `journalctl -b`. If the transition is unsupported, keep Cloud or obtain provider-supported external boot media. |
 | Live SSH or network fails **before** the disk write | Use the provider's full power cycle to boot the original disk. The temporary RAM environment is lost. A failed login is never a reason to approve erasure. |
-| SSH drops **during** the write | Reconnect to the live boot and run `sudo install-coreos status`. Inspect `sudo journalctl -b -u vps-write-coreos`. Leave the machine powered on. Wait for confirmed completion. |
+| SSH drops **during** the write | Leave the VPS powered on. The guided installer reboots after success. If it is still in RAM, reconnect and run `sudo install-coreos status`. Inspect `sudo journalctl -b -u vps-write-coreos`. |
+| A prompt does not appear | Use a plain SSH login as `core` with a terminal. In RAM, use `sudo install-coreos --reboot` to resume at disk confirmation. On installed CoreOS run `sudo vps-join`. |
 | Write fails or installed boot is unreachable | Preserve the live session if available. A partial install may already have destroyed Cloud. Use out-of-band recovery and the independent backup. Hostinger's [recovery API](https://github.com/hostinger/api-cli/blob/b8e3d86055c9afff4389356eb8cba0029043ea8a/client/client.gen.go#L42220-L42277) describes the original disk mounted under `/mnt` and warns that provider reinstallation deletes snapshots. Do not write a mounted disk. |
 | A host fingerprint changes unexpectedly | Stop. Compare the exact SHA-256 fingerprint with the trusted console. Never use `StrictHostKeyChecking=no`. The expected changes occur only at the two fresh boots. |
 | Image verification fails before switching | Keep using stock CoreOS. Check the signed release, the private SSH session, the current deployment and `systemctl is-active zincati`. |

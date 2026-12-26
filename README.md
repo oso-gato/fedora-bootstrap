@@ -25,30 +25,30 @@ are independent optional Podman workloads.
 
 ## Install Fedora CoreOS
 
-**After a signed release is available**, start with **one script paste**
-in Hostinger's Fedora Cloud root terminal. Answer two prompts separately.
-Bootstrap fetches the [public keys for oso-gato](https://github.com/oso-gato.keys)
-and displays their fingerprints. Choose the number matching your SSH client.
-Review the plan, then type `BOOT LIVE`. Tailscale enrollment happens in stage 3.
+**Once the signed release is available, paste one script** into the
+Hostinger Fedora Cloud root terminal. The script fetches the
+[public keys for oso-gato](https://github.com/oso-gato.keys). Choose
+the number matching your SSH key's fingerprint, then type `BOOT LIVE`
+after checking the plan.
 
-There are **five stages** in all. After the root terminal you need
-**four SSH sessions**. The last session also carries the Cockpit tunnel.
-Have an SSH client ready before the first paste. The web terminal alone
-cannot complete this installation.
+Use two ordinary interactive SSH logins to complete the installation and
+join Tailscale. Bootstrap offers each prompt automatically. Keep the
+provider console available to check each new SSH host fingerprint.
+The terminal connection cannot survive a kernel change.
 
-| Stage | Where you work | What you do |
+| Stage | Where you work | What needs your input |
 |---|---|---|
-| 1 | Cloud root terminal | Paste the block, choose your GitHub key by number and confirm the RAM boot. The disk still contains Cloud. |
-| 2 | SSH to the public address as `core` | Check the live system and confirm the disk-specific erase phrase. Reboot only after success. |
-| 3 | SSH to the public address as `core` again | Check stock CoreOS, join Tailscale and verify `codex-box`. |
-| 4 | New SSH connection over Tailscale | Verify the signed VPS image, stage it, check the digest and reboot. |
-| 5 | Reconnect over Tailscale | Open the Cockpit tunnel with this login, verify the OS and VPN, then set the local password. |
+| 1 | Cloud root terminal | Paste the block, select your SSH key and confirm the RAM boot. |
+| 2 | Public SSH to the RAM installer | Check the disk and type the displayed erase phrase. A successful installation reboots automatically. |
+| 3 | Public SSH to installed CoreOS | At the Tailscale prompt, press Enter for browser login or paste a single-use auth key. |
+| 4 | New SSH connection over Tailscale | Verify private access and the signed VPS image before switching and rebooting. |
+| 5 | Private SSH with the Cockpit tunnel | Check the new boot and set a local password if you want Cockpit login. |
 
-The normal path has three boot transitions. Cloud hands over to RAM,
-then you reboot into stock CoreOS and finally into the custom image.
-Only the separate erase confirmation in stage 2 starts disk replacement.
-There is no Ignition file to paste. The script builds both files from
-this machine and your public key.
+The full path to Cockpit uses **one root paste and four SSH connections**.
+Use a plain SSH shell for the first two. In Prompt or Ghostty, leave
+the remote startup command empty. Ignition creates the `core` account
+and installs the selected public key automatically. There is no password
+to type for SSH and no Ignition file to supply.
 
 Use a **fresh, disposable x86-64 KVM VPS**. This is a self-managed route.
 [Read the provider limitations, recovery steps and test scope](COREOS.md)
@@ -120,8 +120,9 @@ must both report `Enforcing`. No Cloud relabel or Cloud upgrade is needed.
 All DNF commands above run on the disposable Cloud OS.
 
 Enter `BOOT LIVE` only after reviewing the plan. SSH disconnects.
-The live system runs in RAM and has no automatic disk installer. A power
-cycle **before starting the install** returns to the original Cloud disk.
+The live system runs in RAM. It waits for your confirmation before
+writing. A power cycle **before starting the install** returns to the
+original Cloud disk.
 
 ### 2. Verify the live boot, then install
 
@@ -133,59 +134,50 @@ alias per VPS and boot so your prior SSH records stay intact.
 ssh -o HostKeyAlias=VPS_IP-coreos-live core@VPS_IP
 ```
 
-In that live SSH session, verify the network and disk. The last command
-prints the exact erase phrase. Press Enter without typing it to cancel.
+The [installer](coreos/install-coreos) opens automatically. It checks
+SELinux, the network and disk identity, then shows the partition table,
+the VPS address and the precise `ERASE` phrase. **Typing that phrase wipes
+the disk and reboots after a successful write.** Press Enter to cancel
+and get a shell. If you need to resume from the shell, run
+`sudo install-coreos --reboot`.
 
-```sh
-getenforce
-ip -br address
-lsblk -o NAME,SIZE,FSTYPE,PARTUUID,MOUNTPOINTS
-sudo install-coreos
-```
-
-Wait for **Installation complete**. If the session drops, reconnect to
-the same live system and run `sudo install-coreos status`. **After a write
-has started, do not reboot on an error or assume Cloud is recoverable.**
-On confirmed success, run `sudo systemctl reboot`.
+Wait for **Installation complete**. The write runs independently of your
+SSH connection. If the connection drops, check the console. While still
+in RAM you can reconnect and run `sudo install-coreos status`. After
+a write starts, do not power cycle on an error or assume Cloud is
+recoverable. [Recovery instructions](COREOS.md#recovery).
 
 ### 3. Join the tailnet and verify the installed host
 
-From your device, verify the installed system's new fingerprint too.
+After the automatic reboot, SSH to the public address again. Check the
+new installed host fingerprint against the console.
 
 ```sh
 ssh -o HostKeyAlias=VPS_IP-coreos-installed core@VPS_IP
 ```
 
-Check the installed system first. Expect Fedora CoreOS and `Enforcing`.
+**Tailscale setup opens automatically** in this SSH terminal. The VPN
+container may need a few minutes to build. Wait for
+`Tailscale setup (input hidden)` before entering anything.
 
-```sh
-grep PRETTY_NAME /etc/os-release
-getenforce
-```
+- **Browser** · Press Enter. Open the printed link on your Mac, iPad or
+  phone, sign in and approve the VPS if your tailnet requires it.
+- **Auth key** · Paste a [Tailscale auth key](https://login.tailscale.com/admin/settings/keys).
+  A single-use key is enough. The helper passes it over standard input.
+- **Later** · Type `skip` to get a shell. Reconnect to resume or run
+  `sudo vps-join`. Use the same command if your SSH app bypasses the login
+  shell, the request times out or you need to reauthorize later.
 
-Run this command **on its own** as `core` on installed stock CoreOS.
-This is the first Tailscale prompt. Choose either method.
+The [login helper](coreos/vps-join) verifies the node, private IPv4
+address and saved state. Wait for **Tailscale is connected** and use the
+printed SSH command for stage 4. Subsequent logins go straight to the
+shell. The custom image adopts the existing identity and runs Tailscale
+natively. Keep the public connection open until private access works.
 
-- **Browser login** · Press Enter at the blank prompt. Open the link
-  printed in the terminal on your own device and sign in to Tailscale.
-- **Auth key** · Paste a [Tailscale auth key](https://login.tailscale.com/admin/settings/keys)
-  at the hidden prompt. A single-use key is enough. The helper sends
-  the key to the Tailscale CLI through standard input.
-
-```sh
-sudo tailscale join
-```
-
-Approve the VPS in your tailnet if required. Wait for enrollment to
-finish and keep the printed private address for stage 4. If the node is
-already enrolled, the helper checks its saved identity and skips the
-prompt. The [join command](coreos/tailscale) manages the VPN container
-on stock CoreOS. The custom image adopts its identity on first boot and
-runs Tailscale natively. Normally you sign in just once.
-
-The [host codex-box](#how-the-two-codex-containers-run) builds automatically
-on the first installed boot, independently of Tailscale enrollment.
-Wait for it to finish before staging the custom image.
+The [host codex-box](#how-the-two-codex-containers-run) builds in parallel
+on first boot. No setup command is needed. The signed image switch
+requires the build to finish. To wait for it and inspect the result,
+use this optional check in the public SSH session.
 
 ```sh
 sudo systemctl start codex-firstboot.service
@@ -196,11 +188,8 @@ codex-box image
 ```
 
 Expect four active services, `true` and an image ID.
-[Troubleshooting and updates](COREOS.md#recovery). In stage 4, check
-that the fingerprint matches the installed host. OpenSSH authenticates
-your key over the tailnet. Keep Tailscale SSH off in the VPN container.
-Keep the provider console and trusted-IP fallback available until
-the final private login succeeds.
+[Troubleshooting](COREOS.md#recovery). OpenSSH still uses your selected
+key over the private network. Keep Tailscale SSH off in the VPN container.
 
 **Optional independent check.** From a trusted Bootstrap checkout on
 your computer, use the installed host alias and public address from above.
@@ -389,15 +378,24 @@ If the image is missing, [check setup progress](#check-setup-progress).
 
 ## How the two Codex containers run
 
-Podman runs both boxes. [The launcher](codex-box) uses Distrobox to
-create and enter each one. The custom CoreOS image includes Podman,
-native Tailscale and Cockpit. Distrobox and Codex stay outside the OS
-image so the boxes can refresh independently of OS updates.
+**Podman runs both boxes.** [The launcher](codex-box) uses Distrobox
+to create and enter each one. The custom CoreOS image includes Podman,
+native Tailscale and Cockpit. It contains neither Distrobox nor Codex.
 
-| Where | What creates the agent |
-|---|---|
-| CoreOS host | Ignition supplies the [first-boot service](coreos/firstboot) and recipes. As `core`, the service builds a [Fedora tools image](coreos/Tools.Containerfile) and [copies the Distrobox commands](coreos/tools) into `~/.local/share/codex-tools/bin`. Those commands use rootless Podman on the host to create `codex-box`. The box survives the OS switch. |
-| Fedora Dev | Starting [Fedora Dev](https://github.com/oso-gato/fedora-dev#start) creates a separate rootless Podman container. Its image includes Distrobox and a private Podman engine. Inside Dev, the `dev` user creates a second `codex-box` for development. |
+On the host, [first boot](coreos/firstboot) runs the following steps
+as `core`, before the switch to the custom image.
+
+1. Rootless Podman builds [a Fedora tools image](coreos/Tools.Containerfile).
+   Fedora's Distrobox RPM installs inside that image.
+2. [A temporary container](coreos/tools) copies the Distrobox scripts
+   to `~/.local/share/codex-tools/bin` and exits. Only the launcher adds
+   this directory to its search path. No host DNF or RPM layering is involved.
+3. Those scripts call the host's rootless Podman to create a separate
+   `codex-box` container. The box and its saved sessions survive the OS switch.
+
+[Fedora Dev](https://github.com/oso-gato/fedora-dev#start) starts separately.
+Its outer Podman container has Distrobox and a private Podman engine.
+Inside it, the `dev` user runs a second, nested `codex-box`.
 
 Only the [agent images](Containerfile) install the Codex CLI. Each box
 has its own OpenAI login and session state. Dev has no access to the

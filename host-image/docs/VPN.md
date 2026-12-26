@@ -7,6 +7,11 @@ you deliberately change that access policy.
 
 ## Before the first switch
 
+The [Bootstrap login prompt](../../README.md#3-join-the-tailnet-and-verify-the-installed-host)
+appears in the first interactive SSH login as `core`. Press Enter to
+sign in via browser, paste a single-use Tailscale auth key at the hidden
+prompt or type `skip` to defer. Resume with `sudo vps-join`.
+
 Keep an independent provider console available. Reach the bootstrapped
 host in a second SSH session over Tailscale. Record the current node ID
 and addresses on your client so you can compare them after reboot.

@@ -5,6 +5,11 @@ model responses. No Hostinger instance or production tailnet was used.
 
 ## KVM 4 profile
 
+The [guided SSH setup test](host-image/VALIDATION.md#guided-ssh-setup)
+exercised the automatic installer prompt, reboot after a confirmed write,
+Tailscale enrollment, deferral and resumption, quiet subsequent logins
+and Distrobox placement on both installation paths.
+
 The [current root block](host-image/VALIDATION.md#github-key-selection-and-tailscale-enrollment)
 selects one GitHub key by fingerprint. Both Ignition files passed validation
 on Fedora Cloud 44. The VM used a disposable key for actual boots.
