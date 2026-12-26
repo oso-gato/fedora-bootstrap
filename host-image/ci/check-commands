@@ -1,0 +1,59 @@
+#!/usr/bin/bash
+# Feed to bash as the unprivileged operator of a disposable, provisioned VM.
+# shellcheck disable=SC2016 # Deliberate literal arguments and in-box variables.
+{
+set -Eeuo pipefail
+[[ $(id -un) == core && $(cat /sys/block/vda/serial) == FCOS_CI_ONLY ]]
+scratch=$(mktemp -d "$HOME/.codex-box/commands.XXXXXXXX")
+trap 'rm -rf -- "$scratch"' EXIT
+trap 'echo "Command test failed on line $LINENO" >&2' ERR
+mkdir "$scratch/path with spaces"
+cd "$scratch/path with spaces"
+read -r slot _ < "$HOME/.codex-box/current"
+[[ $slot == codex-box || $slot == codex-box-next ]]
+version=$(codex-box --version)
+[[ $version == 'codex-cli '* ]]
+[[ $(codex-box run printenv CONTAINER_ID) == "$slot" ]]
+codex-box run test -f /run/.containerenv
+[[ $(codex-box run id -u) == "$(id -u)" ]]
+echo "PASS host shell entered the active agent $slot as the operator"
+
+# A local command must preserve argv, including a zero-length argument, and
+# return the actual bytes and status. No commands are assembled from input.
+values=('two words' '' '"quoted"' "don't" '*' '$HOME' '$(false)' --help $'line\nbreak')
+printf '%s\0' "${values[@]}" > expected
+probe() {
+    local rc=0
+    local -a box=(codex-box run "$@")
+    echo "Checking ${1:-agent} in $slot"
+    "${box[@]}" /usr/bin/printf '%s\0' "${values[@]}" > received
+    cmp expected received
+    "${box[@]}" cat expected > received
+    cmp expected received
+    printf '%s\0' "${values[@]}" | "${box[@]}" cat > received
+    cmp expected received
+    "${box[@]}" sh -c 'echo output; echo error >&2; exit 37' >out 2>err || rc=$?
+    [[ $rc == 37 && $(cat out) == output && $(cat err) == error ]]
+    echo "PASS ${1:-agent} literal arguments, shared working directory, binary pipe, stdout, stderr and exit 37"
+}
+probe
+probe distrobox-host-exec
+codex-box run distrobox-host-exec cat /etc/os-release > host-release
+cmp /etc/os-release host-release
+grep -q 'VARIANT_ID=.*coreos' host-release
+[[ $(codex-box run distrobox-host-exec id -un) == core ]]
+[[ $(codex-box run distrobox-host-exec getenforce) == Enforcing ]]
+[[ $(codex-box run distrobox-host-exec podman inspect --type container --format '{{.Id}}' "$slot") == \
+    "$(podman inspect --type container --format '{{.Id}}' "$slot")" ]]
+echo 'PASS agent returned the real CoreOS release, core user, SELinux state and matching host Podman container ID'
+
+# Exercise upstream's native export without adding a permanent executable.
+codex-box run sh -ec 'distrobox-export --bin "$(command -v codex)" --export-path "$1"' sh "$scratch/bin"
+test -x "$scratch/bin/codex"
+grep -Fxq "# name: $slot" "$scratch/bin/codex"
+[[ $("$scratch/bin/codex" --version) == "$version" ]]
+echo "PASS native distrobox-export created a working local codex command for $slot"
+codex() { codex-box run codex "$@"; }
+[[ $(codex --version) == "$version" ]]
+echo "PASS shell shortcut selected $slot and returned $version"
+} </dev/null

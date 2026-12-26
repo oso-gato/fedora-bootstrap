@@ -242,6 +242,10 @@ UNIT
 }
 
 case ${1:-} in
+    run)
+        # Leave "exec" for the Codex CLI. No implicit shell or model here.
+        [[ -n ${2:-} ]] || { echo 'Usage: codex-box run COMMAND [ARG ...]' >&2; exit 2; }
+        ;;
     terminal|dev-terminal)
         [[ $role == host && -t 0 && -t 1 && $# -le 2 ]] || { echo 'Use an SSH terminal on the host.' >&2; exit 2; }
         name=${2:-main}
@@ -311,7 +315,8 @@ if [[ ${1:-} == @(review-notice|deliver-result) ]]; then delivery=1; fi
 # must never wait on an image pull or get killed midway through a refresh.
 # Cold boot uses the last verified slot even if today's downloads are offline.
 if [[ ${1:-} != restore ]] && (( ! delivery )) && { [[ ${1:-} == setup || $schema != 2 || $updated != "$today" ]] || ! podman container exists "$active"; }; then
-    "$self" due >&2 || echo 'Refresh failed. Checking for a working previous box.' >&2
+    # An image rebuild or restore must not consume a piped command's input.
+    "$self" due </dev/null >&2 || echo 'Refresh failed. Checking for a working previous box.' >&2
 fi
 # The parent shell holds this shared lock for the full CLI lifetime.
 exec 9>"$state/lock"
@@ -320,6 +325,15 @@ current
 if [[ -z $active ]] || ! podman container exists "$active" 9>&-; then echo "No verified codex-box available." >&2; exit 1; fi
 check_role "$active"
 if [[ ${1:-} == setup ]]; then exit 0; fi
+if [[ ${1:-} == run ]]; then
+    # Use the caller's directory and the current slot under the shared lock.
+    # A PTY merges stderr into stdout, so only request it for a full terminal.
+    shift
+    enter=()
+    if [[ ! -t 0 || ! -t 1 || ! -t 2 ]]; then enter=(--no-tty); fi
+    distrobox enter "${enter[@]}" "$active" -- "$@" 9>&-
+    exit
+fi
 cd "$work"
 if [[ $role == host && -t 1 ]] && [[ -n $(/usr/local/libexec/codex-box-checks inbox) ]]; then
     echo 'Pending validation requests. Inspect with codex-box inbox or open codex-box session reviews.' >&2

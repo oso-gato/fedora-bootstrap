@@ -187,6 +187,24 @@ echo 'PASS native.ign files, rootless codex-box, validation service, daily refre
 AGENT
 grep -Fxq 'PASS native.ign files, rootless codex-box, validation service, daily refresh and no stock VPN volume' agent-check.log
 ssh_lab bash -seu < "$ci/check-tools"
+ssh_lab bash -seu < "$ci/check-commands"
+if [[ ${VPS_TEST_COMMANDS:-} == 1 ]]; then
+    ssh_lab bash -seu <<'REFRESH'
+{
+set -o pipefail
+read -r before _ < "$HOME/.codex-box/current"
+codex() { codex-box run codex "$@"; }
+codex --version
+codex-box refresh
+read -r after _ < "$HOME/.codex-box/current"
+[[ $after != "$before" && $(codex-box run printenv CONTAINER_ID) == "$after" ]]
+[[ $(codex --version) == "$(codex-box --version)" ]]
+echo "PASS shell shortcut followed the real refresh from $before to $after"
+} </dev/null
+REFRESH
+    ssh_lab bash -seu < "$ci/check-commands"
+    ssh_lab bash -seu < "$ci/check-dev-commands"
+fi
 first_agent=$(ssh_lab /usr/local/bin/codex-box image)
 [[ $first_agent =~ ^(sha256:)?[a-f0-9]{64}$ ]]
 shutdown_vm

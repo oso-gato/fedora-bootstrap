@@ -48,6 +48,10 @@ case "${0##*/}:$1" in
     codex-box-build:*) [[ ! -f $HOME/bad-build ]] || exit 43; echo true > "$HOME/${1##*:}.image" ;;
     distrobox:create) echo "${CODEX_BOX_ROLE:-host}" > "$HOME/$5" ;;
     distrobox:enter)
+        if [[ ${2:-} == --no-tty && ${4:-} == -- && ${5:-} == /bin/* ]]; then
+            shift 4
+            exec "$@"
+        fi
         if [[ $* == *' codex-box-next -- codex --version' && -e $HOME/bad-check ]]; then exit 46; fi
         if [[ $* == *'build-tree run'* && -e $HOME/bad-namespace ]]; then exit 47; fi
         if [[ $* == *' codex-box-next restore' && -e $HOME/bad-restore ]]; then exit 48; fi
@@ -77,6 +81,28 @@ grep -q '/HOST.md:/run/codex-box-host.md:ro' "$HOME/log"
 test "$(grep -c '^codex-box-build' "$HOME/log")" = 1
 test "$(grep -c '^build-tree gc' "$HOME/log")" = 2
 test "$(codex-box image)" = abc123
+# shellcheck disable=SC2016 # Verify shell syntax is passed literally.
+# The literal argument vector and the caller's working directory survive.
+(
+    mkdir -p "$HOME/a directory"
+    cd "$HOME/a directory"
+    printf '%s\0' 'a b' '' '$(false)' '*' --help $'a\nb' >expected
+    codex-box run /bin/printf '%s\0' 'a b' '' '$(false)' '*' --help $'a\nb' >actual
+    cmp expected actual
+    test "$(codex-box run /bin/pwd)" = "$PWD"
+    codex-box run /bin/cat <expected >actual
+    cmp expected actual
+    if codex-box run /bin/bash -c 'echo one; echo two >&2; exit 37' >out 2>err; then exit 1; else test "$?" = 37; fi
+    test "$(cat out)" = one
+    test "$(cat err)" = two
+    if codex-box run || codex-box run ''; then exit 1; fi
+    if codex-box run /bin/bash -c 'flock -xn "$HOME/.codex-box/lock" true'; then exit 1; fi
+    script -qec 'codex-box run tty-probe' /dev/null </dev/null
+    grep -Fq "distrobox enter codex-box -- tty-probe in $PWD" "$HOME/log"
+    script -qec 'codex-box run stderr-probe 2>err' /dev/null </dev/null
+    grep -Fq "distrobox enter --no-tty codex-box -- stderr-probe in $PWD" "$HOME/log"
+)
+echo 'PASS command arguments, cwd, streams, status, shared refresh lock and terminal selection'
 codex-box inbox
 codex-box reply abc 0
 grep 'codex-box-checks reply abc 0' "$HOME/log"
@@ -123,6 +149,8 @@ codex-box refresh
 test "$(grep -c '^podman container cleanup codex-box ' "$HOME/log")" = 2
 rm "$HOME/stopped" "$HOME/stop-error"
 grep '^codex-box-next ' "$state/current"
+codex-box run /bin/true
+grep -Fq 'distrobox enter --no-tty codex-box-next -- /bin/true' "$HOME/log"
 script -qec 'codex-box login --device-auth' /dev/null
 script -qec 'codex-box' /dev/null
 grep -F 'distrobox enter codex-box-next -- /usr/local/bin/codex-box-sessions host codex-box-next session main' "$HOME/log"
@@ -145,7 +173,7 @@ test "$(grep -c '^podman exec -e CODEX_BOX_ROLE' "$HOME/log")" = 1
 # The pointer alone cannot authorize entry into a name reused by another box.
 echo dev > "$HOME/codex-box"
 before=$(grep -c '^distrobox enter' "$HOME/log")
-if codex-box login --device-auth || codex-box refresh || codex-box image; then exit 1; fi
+if codex-box login --device-auth || codex-box refresh || codex-box image || codex-box run /bin/true; then exit 1; fi
 test "$(grep -c '^distrobox enter' "$HOME/log")" = "$before"
 echo host > "$HOME/codex-box"
 export HOME=$root/dev CODEX_BOX_ROLE=dev
@@ -158,6 +186,8 @@ grep -F -- " -- /usr/local/bin/codex-box-sessions dev codex-box deliver-result a
 script -qec 'codex-box login --device-auth' /dev/null
 grep -F -- ' -- codex login --device-auth' "$HOME/log"
 codex-box exec -C /home/dev/work/foo
+codex-box run /bin/true
+grep -Fq 'distrobox enter --no-tty codex-box -- /bin/true' "$HOME/log"
 grep -q -- "--unshare-process --unshare-devsys" "$HOME/log"
 grep -q '/DEV.md:/run/codex-box-dev.md:ro' "$HOME/log"
 grep -q -- 'pre-init-hooks . /run/codex-devpts.sh' "$HOME/log"

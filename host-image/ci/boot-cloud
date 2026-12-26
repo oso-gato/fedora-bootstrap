@@ -265,6 +265,9 @@ sudo /usr/local/bin/tailscale status --json | jq -r .BackendState
 GUEST
 remote 'bash -s' <"$repo/tests/coreos-host.sh"
 echo 'PASS signed Cloud to signed CoreOS, no local layering, VPN and rootless host agent'
+remote tty "codex-box run sh -ec 'test -t 0; test -t 1; test -t 2; echo PASS-agent-tty' &&
+    codex-box run distrobox-host-exec sh -ec 'test -t 0; test -t 1; test -t 2; echo PASS-host-tty'" </dev/null
+echo 'PASS SSH terminal descriptors through Distrobox and back to CoreOS'
 
 # Optionally use this same installation for the tested OCI candidate. Remove
 # external networking before enrolling the two disposable test peers.

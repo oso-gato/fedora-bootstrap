@@ -1,0 +1,86 @@
+name: Verify CoreOS VPS
+on:
+  push:
+    branches: [codex/coreos-vps-build-20261225]
+permissions:
+  contents: read
+jobs:
+  raw-cloud:
+    if: github.repository == 'oso-gato/fedora-bootstrap' && contains(github.event.head_commit.message, '[raw-cloud]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    permissions:
+      actions: read
+      contents: read
+    env:
+      TESTED_MANIFEST: sha256:ce917c5592e11c096712a6a6e28befe870639ae22aadeb28d8d67f23f1151f16
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Retrieve the exact archive from the successful run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api repos/oso-gato/fedora-bootstrap/actions/artifacts/17859119926/zip > "$RUNNER_TEMP/image.zip"
+      - name: Compare the downloaded archive, OCI graph and build revision
+        run: |
+          python3 host-image/ci/verify-archive.py "$RUNNER_TEMP/image.zip" \
+            sha256:43c9a801968b2c67bc7fe187493de8aa085a08b4240c82e1434d8c06173e8673 \
+            "$TESTED_MANIFEST" 8ac0b15d24752273c254c596b4e9538370656292
+          host-image/tests/run
+      - name: Verify Distrobox terminal, pipes, export and host execution through switch and rollback
+        env:
+          VPS_CI_ENVIRONMENT: ${{ runner.environment }}
+          VPS_TEST_BROWSER: "1"
+          VPS_TEST_REF: codex/coreos-vps-build-20261225
+          VPS_TEST_GITHUB_KEYS: "1"
+          VPS_CLOUD_ARCHIVE: ${{ runner.temp }}/candidate/fedora-vps.oci.tar
+          VPS_TESTCONTROL: ${{ runner.temp }}/testnet/testcontrol
+        run: |
+          chromedriver --version
+          google-chrome --version
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y acl cloud-image-utils skopeo podman qemu-system-x86 qemu-utils
+          host-image/ci/build-controller "$RUNNER_TEMP/testnet" > "$RUNNER_TEMP/control-build.log" 2>&1 &
+          toolchain=$!
+          host-image/ci/boot-cloud
+          wait "$toolchain" || { tail -25 "$RUNNER_TEMP/control-build.log"; exit 1; }
+  raw-native:
+    if: github.repository == 'oso-gato/fedora-bootstrap' && contains(github.event.head_commit.message, '[raw-native]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    permissions:
+      actions: read
+      contents: read
+    env:
+      TESTED_MANIFEST: sha256:ce917c5592e11c096712a6a6e28befe870639ae22aadeb28d8d67f23f1151f16
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Retrieve the exact archive from the successful run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api repos/oso-gato/fedora-bootstrap/actions/artifacts/17859119926/zip > "$RUNNER_TEMP/image.zip"
+      - name: Compare the downloaded archive, OCI graph and build revision
+        run: |
+          python3 host-image/ci/verify-archive.py "$RUNNER_TEMP/image.zip" \
+            sha256:43c9a801968b2c67bc7fe187493de8aa085a08b4240c82e1434d8c06173e8673 \
+            "$TESTED_MANIFEST" 8ac0b15d24752273c254c596b4e9538370656292
+          host-image/tests/run
+      - name: Verify Distrobox commands through a full agent refresh and nested Fedora Dev
+        env:
+          VPS_CI_ENVIRONMENT: ${{ runner.environment }}
+          VPS_TEST_BROWSER: "1"
+          VPS_TEST_COMMANDS: "1"
+          VPS_RAW_ARCHIVE: ${{ runner.temp }}/candidate/fedora-vps.oci.tar
+          VPS_TESTCONTROL: ${{ runner.temp }}/testnet/testcontrol
+        run: |
+          chromedriver --version
+          google-chrome --version
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y acl zstd skopeo podman qemu-system-x86 qemu-utils
+          host-image/ci/build-controller "$RUNNER_TEMP/testnet" > "$RUNNER_TEMP/control-build.log" 2>&1 &
+          toolchain=$!
+          host-image/ci/boot-raw
+          wait "$toolchain" || { tail -25 "$RUNNER_TEMP/control-build.log"; exit 1; }

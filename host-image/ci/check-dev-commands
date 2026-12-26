@@ -1,0 +1,23 @@
+#!/usr/bin/bash
+# Optional integration on the online, throwaway KVM guest only.
+# shellcheck disable=SC2016 # Evaluate the quoted test inside Fedora Dev.
+{
+set -Eeuo pipefail
+[[ $(id -un) == core && $(cat /sys/block/vda/serial) == FCOS_CI_ONLY ]]
+[[ $(hostname) == raw-vps && ! -e "$HOME/fedora-dev" ]]
+trap 'echo "Dev command check failed on line $LINENO" >&2' ERR
+git clone --quiet --no-checkout https://github.com/oso-gato/fedora-dev.git "$HOME/fedora-dev"
+cd "$HOME/fedora-dev"
+git checkout --quiet --detach bf163b920bba50007b3750b99db439e7be20fa25
+./run.sh smoke
+./run.sh run sh -ec 'test "$(id -un)" = dev; test -s /run/codex-box-dev.md; test ! -S /run/podman/podman.sock; codex --version'
+podman exec --user dev fedora-dev bash -ec '
+    cd "$HOME/work"
+    [[ -z ${DBUS_SESSION_BUS_ADDRESS:-} && ! -S /run/podman/podman.sock ]]
+    [[ $(codex-box run host-check selinux) == Enforcing ]]
+    [[ $(codex-box run host-check podman) == true ]]
+    [[ $(printf "pipe data" | codex-box run cat) == "pipe data" ]]
+    if codex-box run /bin/false; then exit 1; else test "$?" == 1; fi
+'
+echo 'PASS nested Dev box commands, pipe and failure status, host checks over the mailbox, no VPS Podman socket'
+} </dev/null

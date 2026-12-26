@@ -23,6 +23,7 @@ done
 /usr/local/bin/codex-box --version | grep -E '^codex(-cli)? [0-9]+[.]'
 AGENT
     ssh_lab bash -seu < "$ci/check-tools"
+    ssh_lab bash -seu < "$ci/check-commands"
     echo "PASS $1 same rootless codex-box image, CLI, validation service and refresh timer"
 }
 ssh_lab sudo bash -seu <"$ci/guest-stock"
