@@ -64,7 +64,7 @@ target=$(ssh_lab 'for dev in /dev/disk/by-id/nvme-*NOIR_SYSTEM*; do
     echo "$dev"; break
 done')
 [[ $target =~ ^/dev/disk/by-id/nvme-[A-Za-z0-9_.-]+NOIR_SYSTEM[0-9_]*$ ]]
-isolated_install="cd /var/tmp/trial && sudo bash noir-install $target"
+isolated_install="sudo bash -ec 'cd /var/tmp/trial && exec bash noir-install $target'"
 if echo 'ERASE NOIR_DATA' | ssh_lab tty "$isolated_install" >cancel.log 2>&1; then exit 1; fi
 grep -Fq 'Cancelled before writing.' cancel.log || { tail -n 18 cancel.log; exit 1; }
 ssh_lab "test \"\$(lsblk -rno TYPE '$target')\" = disk"

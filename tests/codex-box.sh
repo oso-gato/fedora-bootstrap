@@ -68,6 +68,12 @@ ln -s "$root/bin/mock" "$root/share/codex-box/build-tree"
 for cmd in podman distrobox systemctl codex-box-build codex-box-checks; do ln -s mock "$root/bin/$cmd"; done
 state=$HOME/.codex-box
 codex-box setup
+grep -q 'codex-box-sessions host codex-box probe' "$HOME/log"
+codex-box sessions
+! grep -q '^podman exec --detach' "$HOME/log" || exit 1
+# From this point use the existing-session path in the transport doubles.
+mkdir -p "$state/sessions"
+touch "$state/sessions/main.json"
 [[ -f "$state/host/AGENTS.md" && -f "$HOME/.config/systemd/user/codex-box-refresh.timer" ]]
 grep -qx 'ExecStart=/usr/bin/systemd-run --user --scope --quiet /usr/local/bin/codex-box restore' "$HOME/.config/systemd/user/codex-box-restore.service"
 grep -qx 'ExecStart=/usr/bin/systemd-run --user --scope --quiet /usr/local/bin/codex-box daily' "$HOME/.config/systemd/user/codex-box-refresh.service"
@@ -192,6 +198,9 @@ echo host > "$HOME/codex-box"
 export HOME=$root/dev CODEX_BOX_ROLE=dev
 mkdir -p "$HOME"
 codex-box setup
+grep -q 'codex-box-sessions dev codex-box probe' "$HOME/log"
+mkdir -p "$HOME/.codex-box/sessions"
+touch "$HOME/.codex-box/sessions/main.json"
 script -qec 'codex-box' /dev/null
 grep -F -- " -- /usr/local/bin/codex-box-sessions dev codex-box session main in $HOME/work" "$HOME/log"
 codex-box deliver-result aabb example -

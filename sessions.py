@@ -179,6 +179,11 @@ def operate(server, role, action, args):
                 raise RuntimeError("Incomplete restoration: " + ", ".join(failed))
             return
     if action == "init-host" and role == "host" and not args:
+        # The CLI can have a newer login than an already-running server.
+        # Check the server without reading, logging or forwarding any secret.
+        if not server.call("account/read", refreshToken=False).get("account"):
+            raise RuntimeError("Host server is signed out. Sign in and retry host-setup. "
+                               "If already signed in, refresh the idle box first.")
         # A session is durable before the next one starts. A reconnect can
         # finish a partial pair without sending a prompt or starting a turn.
         pair = {name: conversation(server, role, name) for name in ("main", "reviews")}
@@ -243,11 +248,34 @@ def operate(server, role, action, args):
         sys.exit("Usage: codex-box session NAME [JOB] | sessions | adopt NAME UUID [JOB] | retire-session NAME")
 
 
+def probe():
+    """Exercise the real protocol without keeping a pre-login server alive."""
+    with tempfile.TemporaryDirectory(dir=base, prefix="check-") as directory:
+        socket = Path(directory) / "s"
+        proc = subprocess.Popen(["codex", "app-server", "--listen", "unix://" + str(socket)],
+                                stdin=subprocess.DEVNULL)
+        try:
+            server = Server(socket)
+            try:
+                list(server.pages("thread/loaded/list"))
+            finally:
+                server.ws.close()
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=8)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+
+
 def main(role, slot, action, *args):
     if role not in ("host", "dev") or slot not in ("codex-box", "codex-box-next"):
         sys.exit("Invalid role or slot")
     os.umask(0o077)
     registry.mkdir(mode=0o700, exist_ok=True)
+    if action == "probe" and not args:
+        return probe()
     socket = base / (slot + ".sock")
     endpoint = "unix://" + str(socket)
     if action == "serve":

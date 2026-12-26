@@ -28,23 +28,26 @@ case $origin in
         cli=/usr/local/bin/tailscale
         login='sudo tailscale join'
         echo "PASS $PRETTY_NAME, Enforcing, stock deployment, Zincati" ;;
-    ghcr.io/oso-gato/fedora-host-images/vps@sha256:*)
-        [[ $origin =~ @sha256:[a-f0-9]{64}$ && -s /usr/share/fedora-vps/sequence ]] ||
-            fail 'Missing signed VPS release identity.'
+    ghcr.io/oso-gato/fedora-host-images/vps@sha256:*|ghcr.io/oso-gato/fedora-host-images/noir@sha256:*)
+        profile=${origin%@*}
+        profile=${profile##*/}
+        if [[ $profile == noir ]]; then noir-check --image; fi
+        [[ $origin =~ @sha256:[a-f0-9]{64}$ && -s /usr/share/fedora-$profile/sequence ]] ||
+            fail 'Missing host release identity.'
         [[ $(systemctl is-enabled zincati.service) == masked &&
             $(systemctl is-enabled bootc-fetch-apply-updates.timer) == masked ]] ||
             fail 'Check conflicting OS update services.'
-        for unit in cockpit.socket fedora-vps-image.timer tailscaled.service; do
+        for unit in cockpit.socket "fedora-$profile-image.timer" tailscaled.service; do
             systemctl is-active --quiet "$unit" || fail "Check $unit."
         done
         if systemctl is-active --quiet vps-tailscale.service; then fail 'Two VPN services are active.'; fi
         rpm -q cockpit-bridge cockpit-system cockpit-ws cockpit-ws-selinux cockpit-files \
             cockpit-podman cockpit-networkmanager cockpit-selinux cockpit-ostree >/dev/null ||
             fail 'Missing a required Cockpit component.'
-        if rpm -q cockpit-storaged >/dev/null; then fail 'Unexpected Storage plugin in the VPS image.'; fi
+        if rpm -q cockpit-storaged >/dev/null; then fail 'Unexpected Storage plugin in the host image.'; fi
         rpm -qf /usr/bin/tailscale >/dev/null || fail 'Missing native Tailscale RPM.'
         cli=/usr/bin/tailscale
-        login='sudo /usr/bin/tailscale up --accept-dns=false'
+        login='host-setup'
         [[ $(ss -H -lnt 'sport = :9090' | awk '{print $4}') == 127.0.0.1:9090 ]] ||
             fail 'Cockpit must listen only on loopback.'
         policy=$(sudo -n /usr/sbin/sshd -T </dev/null)
@@ -53,7 +56,7 @@ case $origin in
         done
         curl --noproxy '*' -fsS --max-time 20 http://127.0.0.1:9090/ping |
             jq -e '.service == "cockpit"' >/dev/null || fail 'Cockpit health check failed.'
-        echo "PASS $PRETTY_NAME, Enforcing, VPS image, no local RPM layers, private Cockpit" ;;
+        echo "PASS $PRETTY_NAME, Enforcing, $profile image, no local RPM layers, private Cockpit" ;;
     *) fail 'Unexpected image origin. Review sudo bootc status.' ;;
 esac
 

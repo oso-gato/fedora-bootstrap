@@ -17,6 +17,10 @@ Cockpit to Fedora CoreOS Stable. No RPM installation runs on CoreOS.
 | **Fedora CoreOS Stable** | [Boot the installer in memory](#install-fedora-coreos) | A separate, confirmed whole-disk install replaces it |
 | Mutable Fedora Cloud | [Keep Fedora Cloud](#keep-fedora-cloud) | Setup installs host packages and repairs SELinux in place |
 
+For the **Minisforum MS-S1 MAX**, use the [Noir installation guide](NOIR.md).
+It boots a separate CoreOS image with the Strix Halo hardware support.
+Never use this Cloud disk installer on Noir.
+
 Both provide a host **codex-box** in rootless Distrobox, the Dev validation
 service, resumable conversations and daily agent refresh. After Bootstrap,
 [Fedora Dev](https://github.com/oso-gato/fedora-dev#start) and
@@ -116,6 +120,24 @@ mismatch stops the install. For a write error, stay in RAM and use
 For a separate recovery inspection, use `live` instead of `guided`. That
 path still asks for `BOOT LIVE` and a separate disk approval on live SSH,
 then leaves custom image adoption manual.
+
+### Optional Mac shortcut for steps 2 to 4
+
+When the **installed** CoreOS login appears on the provider console, run
+this once in a trusted checkout on your Mac. Replace the example IP with
+your public IPv4 address. The Mac must already be on the tailnet, with
+the SSH key available to OpenSSH. Load it in the agent first if it needs
+a passphrase. Local SSH probes cannot prompt while the host reboots.
+
+```sh
+bash connect-vps 192.0.2.13
+```
+
+Verify the installed host fingerprint against the console. Approve Tailscale
+and Codex when prompted. The helper reads the assigned private IPv4 address,
+checks the same SSH host key there, waits for the signed switch and reconnects
+automatically. It leaves you in a private SSH shell. Use the following
+individual connections in Prompt or if the shortcut stops.
 
 ### 2. Authenticate Tailscale
 

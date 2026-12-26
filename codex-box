@@ -56,6 +56,16 @@ managed() {
         flock --fcntl -sn -E 75 "$state/$box.server.lock" true || held=$?
     fi
     if (( held != 75 )); then
+        # Before first sign-in, a persistent app-server would cache a missing
+        # account. Check the real protocol in a short-lived server instead.
+        if ! compgen -G "$state/sessions/*.json" >/dev/null; then
+            case $1 in
+                restore)
+                    distrobox enter --no-tty "$box" -- /usr/local/bin/codex-box-sessions "$role" "$box" probe
+                    return ;;
+                sessions|idle) [[ $# == 1 ]] && return 0 ;;
+            esac
+        fi
         # Inherit the box's HOME, as distrobox enter does. On some Fedora
         # hosts /home and /var/home name the same files through separate
         # mounts. Overriding HOME here can put the server's scratch path

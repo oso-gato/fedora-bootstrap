@@ -216,6 +216,7 @@ model_provider="test"
 check_for_update_on_startup=false
 [model_providers.test]
 name="Lab"
+requires_openai_auth={str(role == "host").lower()}
 base_url="http://127.0.0.1:{http.server_port}/v1"
 wire_api="responses"
 [projects."{cwd}"]
@@ -224,6 +225,14 @@ trust_level="trusted"
         slot = "codex-box"
         name = "reviews" if role == "host" else "editor"
         uid = uuid.uuid4().hex
+        call("probe")
+        assert not list(state.glob("check-*")) and not list(state.glob("*.sock"))
+        if role == "host":
+            with serve():
+                call("init-host", success=False)
+                assert not list((state / "sessions").glob("*.json"))
+            subprocess.run(["codex", "login", "--with-api-key"], env=env, cwd=cwd,
+                           input=b"local-fixture-only", check=True, capture_output=True)
         with serve():
             call("session", "../bad", success=False)
             if role == "host":

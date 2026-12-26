@@ -150,6 +150,10 @@ awk '/^### 1. Start from the Cloud root shell/ {found=1}
 grep -Fxq '  ./coreos.sh guided --github oso-gato' entry
 gitref=${VPS_TEST_REF:-main}
 [[ $gitref =~ ^[a-zA-Z0-9/-]+$ && $gitref != -* ]]
+# An overlapping push must not make this test execute a different revision.
+revision=$(git -C "$repo" rev-parse HEAD)
+[[ $revision =~ ^[a-f0-9]{40}$ ]]
+sed -i "/^  cd \/root\/fedora-bootstrap$/a\\  git fetch --depth 1 origin $revision; git checkout --detach FETCH_HEAD" entry
 # A private, disposable test checkout has no registry or operator credential.
 sed -i "s|git clone --depth 1 --branch main |git clone --depth 1 --branch $gitref |" entry
 if [[ ${VPS_TEST_GITHUB_KEYS:-} == 1 ]]; then

@@ -220,6 +220,9 @@ echo 'PASS native.ign files, rootless codex-box, validation service, daily refre
 } </dev/null
 AGENT
 grep -Fxq 'PASS native.ign files, rootless codex-box, validation service, daily refresh and no stock VPN volume' agent-check.log
+if [[ $profile == noir ]]; then
+    ssh_lab 'bash -s' < "$repo/tests/coreos-host.sh"
+fi
 ssh_lab bash -seu < "$ci/check-tools"
 ssh_lab bash -seu < "$ci/check-commands"
 if [[ ${VPS_TEST_COMMANDS:-} == 1 ]]; then

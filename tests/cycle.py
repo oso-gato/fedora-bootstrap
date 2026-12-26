@@ -165,11 +165,16 @@ model_provider="test"
 check_for_update_on_startup=false
 [model_providers.test]
 name="LocalTest"
+requires_openai_auth={str(home == host).lower()}
 base_url="http://127.0.0.1:{server.server_port}/v1"
 wire_api="responses"
 [projects."{home}"]
 trust_level="trusted"
 """)
+            if home == host:
+                subprocess.run(["codex-box", "probe"], cwd=home, env=env(home), check=True)
+                subprocess.run(["codex", "login", "--with-api-key"], env=env(home), cwd=home,
+                               input=b"loopback-fixture", check=True, capture_output=True)
             workers.append(subprocess.Popen(["codex-box", "serve"], env=env(home), cwd=home))
             subprocess.run(["codex-box", "restore"], env=env(home), cwd=home, check=True)
             if home == dev:
@@ -178,7 +183,8 @@ trust_level="trusted"
 from sessions import *
 s = Server(base / 'codex-box.sock')
 if Path.home().name == 'host':
-    conversation(s, 'host', 'reviews')
+    operate(s, 'host', 'init-host', ())
+    assert set(dict(records())) == {'main', 'reviews'}
 else:
     tid = conversation(s, 'dev', 'engineer', 'proj')
     s.deliver(tid, 'candidate-1', 'Build a candidate and verify its target architecture on the host.')

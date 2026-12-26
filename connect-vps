@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Optional client helper, compatible with the Bash supplied on macOS.
+# Start after the Cloud console shows the installed CoreOS login prompt.
+set -euo pipefail
+fail() { echo "$*" >&2; exit 1; }
+ipv4() {
+    local a b c d
+    [[ $1 =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || return 1
+    IFS=. read -r a b c d <<<"$1"
+    (( 10#$a <= 255 && 10#$b <= 255 && 10#$c <= 255 && 10#$d <= 255 ))
+}
+if [[ $# != 1 || ! -t 0 || ! -t 1 ]] || ! ipv4 "$1"; then
+    fail 'Use bash connect-vps PUBLIC_IPV4 from a trusted Mac or Linux terminal on your tailnet.'
+fi
+public=core@$1
+same=(-a -x -o "HostKeyAlias=$1-coreos-installed" -o ConnectTimeout=8
+      -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no
+      -o ControlMaster=no -o ControlPath=none -o ServerAliveInterval=10 -o ServerAliveCountMax=2)
+echo 'Verify the installed SSH fingerprint on the provider console before accepting it.'
+ssh -t "${same[@]}" -o StrictHostKeyChecking=ask "$public" '
+    test -e /run/ostree-booted && test ! -e /run/ostree-live &&
+    test -e /etc/codex-host/auto-stage || { echo "Expected the installed guided VPS."; exit 1; }
+    if ! test -e /var/lib/vps-tailnet-joined; then /usr/local/bin/host-setup --auto; fi
+    test -e /var/lib/vps-tailnet-joined || { echo "Tailscale deferred. Run the same command to resume."; exit 1; }'
+# Check the same host key on every connection, including the new address.
+same+=(-o StrictHostKeyChecking=yes)
+address=$(ssh -nT "${same[@]}" "$public" '/usr/local/bin/tailscale ip -4')
+ipv4 "$address" || fail 'No single Tailscale IPv4 address. Inspect the public SSH session.'
+IFS=. read -r a b _ <<<"$address"
+(( 10#$a == 100 && 10#$b >= 64 && 10#$b < 128 )) || fail 'Refusing an address outside the Tailscale range.'
+private=core@$address
+echo "Confirming private access as $private. Keep the provider console available."
+ssh -t "${same[@]}" "$private" '
+    if ! test -x /usr/libexec/fedora-vps-image; then /usr/local/bin/host-setup --auto; fi' ||
+    fail 'Private setup stopped. Check sudo bootc status and sudo journalctl -u codex-stage-vps.'
+echo "Waiting for the installed image. To reconnect manually, run ssh -o HostKeyAlias=$1-coreos-installed $private"
+for _ in {1..45}; do
+    rc=0
+    ssh -nT "${same[@]}" -o BatchMode=yes "$private" '
+        test -x /usr/libexec/fedora-vps-image && test -s /usr/share/fedora-vps/sequence &&
+        systemctl is-active --quiet tailscaled.service && test -e /var/lib/codex-coreos/ready' || rc=$?
+    if (( rc == 0 )); then
+        exec ssh -t "${same[@]}" "$private"
+    fi
+    sleep 4
+done
+fail 'The custom image did not become ready. Inspect the console. No further reboot was requested.'
