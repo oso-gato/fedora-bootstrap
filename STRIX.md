@@ -10,6 +10,10 @@ signed OS image. Strix starts from a personal USB installer. The
 > the public master or a lab artifact to a real drive. Back up both NVMe
 > drives separately before installation.
 
+The [VM rehearsal and download checks](host-image/VALIDATION.md#verified-candidates-27-december-2026)
+cover booting from USB, installation, restart on NVMe and preservation
+of a second virtual drive. Physical Strix hardware remains unverified.
+
 ## One command on the Mac
 
 Once the signed release exists, use the trusted Bootstrap checkout for

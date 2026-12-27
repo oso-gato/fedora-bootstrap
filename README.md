@@ -12,10 +12,10 @@ Cockpit to Fedora CoreOS Stable. No RPM installation runs on CoreOS.
 > does not publish the image or change a live machine.
 > [Review the candidate and test results](host-image/VALIDATION.md).
 
-The [complete VM rehearsal](VALIDATION.md#end-to-end-result-26-december-2026)
-covers first boot, login, host validation, Dev corrections and recovery.
-The [download checks](host-image/VALIDATION.md#booted-candidates-26-december-2026)
-identify the exact test images.
+The [boot and download checks](host-image/VALIDATION.md#verified-candidates-27-december-2026)
+identify the tested images and the installation paths. The [handoff
+record](VALIDATION.md#guided-setup-on-the-vps-and-strix) covers first login,
+host validation, Dev corrections and recovery.
 
 | Host you want | Start here | What happens to the Cloud installation |
 |---|---|---|

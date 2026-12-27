@@ -213,47 +213,88 @@
   },
   "firmware_samples": "firmware-20261227.json",
   "media_clients": {
-    "revision": "ef48507ae07c63def0bf7d38be9c0e0e6656f5ba",
     "write_test": "Simulated writes. Native diskutil metadata and internal disk rejection on hosted Macs. No physical stick used.",
     "checks": [
       {
         "description": "Ubuntu 24.04 command and media tests",
         "job": 160938341628,
         "run": 52049940230,
-        "proof": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/52049940230/job/160938341628"
+        "proof": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/52049940230/job/160938341628",
+        "revision": "ef48507ae07c63def0bf7d38be9c0e0e6656f5ba"
       },
       {
         "description": "macOS 15 on Apple silicon, command and media tests",
         "job": 160938342129,
         "run": 52049940230,
-        "proof": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/52049940230/job/160938342129"
+        "proof": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/52049940230/job/160938342129",
+        "revision": "ef48507ae07c63def0bf7d38be9c0e0e6656f5ba"
       },
       {
         "description": "macOS 26 on Intel, command and media tests plus full-size ISO",
         "job": 160943994911,
         "run": 52051689385,
-        "proof": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/52051689385/job/160943994911"
+        "proof": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/52051689385/job/160943994911",
+        "revision": "a98fed930b23694f772df0a45b8192c82b6047ba"
+      },
+      {
+        "description": "macOS 26 on Apple silicon, command and media tests",
+        "job": 160943750797,
+        "run": 52049940230,
+        "proof": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/52049940230/job/160943750797",
+        "revision": "ef48507ae07c63def0bf7d38be9c0e0e6656f5ba"
       }
-    ]
+    ],
+    "source_sha256": {
+      "cli": "bd80796f34653b52b1ff31bfe6eea1cb1af380654da4d851e127916de271d374",
+      "mac_writer": "1860d6f20d868fb0e5efe718502132ce320676fd3e4c0aa1facd662799af921d"
+    },
+    "description": "The workstation code was identical across these job revisions. The client verifies the successful Strix job, signed manifest and matching embedded setup independently of the VPS job."
   },
   "independent_downloads": [
     {
       "description": "Strix OCI archive, all 307 blobs and the exact booted manifest",
       "job": 160940090073,
       "run": 52050475544,
-      "proof": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/52050475544/job/160940090073"
+      "proof": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/52050475544/job/160940090073",
+      "revision": "d46372b94cc93745a71507067458c87075c5c46b"
     },
     {
       "description": "Strix hybrid ISO, empty Ignition extent, compressed and original disk checksums",
       "job": 160940090373,
       "run": 52050475544,
-      "proof": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/52050475544/job/160940090373"
+      "proof": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/52050475544/job/160940090373",
+      "revision": "d46372b94cc93745a71507067458c87075c5c46b"
     },
     {
       "description": "Full-size Mac personalization, disposable signing identity and operator key, both network configurations, only the Ignition area changed",
       "job": 160943994911,
       "run": 52051689385,
-      "proof": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/52051689385/job/160943994911"
+      "proof": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/52051689385/job/160943994911",
+      "revision": "a98fed930b23694f772df0a45b8192c82b6047ba"
+    },
+    {
+      "description": "VPS OCI archive and exact booted manifest",
+      "job": 160945856920,
+      "run": 52052263439,
+      "proof": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/52052263439/job/160945856920",
+      "revision": "50395a82c4506698633d35c0dc43be91782ccd14"
     }
-  ]
+  ],
+  "common_base": {
+    "name": "Fedora CoreOS Stable",
+    "version": "45.20261201.3.2",
+    "kernel": "7.3.6-300.fc45.x86_64",
+    "selinux": "Enforcing",
+    "runtime_rpm_layers": 0
+  },
+  "handoff": {
+    "same_final_test_result_on_each_host": true,
+    "accepted_sha256": "1dfc8e9b939b2e25d8f655c78318d5fc082cc8f49ba432eaba4f8e3dea5da8cb",
+    "scripted_attempts": [
+      "architecture claim rejected",
+      "kernel claim rejected",
+      "corrected file accepted",
+      "standard SELinux check passed"
+    ]
+  }
 }

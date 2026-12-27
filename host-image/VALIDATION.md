@@ -14,6 +14,94 @@ XDNA, Realtek and MediaTek kernel drivers. Strix adds the missing wireless
 userspace and MediaTek firmware. Neither installed OS receives local RPM
 layers. The two update channels are separate.
 
+### Verified candidates, 27 December 2026
+
+The [machine-readable evidence](docs/verification-20261227.json) records
+job links, build revisions, booted digests, original archive checksums,
+test-only thread IDs and four handoff receipts per host. **These are
+unsigned trial downloads.** A signed release from `main` is still needed.
+No production channel, hardware or personal account was provisioned.
+
+#### Strix installer and first boot
+
+The [full Strix build](https://github.com/oso-gato/fedora-bootstrap/actions/runs/52048748883/job/160934509998)
+passed on [7e8d508](https://github.com/oso-gato/fedora-bootstrap/tree/7e8d508e5fbf2f3be1670e402dbc54b29eec13fd).
+A live UEFI guest booted the personalized hybrid USB without Internet
+access. Both the SSH prompt and virtual keyboard worked. A wrong serial
+was rejected. After approval the installed system booted directly via
+NVMe with the USB removed. The 4 TB data drive came first in enumeration
+and retained its allocation map and test patterns. The [rehearsal](../VALIDATION.md#personal-usb-installation-27-december-2026)
+describes the disk layout and how the separate agent tests use the same
+installed bytes.
+
+The [firmware comparison](docs/firmware-20261227.json) covers 13 files
+from the [initial inspection](https://github.com/oso-gato/fedora-bootstrap/actions/runs/52047616436/job/160930878546).
+All 13 hashes matched the second build. NetworkManager parsed the optional
+bond and both port configurations. This checks the file format. The
+switch, real adapters, radio links and accelerator workloads still need a
+physical test.
+
+- [OCI download](https://github.com/oso-gato/fedora-bootstrap/actions/runs/52050475544/job/160940090073)
+  verified 307 content blobs, 306 layers, Linux amd64, source revision,
+  profile and exact manifest after a separate download.
+- [USB download](https://github.com/oso-gato/fedora-bootstrap/actions/runs/52050475544/job/160940090373)
+  checked the hybrid boot layout, blank Ignition space, installer payload,
+  ISO and embedded compressed disk. Decompression reproduced the pristine
+  disk's SHA-256. The client rejected the unsigned trial.
+- [macOS 26 on Intel](https://github.com/oso-gato/fedora-bootstrap/actions/runs/52051689385/job/160943994911)
+  downloaded the full archive, verified both digests and rejected the
+  test signature in the production client. A separate test copy trusting
+  a disposable signer created the personal ISO. The only changed bytes
+  were in the reserved 256 KiB Ignition area. The selected temporary key
+  and three network profiles matched in both configurations. The original
+  media remained unchanged.
+- [macOS 15](https://github.com/oso-gato/fedora-bootstrap/actions/runs/52049940230/job/160938342129)
+  and [macOS 26](https://github.com/oso-gato/fedora-bootstrap/actions/runs/52049940230/job/160943750797)
+  on Apple silicon, plus [Ubuntu](https://github.com/oso-gato/fedora-bootstrap/actions/runs/52049940230/job/160938341628)
+  exercised the inventory and release checks, cancellation, bad media,
+  wrong keys and simulated write failures. Native Mac checks queried
+  `diskutil` read-only. No physical USB device was written.
+
+#### Hostinger KVM 4 rehearsal
+
+The [VPS test](https://github.com/oso-gato/fedora-bootstrap/actions/runs/52049599616/job/160937683721)
+used [b8414d7](https://github.com/oso-gato/fedora-bootstrap/tree/b8414d79544fa88445e3dde937f3330ab2ec6f89)
+with four vCPUs, 16 GiB RAM and a single 200 GB disk. It started on
+Fedora Cloud 44 with SELinux disabled. It checked GitHub public key
+selection in plan mode, booted RAM recovery with a disposable key and
+tested cancellation before installation. One guided authorization then
+installed enforcing CoreOS. Private SSH triggered the verified image
+switch, reboot and reconnection. Codex setup resumed after interruption.
+A later rollback preserved the Tailscale identity and both original
+host conversations. Dev could still request validation after recovery.
+The [independent VPS download](https://github.com/oso-gato/fedora-bootstrap/actions/runs/52052263439/job/160945856920)
+matched the booted manifest. All 307 content blobs, 306 layer
+descriptors and the profile and source labels passed verification.
+
+An [earlier trial](https://github.com/oso-gato/fedora-bootstrap/actions/runs/52047616436/job/160931308616)
+had timed out while waiting for Zincati during initial downloads. The
+stock unit reported `After=` dependencies on `multi-user.target` and
+`boot-complete.target`. The [test](ci/boot-cloud) now waits for the VPN,
+agent and those two targets before timing Zincati separately. It still
+requires every check to pass. The separate [Strix client](../coreos/strix_usb.py)
+requires its own successful release job on a completed `main` run. An
+unrelated VPS failure no longer hides a successfully published Strix
+artifact. Digest, source and signing identity checks still apply.
+
+#### Both hosts
+
+The profiles used the same signed Fedora CoreOS input. Each ran
+Tailscale, six authenticated Cockpit views, a rootless host `codex-box`
+and another `codex-box` inside Fedora Dev. Both used the public
+[Dev checkout](https://github.com/oso-gato/fedora-dev/tree/bf163b920bba50007b3750b99db439e7be20fa25).
+The real Codex CLI used scripted responses. Each original review thread
+received three custom requests. Each original Dev thread received four
+answers. Two incorrect builds were corrected, the third was accepted and
+the automatic SELinux check passed. The final test-file digest matched
+across hosts, the source stayed clean and both working trees were removed.
+The disposable tailnet, temporary signing keys and local model provider
+did not use operator accounts.
+
 ### Booted candidates, 26 December 2026
 
 These older records and GitHub links use the previous hardware profile
