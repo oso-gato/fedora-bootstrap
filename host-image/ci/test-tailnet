@@ -16,7 +16,7 @@ prepare_handoff() {
     [[ -f pair && -d handoff && $VPS_CI_ENVIRONMENT == github-hosted ]]
     ssh_lab 'bash handoff/check-handoff prepare' </dev/null
 }
-start_tailnet() {
+start_test_control() {
     env -i PATH=/usr/bin:/bin HOME="$lab" "$VPS_TESTCONTROL" -addr 127.0.0.1:9911 >controller.log 2>&1 &
     controller=$!
     for _ in {1..60}; do
@@ -26,6 +26,9 @@ start_tailnet() {
     done
     relay=$(ss -Hlntp4 | awk -v pid="pid=$controller," 'index($0,pid) && $4!="127.0.0.1:9911"{print $4}')
     [[ $relay =~ ^127\.0\.0\.1:[0-9]+$ ]]
+}
+start_tailnet() {
+    start_test_control
     peer=$(sudo podman run --rm -d --network host --read-only --cap-drop=all --pull=never \
         --security-opt=no-new-privileges --env TS_PANIC_IF_HIT_MAIN_CONTROL=1 \
         --env TS_DEBUG_NEVER_DIRECT_UDP=1 --env TS_DISABLE_PORTMAPPER=1 \
@@ -40,14 +43,18 @@ start_tailnet() {
     sudo podman exec "$peer" /usr/bin/tailscale --socket=/run/peer.sock up \
         --accept-dns=false --timeout=35s --hostname=test-peer --login-server=http://127.0.0.1:9911
 }
-private_login() {
-    local mode=$1 answer address key vpn=/usr/local/bin/tailscale
-    if [[ $mode == fresh || $mode == persisted ]]; then vpn=/usr/bin/tailscale; fi
+forward_test_control() {
+    local mode=$1
     # Forward only the test coordinator and its TLS relay. The guest has no
     # outside route and never receives a real account or operator credential.
     ssh -fNM -S "$lab/$mode.sock" -i key -p "$port" -o BatchMode=yes -o IdentitiesOnly=yes \
         -o ExitOnForwardFailure=yes -o UserKnownHostsFile="$lab/known_hosts" -o StrictHostKeyChecking=yes \
         -R 127.0.0.1:9911:127.0.0.1:9911 -R "$relay:$relay" core@127.0.0.1
+}
+private_login() {
+    local mode=$1 answer address key vpn=/usr/local/bin/tailscale
+    if [[ $mode == fresh || $mode == persisted ]]; then vpn=/usr/bin/tailscale; fi
+    forward_test_control "$mode"
     if [[ $mode == fresh || ( $mode == stock && ${2:-} == installed ) ]]; then
         ssh_lab 'test ! -e /var/lib/vps-tailnet-joined'
         python3 -B "$ci/login-probe.py" defer "$port"
