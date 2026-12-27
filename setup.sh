@@ -8,7 +8,13 @@ set -euo pipefail
 }
 # Keep even the first path and package helpers out of the secret's scope.
 declare +x key=${TS_AUTHKEY:-}
-unset TS_AUTHKEY
+unset TS_AUTHKEY TS_AUTH_KEY
+# shellcheck disable=SC1091
+. /etc/os-release
+[[ ${ID:-} == fedora && ${VARIANT_ID:-} == cloud && $(systemd-detect-virt --vm) == kvm ]] || {
+    echo 'Expected Fedora Cloud on a KVM VPS.' >&2
+    exit 1
+}
 cd "$(dirname "$(realpath "$0")")"
 account=${BOOTSTRAP_USER:-core}
 [[ $account =~ ^[a-z_][a-z0-9_-]{0,30}$ && $account != root ]] || {

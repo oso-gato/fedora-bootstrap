@@ -30,9 +30,30 @@ jobs:
           fixture=$(sudo mktemp -d)
           trap 'sudo rm -r -- "$fixture"' EXIT
           git archive HEAD | sudo tar --no-same-owner -xf - -C "$fixture"
+          sudo "$fixture/tests/setup.sh"
           sudo "$fixture/tests/coreos.sh"
           sudo "$fixture/tests/packages.sh"
+  routed:
+    if: contains(github.event.head_commit.message, '[routed]')
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y acl skopeo podman qemu-system-x86 qemu-utils fdisk e2fsprogs ovmf zstd
+      - name: Boot the revised root block from a routed Cloud guest through stock CoreOS
+        env:
+          VPS_CI_ENVIRONMENT: ${{ runner.environment }}
+          VPS_TEST_REF: codex/coreos-vps-build-20261225
+          VPS_TEST_GITHUB_KEYS: "1"
+          VPS_TEST_NETWORK: routed
+        run: ci/boot-cloud
   vps:
+    if: "!contains(github.event.head_commit.message, '[routed]')"
     needs: test
     runs-on: ubuntu-24.04
     timeout-minutes: 80

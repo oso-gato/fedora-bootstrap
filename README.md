@@ -22,8 +22,9 @@ host validation, Dev corrections and recovery.
 | **Fedora CoreOS Stable** | [Boot the installer in memory](#install-fedora-coreos) | A separate, confirmed whole-disk install replaces it |
 | Mutable Fedora Cloud | [Keep Fedora Cloud](#keep-fedora-cloud) | Setup installs host packages and repairs SELinux in place |
 
-This repository is for the Hostinger VPS only. The Cloud and in-memory
-installers require a KVM virtual machine and one eligible installation disk.
+This repository is for the Hostinger VPS only. Both root blocks require a
+Fedora Cloud KVM virtual machine before package installation or checkout.
+The CoreOS installation path also requires one eligible installation disk.
 Keep physical machines on their own installation path.
 
 Both provide a host **codex-box** in rootless Distrobox, the Dev validation
@@ -89,10 +90,11 @@ boot. An unpublished or unverified channel leaves the Cloud disk in place.
   set -euo pipefail
   [[ $EUID == 0 && -r /etc/os-release && ! -e /run/ostree-booted && ! -e /run/ostree-live ]] ||
     { echo 'Use a fresh Fedora Cloud VPS as root.' >&2; exit 1; }
-  . /etc/os-release
-  [[ $ID == fedora && ${VARIANT_ID:-} == cloud && $(uname -m) == x86_64 ]] ||
-    { echo 'Expected x86-64 Fedora Cloud.' >&2; exit 1; }
   unset TS_AUTHKEY TS_AUTH_KEY
+  . /etc/os-release
+  [[ $ID == fedora && ${VARIANT_ID:-} == cloud && $(uname -m) == x86_64 &&
+     $(systemd-detect-virt --vm) == kvm ]] ||
+    { echo 'Expected x86-64 Fedora Cloud on a KVM VPS.' >&2; exit 1; }
   dnf -y --repo=fedora --repo=updates --setopt='*.gpgcheck=True' \
     --setopt='*.skip_if_unavailable=False' install git-core python3 openssh-clients \
     kexec-tools podman NetworkManager iproute util-linux /usr/bin/curl
@@ -272,13 +274,20 @@ before entering a key. No GitHub login or preinstalled Podman is required.
     echo 'Run this in a root Bash shell on Fedora Cloud.' >&2
     exit 1
   fi
+  declare +x bootstrap_key=${TS_AUTHKEY:-}
+  unset TS_AUTHKEY TS_AUTH_KEY
+  [[ ! -e /run/ostree-booted && ! -e /run/ostree-live && -r /etc/os-release ]] ||
+    { echo 'Use only the mutable Fedora Cloud template.' >&2; exit 1; }
+  . /etc/os-release
+  [[ ${ID:-} == fedora && ${VARIANT_ID:-} == cloud && $(systemd-detect-virt --vm) == kvm ]] ||
+    { echo 'Expected Fedora Cloud on a KVM VPS.' >&2; exit 1; }
   if ! command -v git >/dev/null; then
     dnf -y --repo=fedora --repo=updates --setopt='*.gpgcheck=True' install git
   fi
   git clone --depth 1 --branch main \
     https://github.com/oso-gato/fedora-bootstrap.git /root/fedora-bootstrap
   cd /root/fedora-bootstrap
-  ./setup.sh --reboot
+  TS_AUTHKEY=$bootstrap_key ./setup.sh --reboot
 )
 ```
 
@@ -551,7 +560,13 @@ set -euo pipefail
 }
 # Keep even the first path and package helpers out of the secret's scope.
 declare +x key=${TS_AUTHKEY:-}
-unset TS_AUTHKEY
+unset TS_AUTHKEY TS_AUTH_KEY
+# shellcheck disable=SC1091
+. /etc/os-release
+[[ ${ID:-} == fedora && ${VARIANT_ID:-} == cloud && $(systemd-detect-virt --vm) == kvm ]] || {
+    echo 'Expected Fedora Cloud on a KVM VPS.' >&2
+    exit 1
+}
 cd "$(dirname "$(realpath "$0")")"
 account=${BOOTSTRAP_USER:-core}
 [[ $account =~ ^[a-z_][a-z0-9_-]{0,30}$ && $account != root ]] || {

@@ -18,9 +18,10 @@ cat > "$mock/service" <<'MOCK'
 #!/usr/bin/env bash
 set -euo pipefail
 # The auth key must not travel in service arguments or their environment.
-[[ -z ${TS_AUTHKEY+x} && -z ${key+x} && "$*" != *test-only-value* ]]
+[[ -z ${TS_AUTHKEY+x} && -z ${TS_AUTH_KEY+x} && -z ${bootstrap_key+x} && -z ${key+x} && "$*" != *test-only-value* ]]
 printf '%s %s\n' "${0##*/}" "$*" >> /run/events
 case "${0##*/}:${1-}" in
+    systemd-detect-virt:--vm) if [[ -e /run/physical ]]; then echo none; exit 1; fi; echo kvm ;;
     realpath:*) exec /usr/bin/realpath "$@" ;;
     dnf:*)
         [[ $* == *'--repo=fedora --repo=updates --setopt=*.gpgcheck=True'* ]]
@@ -62,7 +63,7 @@ case "${0##*/}:${1-}" in
 esac
 MOCK
 chmod 755 "$mock/service"
-for name in realpath dnf tailscale id useradd loginctl systemctl grubby fixfiles getenforce setenforce restorecon runuser curl; do
+for name in systemd-detect-virt realpath dnf tailscale id useradd loginctl systemctl grubby fixfiles getenforce setenforce restorecon runuser curl; do
     ln -s service "$mock/$name"
 done
 bwrap --unshare-all --uid 0 --gid 0 --clearenv --cap-drop ALL \
@@ -75,6 +76,17 @@ if bash /mock/first-run >/run/output 2>&1; then exit 1; fi
 grep -q 'root Bash shell on Fedora Cloud' /run/output
 test ! -e /run/events
 touch /etc/fedora-release
+printf 'ID=fedora\nVARIANT_ID=cloud\nVERSION_ID=44\n' > /etc/os-release
+for marker in physical ostree-booted ostree-live; do
+    touch "/run/$marker"
+    for script in /mock/first-run ./setup.sh; do
+        if TS_AUTHKEY=test-only-value TS_AUTH_KEY=secret bash "$script" >/run/output 2>&1; then exit 1; fi
+        test ! -e /root/fedora-bootstrap
+        if grep -Eq '^(dnf|realpath|useradd|systemctl|grubby) ' /run/events; then exit 1; fi
+    done
+    rm "/run/$marker"
+done
+echo 'PASS mutable Cloud launcher and installer refuse a physical or immutable host before changes'
 echo SELINUX=disabled >/etc/selinux/config
 echo Disabled >/run/mode
 cp setup.sh /run/setup.sh

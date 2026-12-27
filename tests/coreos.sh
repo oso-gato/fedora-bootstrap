@@ -166,6 +166,12 @@ export TS_AUTHKEY=test-never-embedded TS_AUTH_KEY=no-secret
 touch /run/ostree-booted
 if bash /first-run >/dev/null 2>&1 || [[ -f /run/calls ]]; then exit 1; fi
 rm /run/ostree-booted
+touch /run/physical
+if bash /first-run >/run/physical-check 2>&1; then exit 1; fi
+grep -Fq 'KVM VPS' /run/physical-check
+if grep -Eq '^(dnf|git|kexec|systemctl) ' /run/calls; then exit 1; fi
+rm /run/physical
+echo 'PASS CoreOS root paste refuses physical hosts before package installation or checkout'
 # A copied candidate README may still fetch an earlier release of main.
 mkdir /run/old-main
 if bash /first-run >/run/stale 2>&1; then exit 1; fi
