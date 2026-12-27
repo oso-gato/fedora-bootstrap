@@ -40,10 +40,6 @@ v pool-list --all
 v nodedev-list --cap system
 virt-install --version
 qemu-system-x86_64 -accel help
-for kind in kvm qemu; do
-    v domcapabilities --virttype "$kind" --machine q35 |
-        grep -E '(<path>|<domain>|<machine>|<loader |<tpm |<arch>)' || :
-done
 base=/var/lib/libvirt/images/strix-proof
 serial=/var/log/libvirt/qemu/strix-proof-serial.log
 disk=$base.qcow2
@@ -59,9 +55,9 @@ linux_guest() {
     init=$(mktemp -d /run/init.XXXXXXXX)
     (
         cd "$init"
-        mkdir dev
+        mkdir dev proc
         mknod dev/console c 5 1
-        files=(/usr/bin/bash /usr/bin/sleep)
+        files=(/usr/bin/bash /usr/bin/sleep /usr/bin/mount /usr/bin/dd)
         ldd "${files[@]}" | awk '$2=="=>" && $3~/^\//{print $3} $1~/^\// && $1!~/:$/{print $1}' | sort -u >libs
         mapfile -t libs <libs
         rm libs
@@ -69,8 +65,18 @@ linux_guest() {
         cp --parents -L "${files[@]}" "${libs[@]}" .
         cat >init <<'INIT'
 #!/usr/bin/bash
+set -eu
 [[ $$ == 1 ]] || exit 1
-echo "STRIX-PROOF-LINUX-PID-1" >/dev/console
+exec </dev/console >/dev/console 2>&1
+/usr/bin/mount -n -i -t proc proc /proc
+/usr/bin/mount -n -i -t devtmpfs devtmpfs /dev
+echo "$(< /proc/version)"
+for _ in {1..15}; do [[ -b /dev/vda ]] && break; /usr/bin/sleep 1; done
+expected='Strix persistent guest block'
+block=$(/usr/bin/dd if=/dev/vda bs=1 skip=1048576 count="${#expected}" status=none)
+[[ $block == "$expected" ]] || { echo 'Guest block mismatch'; exit 1; }
+echo STRIX-PROOF-DISK-READ
+echo STRIX-PROOF-LINUX-PID-1
 exec /usr/bin/sleep infinity
 INIT
         chmod 0755 init
@@ -78,28 +84,28 @@ INIT
     )
     rm -rf -- "$init"
 }
+reference=/run/strix-proof-reference.raw
+truncate -s 128M "$reference"
+printf 'Strix persistent guest block\n' | dd of="$reference" bs=512 seek=2048 conv=notrunc status=none
 if [[ $1 == create ]]; then
     [[ ! -e $disk && ! -e /etc/libvirt/qemu/strix-proof.xml ]]
     test ! -e /var/lib/libvirt/fixture-uuid
-    qemu-img create -q -f qcow2 "$disk" 128M
+    qemu-img convert -f raw -O qcow2 "$reference" "$disk"
     linux_guest
     restorecon "$disk" "$base.vmlinuz" "$base.initrd"
 fi
 define_vm() {
-    local cpu=maximum uuid=
+    local cpu=maximum
     if [[ $kind == kvm ]]; then cpu=host-passthrough; fi
-    if [[ -s /var/lib/libvirt/fixture-uuid ]]; then
-        uuid="<uuid>$(cat /var/lib/libvirt/fixture-uuid)</uuid>"
-    fi
     cat >/run/guest.xml <<EOF
 <domain type="$kind">
-  <name>strix-proof</name>$uuid
+  <name>strix-proof</name>
   <memory unit="MiB">1024</memory><vcpu>1</vcpu>
   <cpu mode="$cpu"/>
   <os firmware="efi"><type arch="x86_64" machine="q35">hvm</type>
     <firmware><feature enabled="no" name="secure-boot"/></firmware>
     <kernel>$base.vmlinuz</kernel><initrd>$base.initrd</initrd>
-    <cmdline>earlycon=uart,io,0x3f8,115200 console=ttyS0,115200n8 rdinit=/init</cmdline>
+    <cmdline>earlycon=uart,io,0x3f8,115200 console=ttyS0,115200n8 loglevel=4 rdinit=/init</cmdline>
   </os>
   <features><acpi/><apic/></features>
   <devices>
@@ -125,6 +131,9 @@ else
     kind=$(cat /var/lib/libvirt/fixture-kind)
     [[ $kind == @(qemu|kvm) ]]
 fi
+qemu-img check -q "$disk"
+qemu-img compare -q -f raw -F qcow2 "$reference" "$disk"
+echo "PASS $1 nonempty VM disk compared with the reference"
 boot() {
     # The guest's log goes through virtlogd. An old log must never pass
     # the second boot check. Keep it outside the disk image directory.
@@ -144,22 +153,15 @@ boot() {
     tail -65 /var/log/libvirt/qemu/strix-proof.log || :
     journalctl -b -k -g 'kvm|KVM' --no-pager -n 10 || :
 }
-if [[ $kind == kvm ]]; then boot 55; else boot 125; fi
-if [[ $1 == create && $kind == kvm && ! -s $serial ]]; then
-    # Some hosted workers advertise KVM inside a KVM guest but cannot
-    # execute a further level of virtualization. Preserve the diagnostic
-    # and label the result explicitly. Never redefine a recovered guest.
-    echo "Nested KVM produced no serial bytes. Testing UEFI on software QEMU."
-    v destroy strix-proof
-    kind=qemu
-    define_vm
-    boot 125
-fi
+# Firmware and serial I/O in a nested VM can be slow. No guest
+# redefinition or alternate accelerator on a failed start.
+boot 240
+grep -aF STRIX-PROOF-DISK-READ "$serial"
 grep -aF STRIX-PROOF-LINUX-PID-1 "$serial"
 grep -aF "Linux version $(uname -r)" "$serial"
 echo "Guest accelerator: $kind"
 v domstate strix-proof | grep -Fx running
-v domblklist strix-proof
+v domblklist strix-proof | awk -v disk="$disk" '$1 == "vda" && $2 == disk {print; seen=1} END {exit !seen}'
 v domiflist strix-proof
 v domstats strix-proof --state --cpu-total
 v destroy strix-proof
