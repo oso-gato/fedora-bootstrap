@@ -23,7 +23,8 @@ identify the exact test images.
 | Mutable Fedora Cloud | [Keep Fedora Cloud](#keep-fedora-cloud) | Setup installs host packages and repairs SELinux in place |
 
 For the **Minisforum MS-S1 MAX**, use the [Strix installation guide](STRIX.md).
-It boots a separate CoreOS image with the Strix Halo hardware support.
+One Mac command prepares the personal bootable USB and can write and verify the stick.
+The [base and firmware comparison](host-image/docs/STRIX-BASE.md) explains the hardware additions.
 Never use this Cloud disk installer on Strix.
 
 Both provide a host **codex-box** in rootless Distrobox, the Dev validation

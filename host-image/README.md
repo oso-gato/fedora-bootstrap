@@ -112,7 +112,7 @@ the generic bootc timer to prevent competing updates. Stock continues
 using Zincati. Monitor failed or disabled workflow runs. Until a new
 release passes verification, the prior deployment stays in service.
 
-## Strix on Strix Halo
+## Strix bare metal
 
 The [MS-S1 MAX recipe](strix/install-hardware) uses the same verified
 CoreOS input and Cockpit, Tailscale and SSH configuration as the VPS.
@@ -124,16 +124,21 @@ The [Strix lab](ci/test-strix) exports the exact OCI manifest, installs it
 on a blank virtual disk with metal Ignition and compresses it before any
 personal configuration. It boots with UEFI, checks the agent, private
 Tailscale access and recovery of the same conversations across cold boots.
-Push and manual release runs exercise the [live installer](../coreos/strix-install)
-with a test-only signing identity and two disposable NVMe drives. The
-daily check uses a copy with an injected test key to reduce downloads.
-Neither test key is in the compressed RAW artifact.
+Every Strix release run uses a [USB installer](ci/metal-install), a
+temporary signing identity, a disposable SSH key and two virtual NVMe
+drives. It exercises the automatic install prompt before publishing.
+The private setup belongs only on the operator's computer. Test keys
+never enter a release archive.
 
 The signed channel is `ghcr.io/oso-gato/fedora-host-images/strix:stable`.
-The verifier uses the same GitHub workflow identity and requires
-`profile=strix`. A matching published digest allows the workflow to sign
-`SHA256SUMS` and attach `strix-coreos-metal` for 60 days. Keep a verified
-copy of the three release files for recovery. Follow the [installation and
-hardware checks](../STRIX.md) only with those signed files.
+The verifier requires the same GitHub workflow identity and
+`profile=strix`. For the published manifest the workflow signs the
+compressed RAW checksum and a separate USB manifest. The preferred
+`strix-coreos-usb` artifact contains `strix-usb.iso`, `USB.json` and
+`USB.sigstore.json`. The latter two authenticate the blank USB master's
+digest, the embedded RAW, the setup payload, revision and Ignition extent.
+The alternative `strix-coreos-metal` holds the signed disk for manual
+recovery. Both have a 60-day retention period. See [installation](../STRIX.md)
+and the [base and firmware decision](docs/STRIX-BASE.md).
 
 See [validation and remaining release checks](VALIDATION.md).

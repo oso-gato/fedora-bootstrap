@@ -52,6 +52,10 @@ rm blank.raw
 qemu-img create -q -f raw blank.raw 2000000000000
 qemu-img create -q -f qcow2 data.qcow2 4000000000000
 qemu-io -f qcow2 -c 'write -P 0x5A 0 1M' -c 'write -P 0xD2 3999998951424 1M' data.qcow2
+# Only the first and last MiB contain data. Check the entire allocation map
+# as well, so writes into the unallocated middle cannot escape the test.
+data_map() { qemu-img map -f qcow2 --output=json data.qcow2 | jq -cS .; }
+data_map >data.before
 cp /usr/share/OVMF/OVMF_VARS_4M.fd installer-vars.fd
 # No outbound Internet while booting, checking, confirming or writing the USB.
 isolation=on launch 14336 -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
@@ -86,7 +90,8 @@ if kill -0 "$pid" 2>/dev/null; then console_text || :; exit 1; fi
 wait "$pid"
 pid=''
 qemu-io -r -f qcow2 -c 'read -P 0x5A 0 1M' -c 'read -P 0xD2 3999998951424 1M' data.qcow2
-echo 'PASS UEFI USB automatic console, real keyboard approval, reboot and intact first and last MiB of the data drive'
+data_map | cmp - data.before
+echo 'PASS UEFI USB automatic console, real keyboard approval, reboot and unchanged allocation map and contents of the data drive'
 sudo rm disk/strix.iso
 rm known_hosts
 cp /usr/share/OVMF/OVMF_VARS_4M.fd vars.fd

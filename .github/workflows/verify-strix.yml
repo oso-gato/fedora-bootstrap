@@ -95,25 +95,92 @@ jobs:
           print("PASS native diskutil whole-disk flags, internal drive exclusion, synthetic USB acceptance")
           print("sync", hasattr(os,"sync"))
           PY
-  compare:
-    if: github.repository == 'oso-gato/fedora-bootstrap' && contains(github.event.head_commit.message, '[compare]')
+  test:
+    if: github.repository == 'oso-gato/fedora-bootstrap' && contains(github.event.head_commit.message, '[vps]')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - name: Compare upstream Fedora 45 standard bootc content against the signed FCOS inventory
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: tests/run
+      - name: Verify the Bootstrap installer and both Tailscale modes
         working-directory: .
         run: |
-          set -euo pipefail
           sudo apt-get -qq update
-          sudo apt-get -qq install -y skopeo podman
-          image=quay.io/fedora/fedora-bootc
-          digest=$(skopeo inspect --retry-times=3 --raw "docker://$image:45" |
-            jq -er '[.manifests[] | select(.platform.architecture=="amd64" and .platform.os=="linux")]|select(length==1)|.[0].digest')
-          echo "$image@$digest"
-          sudo podman pull "$image@$digest"
-          sudo podman run --rm --read-only --cap-drop=all --network=none --security-opt=no-new-privileges \
-            --user 65534:65534 --entrypoint /usr/bin/rpm "$image@$digest" -qa --qf '%{NAME} %{VERSION}-%{RELEASE}\n' >inventory
-          wc -l inventory
-          for pkg in kernel-core NetworkManager linux-firmware NetworkManager-wifi wpa_supplicant wireless-regdb mt7xxx-firmware bluez ignition zincati bootc podman rpm-ostree; do
-            grep "^$pkg " inventory || echo "No $pkg"
-          done
+          sudo apt-get -qq install -y bubblewrap
+          python3 -B tests/coreos.py
+          python3 -B tests/connect.py
+          python3 -B tests/host-setup.py
+          python3 -B tests/strix-usb.py
+          python3 -B tests/usb-macos.py
+          # Bubblewrap drops all capabilities. Give the isolated root
+          # a private checkout outside the runner's private home.
+          fixture=$(sudo mktemp -d)
+          trap 'sudo rm -r -- "$fixture"' EXIT
+          git archive HEAD | sudo tar --no-same-owner -xf - -C "$fixture"
+          sudo "$fixture/tests/coreos.sh"
+  candidates:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [vps]
+    concurrency:
+      group: codex-try-${{ matrix.profile }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Build and test before using registry credentials
+        env:
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y acl skopeo podman qemu-system-x86 qemu-utils fdisk e2fsprogs ovmf zstd
+          sequence=$((GITHUB_RUN_NUMBER * 1000 + GITHUB_RUN_ATTEMPT))
+          echo "SEQUENCE=$sequence" >>"$GITHUB_ENV"
+          sudo ci/build "$PROFILE" "$sequence" "$GITHUB_SHA"
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+      - name: Verify candidate boot and recovery before signing
+        env:
+          VPS_TESTCONTROL: ${{ runner.temp }}/testnet/testcontrol
+          VPS_TESTED_ARCHIVE: ${{ runner.temp }}/fedora-vps.oci.tar
+        if: matrix.profile == 'vps'
+        run: |
+          ci/build-controller "$RUNNER_TEMP/testnet"
+          ci/boot-vps localhost/oso-gato/vps:test
+      - name: Rehearse the installer and same-disk rollback for release changes
+        if: matrix.profile == 'vps' && github.event_name != 'schedule'
+        env:
+          VPS_CI_ENVIRONMENT: ${{ runner.environment }}
+          VPS_TEST_BROWSER: "1"
+          VPS_TESTCONTROL: ${{ runner.temp }}/testnet/testcontrol
+          VPS_GUIDED: "1"
+          VPS_TEST_REF: codex/coreos-vps-build-20261225
+          VPS_TEST_GITHUB_KEYS: "1"
+          VPS_TEST_OFFLINE_GATE: "1"
+          VPS_TEST_CONNECT: "1"
+          VPS_TEST_HANDOFF: "1"
+          VPS_TEST_COMMANDS: "1"
+          VPS_CLOUD_ARCHIVE: ${{ runner.temp }}/fedora-vps.oci.tar
+        run: |
+          sudo apt-get -qq install -y cloud-image-utils zstd
+          read -r TESTED_MANIFEST < "$VPS_CLOUD_ARCHIVE.digest"
+          export TESTED_MANIFEST
+          ci/boot-cloud
+          if [[ $GITHUB_EVENT_NAME == workflow_dispatch ]]; then
+            VPS_RAW_ARCHIVE="$VPS_CLOUD_ARCHIVE" ci/boot-raw
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: candidate-${{ matrix.profile }}
+          path: ${{ runner.temp }}/fedora-${{ matrix.profile }}.oci.tar*
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0

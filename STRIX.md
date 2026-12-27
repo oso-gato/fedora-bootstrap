@@ -1,99 +1,137 @@
 # Strix · Minisforum MS-S1 MAX
 
-Use **Fedora CoreOS Stable** on both Strix and the VPS. The two images
-share the Fedora kernel, package checks, operator tools and update policy.
-`bootc` deploys each image as an immutable OS and can roll back to an
-earlier deployment. The [VPS installer](COREOS.md) is exclusively for
-a single disposable Cloud disk. **Never run it on Strix.**
+Strix and the Hostinger VPS share **Fedora CoreOS Stable**, the host
+management tools and the same Fedora Dev workflow. Each uses its own
+signed OS image. Strix starts from a personal USB installer. The
+[Cloud disk installer](COREOS.md) is exclusively for a disposable VPS.
 
-**Candidate status** · This is an installation guide for a future signed
-release. The [test builds](host-image/VALIDATION.md) use disposable VMs.
-They do not carry the production signature. Do not write them to a real
-drive. Back up both disks separately before any physical installation.
+> **Candidate status** · Installation requires a signed `main` release.
+> Test archives cannot pass the workstation's release checks. Never write
+> the public master or a lab artifact to a real drive. Back up both NVMe
+> drives separately before installation.
 
-## What belongs where
+## One command on the Mac
 
-| Layer | Strix |
+Once the signed release exists, use the trusted Bootstrap checkout for
+that release. You need Python 3.9 or later, OpenSSH, curl, GitHub CLI
+(`gh`) and Sigstore Cosign 3. Sign into GitHub CLI on the Mac with read
+access to the release artifacts and the private inventory. No Podman,
+Distrobox, virtualization or root shell is needed to generate the ISO.
+
+Substitute your private inventory's `OWNER/REPOSITORY`. Insert one
+expendable 4–128 GB removable USB stick and disconnect other external
+drives. The program asks before writing anything to a device.
+
+```sh
+python3 -B coreos/strix_usb.py --inventory OWNER/REPOSITORY --flash
+```
+
+1. Select a public key matching the fingerprint in your SSH client.
+   Supplying `--public-key ~/.ssh/id_ed25519.pub` skips this choice if it
+   appears in both trusted lists. No SSH private key is read.
+2. Check the displayed **external USB** model, capacity and identifier.
+   The exact confirmation erases the stick. Mac administrator authorization
+   may be required. The writer checks the device again, writes the full
+   image, reads it back, compares SHA-256 and ejects it.
+3. Use Strix's **one-time UEFI boot menu** to start that stick. Use wired
+   DHCP. On the console, check the system serial and public key, then type
+   `ERASE` followed by a space and the **system NVMe serial**. The installer
+   writes the 2 TB drive and reboots. Remove the stick during restart.
+4. Sign in to the installed host over SSH. The first interactive login
+   guides the Tailscale and Codex approvals below.
+
+### Options
+
+- **ISO only** · Omit `--flash` to generate `~/Downloads/strix.iso` and
+  `strix.iso.sha256` on macOS or Linux. Use `--output /path/to/new.iso`
+  to choose a new location on a private filesystem. Existing files are
+  preserved. Verify with `cd ~/Downloads && shasum -a 256 -c strix.iso.sha256`.
+  Write the ISO in raw disk-image mode with a trusted USB writer.
+  Copying it as a file will not produce bootable media.
+- **Bonded switch** · Only if both wired switch ports already form an
+  802.3ad group and the recorded interface names still match, add `--lacp`.
+  Three NetworkManager profiles set up the recorded ports and `bond0`,
+  with DHCP and layer 3+4 hashing, on the live and installed systems.
+  A stale inventory or unconfigured switch can break connectivity. Plain
+  Ethernet DHCP is the default.
+- **Headless installation** · A normal interactive SSH login on the live
+  system also presents the erase prompt. Verify the live SSH fingerprint
+  before trusting it. Use `ssh -o HostKeyAlias=strix-installer core@LIVE_IP`
+  to keep the temporary host key separate from the installed one. Use
+  the local console if you cannot independently verify the key.
+- **Recovery with a saved release** · Use `--release /path/to/extracted`
+  with the three signed USB release files from the same build. For a
+  local, trusted hardware record use `--record /path/to/strix.md` and
+  `--public-key /path/to/operator.pub` instead of `--inventory`. In this
+  mode the operator is responsible for the inventory and public key.
+  Signature verification still applies. Keep signed media for recovery
+  before GitHub's artifact retention period ends.
+
+## What happens automatically
+
+The [build](host-image/ci/usb-media) starts with the Fedora-verified live
+ISO. It embeds a compressed copy of the custom system disk, retains the
+hybrid boot layout and records the blank Ignition area. The workflow
+tests a personal copy in a UEFI VM and signs the release metadata only
+after the matching OS manifest is published. The blank master contains
+no operator, private configuration or test key.
+
+The [workstation command](coreos/strix_usb.py) downloads the newest
+`strix-coreos-usb` artifact from a successful `main` run. It checks the
+GitHub archive digest, Sigstore identity, source revision, OS profile,
+image checksum and Bootstrap payload. It obtains the two public
+declarations `environments/strix.md` and `identity/OWNER.keys` at one
+private repository revision, without cloning the repository. The
+authorized key must still be present on GitHub. Keep the inventory
+accurate. The parser requires separate system and data entries.
+
+```text
+- storage: system 2 TB WD_BLACK SN850X, serial `SYSTEM_EXAMPLE` (system); data 4 TB WD_BLACK SN850X, serial `DATA_EXAMPLE` (data)
+```
+
+The command writes the new live Ignition into the reserved area. It
+contains a separate **installed** Ignition, the selected public key,
+one-way drive identifiers, the verified disk digest, and optional wired
+profiles. The USB contains no raw drive serial, local password, Wi-Fi
+passphrase, GitHub credential, Tailscale key or Codex credential.
+Treat the personalized ISO as private and protect the stick from changes.
+The local checksum detects accidental changes. Rebuild if control of
+the media is lost. A modified live ISO is outside Fedora's signature
+on the original download.
+
+The [live installer](coreos/strix-install) can install with no Internet
+connection. It copies the embedded RAW into private memory-backed live
+storage, checks the disk and Ignition hashes, rejects the registered
+data drive and requires exactly one matching whole NVMe namespace.
+The target must be idle and writable, 1.9–2.1 TB, with 512-byte logical
+sectors and no nested block-device users. Both confirmation paths
+recheck the device under one lock. No unattended destructive retry is
+possible. A wrong confirmation stops before any write.
+
+**Every partition on the approved system disk is erased.** The 4 TB
+data disk is left alone. The new OS does not automatically mount it or
+import an old home, virtual machines or authentication state. The
+initial disk has a single deployment. A rollback cannot recover erased
+data. Keep the stick and verified backups.
+
+## After installation
+
+| Layer | Contents |
 |---|---|
-| Fedora CoreOS | Podman, NetworkManager, SSH and enforcing SELinux. The tested kernel includes AMD GPU and XDNA NPU, both RTL8127A Ethernet ports, MT7925 wireless, Bluetooth, KVM, NVMe, USB4 and HD audio drivers. |
-| Strix image | The [build](host-image/strix/install-hardware) adds matching Fedora MediaTek firmware, NetworkManager Wi-Fi support, the wireless regulatory database, WPA supplicant and BlueZ. It fails if Fedora would replace an existing base RPM. |
-| Both custom images | Native Tailscale and loopback Cockpit with System, Files, Podman, Networking, SELinux and OSTree. No Storage, session recording or VM management plugin. No local RPM overlays. |
-| First boot | Ignition establishes `core`, the SSH key and the services. Bootstrap prepares Distrobox from a rootless Fedora tools image and runs Codex in its own rootless Podman container. |
-| Workloads | [Fedora Dev](https://github.com/oso-gato/fedora-dev#start) has its own nested `codex-box`. Compute runtimes such as ROCm and application dependencies belong in workload containers. No GPU or NPU is handed to Dev by default. |
+| Fedora CoreOS Stable | Podman, NetworkManager, SSH, enforcing SELinux and signed kernel modules for AMD GPU, XDNA, RTL8127A, MT7925, KVM, NVMe and USB4 |
+| Strix profile | Matching Fedora MediaTek firmware, NetworkManager Wi-Fi, wireless-regdb, wpa_supplicant and BlueZ. [Base and firmware comparison](host-image/docs/STRIX-BASE.md) |
+| Both custom images | Native Tailscale and loopback Cockpit with System, Files, Podman, Networking, SELinux and OSTree |
+| Installed Ignition | `core`, one SSH public key, `strix` hostname, native services and rootless Bootstrap setup |
+| Applications | Host `codex-box` in rootless Distrobox on Podman. Fedora Dev runs a separate nested `codex-box`. Compute runtimes stay in workloads |
 
-The hardware target follows the [recorded inventory](https://github.com/oso-gato/strix-ms-s1-bootc/blob/24831158ae369bcf06456dffa63a6a715415a573/HARDWARE.md).
-The [image check](host-image/strix/rootfs/usr/bin/strix-check) requires signed in-tree modules,
-firmware and the expected PCI aliases. No out-of-tree network driver,
-experimental kernel, GPU memory reservation or fixed disk order is assumed.
+The [recorded hardware](https://github.com/oso-gato/strix-ms-s1-bootc/blob/24831158ae369bcf06456dffa63a6a715415a573/HARDWARE.md)
+identifies the target. The [image check](host-image/strix/rootfs/usr/bin/strix-check)
+checks firmware and module support. Wi-Fi credentials can be entered
+on the installed host with `sudo nmcli --ask device wifi connect "SSID"`.
+Keep a wired connection for initial sign-in. Internet access is required
+to build the agent and complete the account approvals.
 
-## 1. Prepare the installer on a trusted computer
-
-1. Use a verified [Fedora CoreOS Stable x86-64 live ISO](https://fedoraproject.org/coreos/download?stream=stable).
-   Make bootable USB media. Use wired Ethernet and DHCP for installation.
-2. From a successful [main image workflow](https://github.com/oso-gato/fedora-bootstrap/actions/workflows/images.yml)
-   select the latest published **strix-coreos-metal** artifact. Extract
-   `strix.raw.zst`, `SHA256SUMS` and `SHA256SUMS.sigstore.json`. Check out
-   the trusted Bootstrap commit identified by that same release. Keep the
-   extracted files together, for example in `~/Downloads/strix-coreos-metal`.
-   If the signed artifact is unavailable, stop.
-3. From that checkout, run the following block with Python 3, OpenSSH and
-   curl. Adjust the folder if needed. Select only a fingerprint matching
-   your SSH client. To use a local public key instead, replace
-   `--github oso-gato` with `--public-key ~/.ssh/id_ed25519.pub`.
-
-```sh
-python3 -B coreos/strix.py --github oso-gato --prepare "$HOME/Downloads/strix-coreos-metal"
-```
-
-The command checks the disk checksum and presence of a signature bundle,
-then adds `coreos/strix-install` and `strix.ign` to that folder. The
-installer verifies the signature on the live system. The configuration
-contains one SSH public key for `core`, the hostname `strix` and Bootstrap
-files. It carries no private key, account token, drive selection or VPS
-addresses. The command refuses to overwrite a previous setup.
-
-Keep the **whole prepared folder** on trusted media accessible from the
-live USB. Protect it from modification. To generate just the configuration
-for inspection, replace `--prepare "$HOME/Downloads/strix-coreos-metal"`
-with `--output strix.ign`.
-
-## 2. Install once on the system NVMe
-
-Boot the USB in x86-64 UEFI mode. Keep SELinux enforcing. For the
-first install, disconnect the data NVMe if practical. Do not assume
-the system disk appears first. The installer requires a whole, fixed,
-unmounted NVMe with a serial number, 512-byte logical sectors and at
-least 20 GiB. It needs network access to the pinned verification images.
-In the folder prepared above, inspect every drive.
-
-```sh
-lsblk -b -o NAME,MODEL,SERIAL,SIZE,LOG-SEC,MOUNTPOINTS
-ls -l /dev/disk/by-id/nvme-*
-```
-
-Substitute the entire by-ID path of the **system** drive for the
-placeholder. Do not select a partition or the separate data disk.
-
-```sh
-sudo bash coreos/strix-install /dev/disk/by-id/nvme-REPLACE_WITH_SYSTEM_DRIVE_ID
-```
-
-[The installer](coreos/strix-install) takes a private copy, checks the
-GitHub workflow signature and the RAW checksum, validates Ignition
-and displays the operator fingerprint. Compare it with your client.
-**Typing `ERASE` and the displayed serial destroys every partition on
-that drive.** Check the serial against the physical hardware. The script
-checks the target again immediately before writing. The internal
-`coreos-installer --insecure` flag skips Fedora's detached GPG format for
-this third-party RAW only after the project's Cosign verification.
-Never run that internal command separately.
-
-Wait for successful completion. Remove the installation media and boot
-the system drive. The initial direct installation has a single deployment.
-Keep the recovery USB and verified backups until you have a second known
-working deployment. Rollback cannot recover data erased at installation.
-
-## 3. Sign in once
+## Sign in once
 
 Find the wired DHCP address and verify the SSH host fingerprint at
 Strix's console. Connect with `ssh core@STRIX_LAN_IP`. On a normal
@@ -123,7 +161,7 @@ only pass `strix-check --image`. Check the UEFI settings for SVM, IOMMU
 and integrated devices if a physical check fails. Test both network links
 and run representative GPU and NPU workloads before accepting the hardware.
 
-## 4. Use the same Dev workflow on either machine
+## Use the same Dev workflow on either machine
 
 In the host SSH shell use Git from `codex-box`. Clone once only.
 
