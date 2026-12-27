@@ -175,7 +175,7 @@ assert len(sys.argv)==9 and Path(sys.argv[8]).name=="USB.json"
                 usb.drives(value)
 
     def test_only_two_inventory_records_and_current_public_key(self):
-        args=SimpleNamespace(inventory="user/private-input",public_key=self.key,record=None)
+        args=SimpleNamespace(inventory="user/private-input",public_key=self.key,record=None,lacp=False)
         def api(path,raw=False):
             if path==args.inventory:return dict(private=True,full_name=path,default_branch="main")
             if path==args.inventory+"/git/ref/heads/main":return {"object":{"sha":REV}}
@@ -188,6 +188,26 @@ assert len(sys.argv)==9 and Path(sys.argv[8]).name=="USB.json"
             with self.assertRaises(ValueError):usb.operator(args)
         with patch.object(usb,"api",return_value={"private":False}):
             with self.assertRaises(ValueError):usb.operator(args)
+
+    def test_optional_lacp(self):
+        line = "- network (wired): interfaces ~enp1s0~/~enp2s0~, bonded as ~bond0~ — 802.3ad LACP, layer3+4 hash; LAN gateway 192.0.2.1"
+        text = RECORD + line.replace("~", QUOTE)
+        self.assertEqual(usb.inventory(text,False)[1],())
+        disks, ports = usb.inventory(text, True)
+        self.assertEqual(ports, ("enp1s0","enp2s0"))
+        live = json.loads(usb.live_config("public",disks,"a"*64,ports))
+        target = json.loads(files(live)["/etc/strix-usb/strix.ign"])
+        for config in (live,target):
+            keys = [row for row in config["storage"]["files"] if row["path"].endswith(".nmconnection")]
+            self.assertEqual(len(keys),3)
+            self.assertEqual([row["mode"] for row in keys],[0o600]*3)
+            profiles = b"".join(files(config)[key["path"]] for key in keys)
+            self.assertNotIn(b"192.0.2.1",profiles)
+            self.assertIn(b"mode=802.3ad",profiles)
+            self.assertEqual(profiles.count(b"controller=bond0"),2)
+        for invalid in (RECORD, text.replace("enp2s0","enp1s0"), text.replace("enp1s0","../../bad"),
+                        text.replace("802.3ad","other"),text.replace("bond0","bridge")):
+            with self.assertRaises(ValueError):usb.inventory(invalid,True)
 
     def test_attached_download_is_the_tested_main_run(self):
         payload=io.BytesIO()

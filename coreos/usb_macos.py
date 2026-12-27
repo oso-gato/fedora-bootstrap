@@ -23,7 +23,7 @@ def identity(info, device, minimum):
     """Exclude internal drives, partitions, virtual media and USB hard disks."""
     size = info.get("TotalSize")
     if not (re.fullmatch(r"disk[1-9][0-9]*", device) and info.get("DeviceIdentifier") == device
-            and info.get("DeviceNode") == "/dev/" + device and info.get("Whole") is True
+            and info.get("DeviceNode") == "/dev/" + device and info.get("WholeDisk") is True
             and info.get("Internal") is False and info.get("BusProtocol") == "USB"
             and info.get("Ejectable") is True and info.get("RemovableMedia", info.get("Removable")) is True
             and info.get("WritableMedia", info.get("Writable")) is True

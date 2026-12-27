@@ -13,7 +13,7 @@ from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"coreos"))
 import usb_macos as writer
 
-GOOD=dict(DeviceIdentifier="disk9",DeviceNode="/dev/disk9",Whole=True,Internal=False,
+GOOD=dict(DeviceIdentifier="disk9",DeviceNode="/dev/disk9",WholeDisk=True,Internal=False,
           BusProtocol="USB",Ejectable=True,RemovableMedia=True,WritableMedia=True,
           DeviceBlockSize=512,TotalSize=16*10**9,DeviceTreePath="test-path",MediaName="mock stick")
 SIZE=1024*1024+2048
@@ -22,7 +22,7 @@ SIZE=1024*1024+2048
 class Flash(unittest.TestCase):
     def test_filter_and_ambiguity(self):
         self.assertEqual(writer.identity(GOOD,"disk9",SIZE),("disk9",16*10**9,"test-path","mock stick"))
-        for k, v in dict(DeviceIdentifier="disk8",DeviceNode="/dev/disk99",Whole=False,Internal=True,
+        for k, v in dict(DeviceIdentifier="disk8",DeviceNode="/dev/disk99",WholeDisk=False,Internal=True,
                          BusProtocol="SATA",Ejectable=False,RemovableMedia=False,WritableMedia=False,
                          DeviceBlockSize=4096,TotalSize=512,DeviceTreePath="",MediaName="").items():
             self.assertIsNone(writer.identity({**GOOD,k:v},"disk9",SIZE))

@@ -56,6 +56,34 @@ def drives(text):
     return {"system": drive_id(pair[1]), "data": drive_id(pair[2])}
 
 
+def inventory(text, bonded):
+    """Allow only the two interface names from a recorded, opt-in LACP setup."""
+    disks = drives(text)
+    if not bonded:
+        return disks, ()
+    lines = [l for l in text.splitlines() if l.lower().startswith("- network (wired):")]
+    require(len(lines) == 1 and "802.3ad LACP" in lines[0] and "layer3+4" in lines[0],
+            "Expected an explicit 802.3ad LACP record for Strix.")
+    name = r"(enp[0-9]{1,4}s[0-9]{1,3}(?:f[0-9])?)"
+    pair = re.search(r"interfaces \x60" + name + r"\x60/\x60" + name + r"\x60, bonded as \x60bond0\x60", lines[0])
+    require(pair and pair[1] != pair[2], "Expected two distinct physical ports on bond0.")
+    return disks, pair.groups()
+
+
+def provision_bond(cfg, ports):
+    if not ports:
+        return
+    root = "/etc/NetworkManager/system-connections/"
+    settings = ("[connection]\nid=strix-bond\ntype=bond\ninterface-name=bond0\nautoconnect=true\n"
+                "autoconnect-ports=1\n[bond]\nmode=802.3ad\nmiimon=100\nlacp_rate=fast\n"
+                "xmit_hash_policy=layer3+4\n[ipv4]\nmethod=auto\n[ipv6]\nmethod=auto\n")
+    ignition.add(cfg, root + "strix-bond.nmconnection", settings.encode(), 0o600)
+    for name in ports:
+        port = (f"[connection]\nid=strix-{name}\ntype=ethernet\ninterface-name={name}\n"
+                "controller=bond0\nport-type=bond\nautoconnect=true\nautoconnect-priority=100\n")
+        ignition.add(cfg, root + f"strix-{name}.nmconnection", port.encode(), 0o600)
+
+
 def api(path, raw=False, dest=None):
     cmd = ["gh", "api", "--hostname", "github.com", "repos/" + path]
     if raw:
@@ -72,8 +100,8 @@ def api(path, raw=False, dest=None):
 def operator(args):
     if args.record:
         require(args.public_key is not None, "A local inventory needs --public-key.")
-        record = drives(args.record.read_text())
-        return record, public_key(args.public_key.read_text())
+        record, ports = inventory(args.record.read_text(), args.lacp)
+        return record, public_key(args.public_key.read_text()), ports
     repo = args.inventory
     require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}", repo),
             "Use OWNER/REPOSITORY for the private inventory.")
@@ -85,7 +113,7 @@ def operator(args):
     require(re.fullmatch("[0-9a-f]{40}", revision), "Invalid inventory revision.")
     def read(path):
         return api(f"{repo}/contents/{path}?ref={revision}", raw=True)
-    record = drives(read("environments/strix.md"))
+    record, ports = inventory(read("environments/strix.md"), args.lacp)
     # Only public declarations. Never read the credential vault, clone it, or pass a token to the ISO.
     saved = {key_details(l)[0] for l in read(f"identity/{user}.keys").splitlines()
              if l.strip() and not l.lstrip().startswith("#")}
@@ -99,13 +127,16 @@ def operator(args):
         require(selected in valid, "The operator key must be registered in both sources.")
     else:
         selected = github_key("\n".join(valid))
-    return record, selected
+    return record, selected, ports
 
 
-def live_config(key, disks, raw_hash):
-    """Only a public key, two opaque drive identifiers and a verified release enter the USB."""
-    dest = ignition.encode(strix.config(key))
+def live_config(key, disks, raw_hash, ports=()):
+    """Use the same wired network on the live USB and installed host."""
+    host = strix.config(key)
+    provision_bond(host, ports)
+    dest = ignition.encode(host)
     live = ignition.config(key)
+    provision_bond(live, ports)
     ignition.add(live, "/etc/hostname", b"strix-installer\n")
     ignition.add(live, "/etc/strix-usb/strix.ign", dest, 0o600)
     ignition.add(live, "/etc/strix-usb/plan.json",
@@ -125,7 +156,8 @@ def live_config(key, disks, raw_hash):
 
 def setup_hash():
     # Bind the workstation's generator, installer and the nested host payload to the tested release.
-    return sha(live_config("public-key-placeholder", {"system": "A", "data": "B"}, "raw-placeholder"))
+    return sha(b"".join(live_config("public-key-placeholder", {"system": "A", "data": "B"},
+                                   "raw-placeholder", ports) for ports in ((), ("enp1s0", "enp2s0"))))
 
 
 def cpio(data):
@@ -220,6 +252,7 @@ def main():
     src.add_argument("--inventory", metavar="OWNER/PRIVATE_REPOSITORY", help="Read only the Strix record and the public SSH list")
     src.add_argument("--record", type=Path, help="Trusted local Strix inventory record, requires --public-key")
     parser.add_argument("--public-key", type=Path, help="Use this OpenSSH public key instead of selecting by fingerprint")
+    parser.add_argument("--lacp", action="store_true", help="Use the two recorded wired ports with an already configured LACP switch")
     parser.add_argument("--release", type=Path, help="Use this extracted signed USB release instead of downloading")
     parser.add_argument("--output", type=Path, default=Path.home() / "Downloads/strix.iso")
     parser.add_argument("--flash", action="store_true", help="macOS only, offer to write and verify one removable stick")
@@ -242,8 +275,8 @@ def main():
         revision = None if args.release else get_release(tmp)
         folder = args.release.absolute() if args.release else tmp
         manifest = verified(folder, revision)
-        disks, key = operator(args)
-        data = live_config(key, disks, manifest["raw"])
+        disks, key, ports = operator(args)
+        data = live_config(key, disks, manifest["raw"], ports)
         image = tmp / "personal.iso"
         render(folder / "strix-usb.iso", image, manifest, data)
         require(stat.S_IMODE(image.stat().st_mode) == 0o600, "Use a private filesystem for the ISO.")

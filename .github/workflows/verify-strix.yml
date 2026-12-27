@@ -85,7 +85,14 @@ jobs:
           listing=usb_macos.disk_info("list","-plist","external","physical")
           print("External physical list fields", sorted(listing))
           assert isinstance(listing["WholeDisks"],list)
-          print("Disk info fields", sorted(usb_macos.disk_info("info","-plist","/dev/disk0")))
+          info = usb_macos.disk_info("info","-plist","/dev/disk0")
+          for field in ("WholeDisk", "Internal", "WritableMedia", "RemovableMedia", "Ejectable"):
+              assert type(info[field]) is bool, field
+          assert info["WholeDisk"] and usb_macos.identity(info, "disk0", 1024) is None
+          stick = dict(info,DeviceIdentifier="disk9",DeviceNode="/dev/disk9",BusProtocol="USB",Internal=False,
+                       Ejectable=True,RemovableMedia=True,WritableMedia=True,DeviceBlockSize=512,TotalSize=16*10**9)
+          assert usb_macos.identity(stick,"disk9",1024) is not None
+          print("PASS native diskutil whole-disk flags, internal drive exclusion, synthetic USB acceptance")
           print("sync", hasattr(os,"sync"))
           PY
   compare:
