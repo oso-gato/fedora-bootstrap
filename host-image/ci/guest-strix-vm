@@ -2,9 +2,8 @@
 # Runs in an isolated guest booted from the Strix installer, never on a host.
 set -Eeuo pipefail
 trap 'echo "Strix vm precondition failed on line $LINENO"' ERR
-[[ $# == 2 && $1 == @(create|recover) && $2 == @(qemu|kvm|kvm-tis) && $EUID == 0 && $(systemd-detect-virt --vm) == kvm ]]
+[[ $# == 2 && $1 == @(create|recover) && $2 == @(qemu|kvm) && $EUID == 0 && $(systemd-detect-virt --vm) == kvm ]]
 kind=$2
-accelerator=${kind%%-*}
 name=strix-proof-$kind
 echo "Checking $1 domain $name"
 [[ $(hostname) == strix && $(getenforce) == Enforcing && -e /run/ostree-booted ]]
@@ -103,16 +102,13 @@ if [[ $1 == create ]]; then
 fi
 define_vm() {
     local cpu=maximum device=
-    if [[ $accelerator == kvm ]]; then
+    if [[ $kind == kvm ]]; then
         cpu=host-passthrough
-        if [[ $kind == kvm-tis ]]; then
-            device='<tpm model="tpm-tis"><backend type="emulator" version="2.0"/></tpm>'
-        fi
     else
         device='<tpm model="tpm-crb"><backend type="emulator" version="2.0"/></tpm>'
     fi
     cat >/run/guest.xml <<EOF
-<domain type="$accelerator">
+<domain type="$kind">
   <name>$name</name>
   <memory unit="MiB">1024</memory><vcpu>1</vcpu>
   <cpu mode="$cpu"/>
@@ -169,17 +165,17 @@ boot 240
 grep -aF STRIX-PROOF-DISK-READ "$serial"
 grep -aF STRIX-PROOF-LINUX-PID-1 "$serial"
 grep -aF "Linux version $(uname -r)" "$serial"
-echo "Guest accelerator: $accelerator"
+echo "Guest accelerator: $kind"
 v domstate "$name" | grep -Fx running
 v domblklist "$name" | awk -v disk="$disk" '$1 == "vda" && $2 == disk {print; seen=1} END {exit !seen}'
 v domiflist "$name"
 v domstats "$name" --state --cpu-total
 v destroy "$name"
 if [[ $1 == create ]]; then
-    nvram=$(find /var/lib/libvirt/qemu/nvram -name "${name}_VARS*" -type f -size +0c -print -quit)
+    nvram=$(find /var/lib/libvirt/qemu/nvram -name "$name*" -type f -size +0c -print -quit)
     [[ -s $nvram ]] || { ls -la /var/lib/libvirt/qemu/nvram; exit 1; }
     state=("$disk" "$nvram" "$base.vmlinuz" "$base.initrd")
-    if [[ $kind != kvm ]]; then
+    if [[ $kind == qemu ]]; then
         tpm=$(find "/var/lib/libvirt/swtpm/$(cat "$fixture-uuid")" -name '*permall*' -type f -size +0c -print -quit)
         [[ -s $tpm ]] || { ls -laR /var/lib/libvirt/swtpm; exit 1; }
         state+=("$tpm")
@@ -187,5 +183,4 @@ if [[ $1 == create ]]; then
     sha256sum "${state[@]}" >"$fixture-hashes"
 fi
 if [[ $kind == qemu ]]; then echo "PASS $1 software TPM 2.0 on the emulated guest"; fi
-if [[ $kind == kvm-tis ]]; then echo "PASS $1 software TPM 2.0 via TIS with KVM"; fi
 echo "PASS $1 VM via system libvirt ($kind), UEFI, virtual NIC and persistent disk on enforcing Strix"

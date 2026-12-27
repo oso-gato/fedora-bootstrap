@@ -42,6 +42,8 @@ def wait(text, seconds=45):
         log.extend(data)
         if mode == "stage" and b"Setup is pending." in log:
             raise RuntimeError("The guided image switch stopped")
+        if mode == "existing" and b"Setup is pending." in log:
+            raise RuntimeError("The host did not finish initializing its conversations")
 
 
 def send(line):
@@ -69,6 +71,7 @@ try:
         wait(b"Deferred." if mode == "defer" else b"ssh core@100.", 95)
     elif mode == "existing":
         wait(b"ssh core@100.")
+        wait(b"Ready. Run codex-box for host management", 75)
     elif mode == "stage":
         wait(b"Private login detected.")
         wait(b"Verified private SSH")
@@ -112,6 +115,7 @@ try:
     if mode == "quiet":
         assert b"Starting Tailscale" not in log
         assert b"Approve the Codex" not in log and b"Private login detected." not in log
+        assert b"Setup is pending." not in log and b"Ready. Run codex-box" not in log
     print(f"PASS ordinary SSH login, {mode}")
 except Exception:
     # Never log login URLs, even in a throwaway test.

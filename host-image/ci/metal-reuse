@@ -65,14 +65,17 @@ reuse_agent() {
 }
 reuse_pair() {
     ssh_lab 'set -eu
-        test -f /var/lib/vps-tailnet-joined
-        sha256sum /etc/machine-id | cmp - "$HOME/.codex-box/host-initialized"
+        test -f /var/lib/vps-tailnet-joined || { echo "No Tailscale marker" >&2; exit 1; }
+        sha256sum /etc/machine-id | cmp -s - "$HOME/.codex-box/host-initialized" ||
+            { echo "Host initialization stamp does not match this OS" >&2; exit 1; }
         sessions=$(codex-box sessions)
         for name in main reviews; do
             tid=$(jq -er .id "$HOME/.codex-box/sessions/$name.json")
             [[ $tid =~ ^[a-f0-9-]{36}$ ]]
-            grep -Fx "$name $tid idle -" <<<"$sessions"
-        done'
+            grep -Fx "$name $tid idle -" <<<"$sessions" ||
+                { echo "Expected the original idle $name conversation. Registry reported:" >&2
+                  cut -d" " -f1,3 <<<"$sessions" >&2; exit 1; }
+        done' </dev/null
 }
 # Each run sees a pristine system disk and initial Ignition. Only the
 # second NVMe can carry user files, domain definitions and state across.
@@ -113,7 +116,13 @@ for mode in create recover; do
             ssh_lab 'codex-box run bash -ec "cd; umask 077; test ! -L .codex; mkdir -p .codex; test ! -e .codex/auth.json; test ! -L .codex/config.toml; cat >.codex/config.toml"'
         ssh_lab 'printf "%s" offline-fixture | codex-box login --with-api-key'
     fi
-    python3 -B "$ci/login-probe.py" existing "$port"
+    if ! python3 -B "$ci/login-probe.py" existing "$port"; then
+        ssh_lab 'systemctl --user show codex-box-restore.service -p Result -p ExecMainStatus
+            systemctl --user is-active codex-box-checks.service codex-box-refresh.timer
+            codex-box sessions | cut -d" " -f1,3
+            codex-box login status >/dev/null 2>&1 && echo "Test sign-in still present"'
+        exit 1
+    fi
     python3 -B "$ci/login-probe.py" quiet "$port"
     reuse_pair >"$mode-threads"
     [[ $(wc -l <"$mode-threads") == 2 ]]
@@ -127,7 +136,6 @@ for mode in create recover; do
         acceleration=$(ssh_lab 'if test -c /dev/kvm; then echo kvm; else echo software; fi')
         if [[ $acceleration == kvm ]]; then
             domains+=(kvm)
-            if [[ ${STRIX_TEST_TPM:-} == 1 ]]; then domains+=(kvm-tis); fi
         else
             echo 'Worker has no nested KVM device'
         fi

@@ -17,6 +17,7 @@ prepare_handoff() {
     ssh_lab 'bash handoff/check-handoff prepare' </dev/null
 }
 start_test_control() {
+    : >controller.log
     env -i PATH=/usr/bin:/bin HOME="$lab" "$VPS_TESTCONTROL" -addr 127.0.0.1:9911 >controller.log 2>&1 &
     controller=$!
     for _ in {1..60}; do
