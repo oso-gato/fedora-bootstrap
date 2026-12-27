@@ -15,6 +15,24 @@ common=(--pull=never --userns=keep-id --read-only --cap-drop=all --security-opt=
 management=(--security-opt=label=disable -v "$bus:/run/operator-bus:ro"
             -e DBUS_SESSION_BUS_ADDRESS=unix:path=/run/operator-bus)
 case $action in
+    wait-checks)
+        # A running Podman client does not mean Python has acquired the
+        # single-writer lock. An abandoned lock file is insufficient.
+        for _ in {1..150}; do
+            if [[ -f $state/watch.lock && ! -L $state/watch.lock ]]; then
+                if flock -sn -E 75 "$state/watch.lock" true; then
+                    :
+                elif [[ $? == 75 ]]; then
+                    exit 0
+                else
+                    exit 1
+                fi
+            fi
+            sleep 0.2
+        done
+        echo 'The host validation process did not acquire its mailbox.' >&2
+        exit 1
+        ;;
     prepare)
         cd /usr/local/share/codex-coreos
         if ! podman image exists "$image"; then

@@ -158,10 +158,26 @@ esac
         wait(lambda: (out / one).exists())
         assert not any((out / f.name).exists() for f in (bad, malformed, rogue))
         assert json.loads(dev("result", one))["status"] == "pass"
+        if os.geteuid():
+            run(bootstrap / "coreos/tools", "wait-checks")
         worker.terminate()
-        worker.wait(timeout=5)
+        assert worker.wait(timeout=5) == 0
+        with (base / "watch.lock").open("r") as stopped:
+            fcntl.flock(stopped, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        # The file still exists. Only a new running watcher can satisfy
+        # the startup check and answer requests.
+        if os.geteuid():
+            ready = subprocess.Popen([bootstrap / "coreos/tools", "wait-checks"], env=env)
+            try:
+                ready.wait(timeout=.45)
+                raise AssertionError("Stale mailbox lock reported ready")
+            except subprocess.TimeoutExpired:
+                pass
         (root / "down").unlink()
         worker = start()
+        if os.geteuid():
+            assert ready.wait(timeout=5) == 0
+        print("Passed watcher shutdown, lock release and readiness after restart")
         wait(lambda: (job / (one + ".turn")).exists())
         with concurrent.futures.ThreadPoolExecutor(4) as pool:
             list(pool.map(lambda _: dev("continue", one), range(8)))

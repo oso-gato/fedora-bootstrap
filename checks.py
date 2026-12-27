@@ -8,6 +8,7 @@ import ipaddress
 import json
 import os
 import re
+import signal
 import stat
 import subprocess
 import sys
@@ -376,6 +377,10 @@ def main(args):
         claimed.mkdir(mode=0o700, exist_ok=True)
         replies.mkdir(mode=0o700, exist_ok=True)
     if args == ["watch"]:
+        # As PID 1 in rootless Podman, the default SIGTERM action can
+        # leave the old watcher holding the mailbox lock after a restart.
+        # Let the worker pools finish accepted work and release the lock.
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
         with (base / "watch.lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             watch()

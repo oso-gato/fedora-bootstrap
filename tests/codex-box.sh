@@ -6,7 +6,9 @@ trap 'rm -rf -- "$root"' EXIT
 export HOME=$root/host PATH=$root/bin:$PATH
 mkdir -p "$root/bin" "$HOME" "$root/share/codex-box"
 cp HOST.md "$root/share/codex-box"
-sed -e "s|/usr/local/libexec/|$root/bin/|g" -e "s|/usr/local/share/|$root/share/|g" codex-box > "$root/bin/codex-box"
+sed -e "s|/usr/local/libexec/|$root/bin/|g" -e "s|/usr/local/share/|$root/share/|g" \
+    -e "s|/run/ostree-booted|$root/ostree-booted|g" \
+    -e "s|/var/lib/codex-coreos/ready|$root/ready|g" codex-box > "$root/bin/codex-box"
 cat > "$root/bin/mock" <<'MOCK'
 #!/usr/bin/env bash
 set -eu
@@ -67,7 +69,11 @@ chmod +x "$root/bin/"*
 ln -s "$root/bin/mock" "$root/share/codex-box/build-tree"
 for cmd in podman distrobox systemctl codex-box-build codex-box-checks; do ln -s mock "$root/bin/$cmd"; done
 state=$HOME/.codex-box
+touch "$root/ostree-booted"
 codex-box setup
+grep -q '^systemctl --user start codex-box-checks.service ' "$HOME/log"
+if grep -q '^systemctl --user restart codex-box-checks.service ' "$HOME/log"; then exit 1; fi
+touch "$root/ready"
 grep -q 'codex-box-sessions host codex-box probe' "$HOME/log"
 codex-box sessions
 ! grep -q '^podman exec --detach' "$HOME/log" || exit 1
@@ -85,6 +91,7 @@ grep -q '^codex-box 1999-01-01 2$' "$state/current"
 mv "$state/snapshot" "$state/current"
 echo 'personal operating notes' >> "$state/host/AGENTS.md"
 codex-box setup
+grep -q '^systemctl --user restart codex-box-checks.service ' "$HOME/log"
 grep -qx 'personal operating notes' "$state/host/AGENTS.md"
 grep -q '/HOST.md:/run/codex-box-host.md:ro' "$HOME/log"
 test "$(grep -c '^codex-box-build' "$HOME/log")" = 1

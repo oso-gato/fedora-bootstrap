@@ -57,11 +57,36 @@ reuse_agent() {
     ssh_lab 'set -eu; test "$(hostname)" = strix
         sudo /usr/local/libexec/strix-data status
         sudo timeout 720 systemctl start codex-firstboot.service ||
-            { sudo journalctl -b -u codex-firstboot --no-pager -n 25; exit 1; }
+            { sudo journalctl -b -u codex-firstboot --no-pager -n 25
+              journalctl --user -b -u codex-box-checks --no-pager -n 30; exit 1; }
         test -f /var/lib/codex-coreos/ready
         systemctl --user is-active codex-box-checks.service codex-box-refresh.timer
         codex-box run codex --version </dev/null
         test "$(codex-box run distrobox-host-exec getenforce)" = Enforcing'
+}
+reuse_mailbox() {
+    # Run the actual pinned Dev client in a one-shot private container.
+    # No service bus, host credentials or host Podman socket are mounted.
+    ssh_lab 'set -eu
+        respond() {
+            podman run --rm --pull=never --network=none --userns=keep-id --read-only \
+                --cap-drop=all --security-opt=no-new-privileges --security-opt=label=disable \
+                -v "$HOME/host-check:/run/host-check:ro" \
+                -v "$HOME/.codex-box/in:/checks/in" -v "$HOME/.codex-box/out:/checks/out:ro" \
+                localhost/codex-tools:1 python3 -IB /run/host-check "$1"
+        }
+        systemctl --user is-active codex-box-checks.service
+        test "$(respond selinux)" = Enforcing
+        test "$(respond podman)" = true
+        echo "PASS recovered mailbox returned enforcing SELinux and rootless Podman to the isolated Dev client"
+        systemctl --user stop codex-box-checks.service
+        flock -w 12 "$HOME/.codex-box/watch.lock" true
+        systemctl --user start codex-box-checks.service
+        test "$(respond selinux)" = Enforcing
+        echo "PASS host watcher released its lock and answered again after a service restart"' </dev/null || {
+        ssh_lab 'journalctl --user -b -u codex-box-checks --no-pager -n 40'
+        return 1
+    }
 }
 reuse_pair() {
     ssh_lab 'set -eu
@@ -85,6 +110,11 @@ for mode in create recover; do
     if [[ $mode == create ]]; then
         reuse_boot off
         reuse_agent
+        dev_ref=bf163b920bba50007b3750b99db439e7be20fa25
+        curl --disable -fsSL --proto '=https' --proto-redir '=https' --retry 3 --max-time 45 \
+            "https://raw.githubusercontent.com/oso-gato/fedora-dev/$dev_ref/host-check" -o host-check
+        echo '8a24dde5779a52c91536ea96fc20bcd581af6fcfb4cb8c3130f189fcd50ad0af  host-check' | sha256sum -c -
+        ssh_lab 'set -C; cat >host-check' <host-check
         ssh_lab codex-box image >agent-before-reset
         grep -Eq '^(sha256:)?[a-f0-9]{64}$' agent-before-reset
         shutdown_vm
@@ -119,6 +149,7 @@ for mode in create recover; do
     if ! python3 -B "$ci/login-probe.py" existing "$port"; then
         ssh_lab 'systemctl --user show codex-box-restore.service -p Result -p ExecMainStatus
             systemctl --user is-active codex-box-checks.service codex-box-refresh.timer
+            journalctl --user -b -u codex-box-checks --no-pager -n 40
             codex-box sessions | cut -d" " -f1,3
             codex-box login status >/dev/null 2>&1 && echo "Test sign-in still present"'
         exit 1
@@ -130,6 +161,7 @@ for mode in create recover; do
         if cmp -s create-node recover-node; then echo 'Old Tailscale identity survived reset'; exit 1; fi
         cmp create-threads recover-threads
         echo 'PASS replacement CoreOS re-enrolled Tailscale and reused the host box and both Codex conversations offline'
+        reuse_mailbox
     fi
     if [[ $mode == create ]]; then
         domains=(qemu)

@@ -242,6 +242,9 @@ assert len(sys.argv)==9 and Path(sys.argv[8]).name=="USB.json"
         embedded = files(live)
         host = json.loads(embedded["/etc/strix-usb/strix.ign"])
         data = embedded["/etc/strix/data.json"]
+        watcher = files(host)["/etc/systemd/user/codex-box-checks.service.d/coreos.conf"]
+        self.assertIn(b"ExecStartPost=/usr/local/libexec/codex-tools wait-checks",watcher)
+        self.assertIn(b"RestartSec=5s",watcher)
         self.assertEqual(data, files(host)["/etc/strix/data.json"])
         self.assertEqual(json.loads(data)["disk"], usb.drives(RECORD)["data"])
         self.assertNotIn(b"USB_TEST_", data)

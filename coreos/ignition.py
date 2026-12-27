@@ -74,7 +74,8 @@ def installed(key, keyfile, hostname, *, native=False, strix=False, guided=False
         # identity must be recovered. It must be absent on a clean RAW disk.
         add(host, "/etc/containers/systemd/vps-tailscale.container", (HERE / "vps-tailscale.container").read_bytes())
     add(host, "/etc/systemd/user/codex-box-checks.service.d/coreos.conf",
-        b"[Service]\nEnvironment=PATH=/usr/local/libexec/codex-coreos:/usr/local/bin:/usr/bin\n")
+        b"[Service]\nEnvironment=PATH=/usr/local/libexec/codex-coreos:/usr/local/bin:/usr/bin\n"
+        b"ExecStartPost=/usr/local/libexec/codex-tools wait-checks\nRestartSec=5s\n")
     host["systemd"]["units"].append({"name": "codex-firstboot.service", "enabled": True,
                                       "contents": (HERE / "codex-firstboot.service").read_text()})
     return host

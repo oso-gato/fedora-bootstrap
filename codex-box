@@ -247,7 +247,13 @@ WantedBy=timers.target
 UNIT
     systemctl --user daemon-reload
     systemctl --user enable codex-box-checks.service codex-box-restore.service
-    systemctl --user restart codex-box-checks.service
+    # A retained home can have started this OS's watcher already. Avoid
+    # interrupting it while first boot prepares the same installation.
+    if [[ -e /run/ostree-booted && ! -e /var/lib/codex-coreos/ready ]]; then
+        systemctl --user start codex-box-checks.service
+    else
+        systemctl --user restart codex-box-checks.service
+    fi
     systemctl --user enable --now codex-box-refresh.timer
 }
 
