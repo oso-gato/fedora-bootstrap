@@ -39,10 +39,11 @@ if ! v net-list --name | grep -Fx default; then v net-start default; fi
 v pool-list --all
 v nodedev-list --cap system
 virt-install --version
-kind=qemu
-if [[ -c /dev/kvm ]]; then kind=kvm; fi
-echo "Guest accelerator: $kind"
-v domcapabilities --virttype "$kind" | grep -E '(<path>|<domain>|<machine>|<loader |<tpm |<arch>)' || :
+qemu-system-x86_64 -accel help
+for kind in kvm qemu; do
+    v domcapabilities --virttype "$kind" --machine q35 |
+        grep -E '(<path>|<domain>|<machine>|<loader |<tpm |<arch>)' || :
+done
 base=/var/lib/libvirt/images/strix-proof
 serial=/var/log/libvirt/qemu/strix-proof-serial.log
 disk=$base.qcow2
@@ -83,13 +84,22 @@ if [[ $1 == create ]]; then
     qemu-img create -q -f qcow2 "$disk" 128M
     linux_guest
     restorecon "$disk" "$base.vmlinuz" "$base.initrd"
+fi
+define_vm() {
+    local cpu=maximum uuid=
+    if [[ $kind == kvm ]]; then cpu=host-passthrough; fi
+    if [[ -s /var/lib/libvirt/fixture-uuid ]]; then
+        uuid="<uuid>$(cat /var/lib/libvirt/fixture-uuid)</uuid>"
+    fi
     cat >/run/guest.xml <<EOF
 <domain type="$kind">
-  <name>strix-proof</name>
+  <name>strix-proof</name>$uuid
   <memory unit="MiB">1024</memory><vcpu>1</vcpu>
+  <cpu mode="$cpu"/>
   <os firmware="efi"><type arch="x86_64" machine="q35">hvm</type>
+    <firmware><feature enabled="no" name="secure-boot"/></firmware>
     <kernel>$base.vmlinuz</kernel><initrd>$base.initrd</initrd>
-    <cmdline>console=ttyS0,115200n8 rdinit=/init</cmdline>
+    <cmdline>earlycon=uart,io,0x3f8,115200 console=ttyS0,115200n8 rdinit=/init</cmdline>
   </os>
   <features><acpi/><apic/></features>
   <devices>
@@ -102,28 +112,59 @@ if [[ $1 == create ]]; then
 </domain>
 EOF
     v define /run/guest.xml
+}
+if [[ $1 == create ]]; then
+    kind=qemu
+    if [[ -c /dev/kvm ]]; then kind=kvm; fi
+    define_vm
     v domuuid strix-proof >/var/lib/libvirt/fixture-uuid
 else
     [[ -s $disk && -s /etc/libvirt/qemu/strix-proof.xml ]]
     v domuuid strix-proof | cmp - /var/lib/libvirt/fixture-uuid
     sha256sum -c /var/lib/libvirt/fixture-hashes
+    kind=$(cat /var/lib/libvirt/fixture-kind)
+    [[ $kind == @(qemu|kvm) ]]
 fi
-# The guest's log goes through virtlogd. An old log must never pass the
-# second boot check. Keep it outside the sVirt disk image directory.
-rm -f -- "$serial"
-v start strix-proof
-for _ in {1..100}; do
-    if [[ -e $serial ]] && grep -aqF STRIX-PROOF-LINUX-PID-1 "$serial"; then break; fi
-    sleep 1
-done
-grep -aF STRIX-PROOF-LINUX-PID-1 "$serial" || { tail -40 "$serial"; tail -20 /var/log/libvirt/qemu/strix-proof.log; exit 1; }
+boot() {
+    # The guest's log goes through virtlogd. An old log must never pass
+    # the second boot check. Keep it outside the disk image directory.
+    rm -f -- "$serial"
+    v start strix-proof
+    for ((elapsed=0; elapsed<$1; elapsed++)); do
+        if [[ -e $serial ]] && grep -aqF STRIX-PROOF-LINUX-PID-1 "$serial"; then return; fi
+        sleep 1
+    done
+    echo "No Linux startup marker after $1 seconds with $kind"
+    v domstate strix-proof --reason || :
+    v domstats strix-proof --cpu-total --state || :
+    v qemu-monitor-command strix-proof --hmp 'info cpus' || :
+    v qemu-monitor-command strix-proof --hmp 'info registers' | head -n 15 || :
+    ls -lZ "$serial" || :
+    tail -40 "$serial" || :
+    tail -65 /var/log/libvirt/qemu/strix-proof.log || :
+    journalctl -b -k -g 'kvm|KVM' --no-pager -n 10 || :
+}
+if [[ $kind == kvm ]]; then boot 55; else boot 125; fi
+if [[ $1 == create && $kind == kvm && ! -s $serial ]]; then
+    # Some hosted workers advertise KVM inside a KVM guest but cannot
+    # execute a further level of virtualization. Preserve the diagnostic
+    # and label the result explicitly. Never redefine a recovered guest.
+    echo "Nested KVM produced no serial bytes. Testing UEFI on software QEMU."
+    v destroy strix-proof
+    kind=qemu
+    define_vm
+    boot 125
+fi
+grep -aF STRIX-PROOF-LINUX-PID-1 "$serial"
 grep -aF "Linux version $(uname -r)" "$serial"
+echo "Guest accelerator: $kind"
 v domstate strix-proof | grep -Fx running
 v domblklist strix-proof
 v domiflist strix-proof
 v domstats strix-proof --state --cpu-total
 v destroy strix-proof
 if [[ $1 == create ]]; then
+    printf '%s\n' "$kind" >/var/lib/libvirt/fixture-kind
     nvram=$(find /var/lib/libvirt/qemu/nvram -name 'strix-proof*' -type f -size +0c -print -quit)
     tpm=$(find /var/lib/libvirt/swtpm -name '*permall*' -type f -size +0c -print -quit)
     [[ -s $nvram && -s $tpm ]] || { ls -laR /var/lib/libvirt/{qemu/nvram,swtpm}; exit 1; }
