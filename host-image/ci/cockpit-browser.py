@@ -131,7 +131,11 @@ def main():
             if slug == "updates" and not enable_admin():
                 errors.append("admin")
             api("url", {"url": ORIGIN + "/" + slug})
-            deadline = time.monotonic() + 26
+            # The main Cockpit shell can be ready before the plugin's
+            # iframe renders anything. Give a blank frame one fresh load.
+            start = time.monotonic()
+            deadline = start + 65
+            reloaded = False
             observed, frames = "", []
             while time.monotonic() < deadline:
                 try:
@@ -155,6 +159,11 @@ def main():
                     if str(e) not in ("stale element reference", "no such frame",
                                       "no such execution context", "javascript error"):
                         raise
+                if not observed and not reloaded and time.monotonic() - start > 30:
+                    print("Blank browser frame, reloading once", slug, flush=True)
+                    api("frame", {"id": None})
+                    api("refresh", {})
+                    reloaded = True
                 time.sleep(1)
             api("frame", {"id": None})
             match = re.search(pattern, observed, re.I)

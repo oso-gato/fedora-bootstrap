@@ -102,6 +102,8 @@ if [[ $1 == create ]]; then
 fi
 define_vm() {
     local cpu=maximum device=
+    # The inner guest is serial-only. Avoid legacy keyboard and mouse
+    # polling under nested acceleration and provide a virtio entropy device.
     if [[ $kind == kvm ]]; then
         cpu=host-passthrough
     else
@@ -115,13 +117,14 @@ define_vm() {
   <os firmware="efi"><type arch="x86_64" machine="q35">hvm</type>
     <firmware><feature enabled="no" name="secure-boot"/></firmware>
     <kernel>$base.vmlinuz</kernel><initrd>$base.initrd</initrd>
-    <cmdline>earlycon=uart,io,0x3f8,115200 console=ttyS0,115200n8 loglevel=4 rdinit=/init</cmdline>
+    <cmdline>console=ttyS0,115200n8 loglevel=6 i8042.nokbd i8042.noaux rdinit=/init</cmdline>
   </os>
   <features><acpi/><apic/></features>
   <devices>
     <disk type="file" device="disk"><driver name="qemu" type="qcow2"/>
       <source file="$disk"/><target dev="vda" bus="virtio"/></disk>
     <interface type="network"><source network="default"/><model type="virtio"/></interface>
+    <rng model="virtio"><backend model="random">/dev/urandom</backend></rng>
     $device
     <serial type="file"><source path="$serial" append="off"/><target port="0"/></serial>
   </devices>
@@ -146,7 +149,10 @@ boot() {
     rm -f -- "$serial"
     v start "$name"
     for ((elapsed=0; elapsed<$1; elapsed++)); do
-        if [[ -e $serial ]] && grep -aqF STRIX-PROOF-LINUX-PID-1 "$serial"; then return; fi
+        if [[ -e $serial ]] && grep -aqF STRIX-PROOF-LINUX-PID-1 "$serial"; then
+            echo "Linux guest $kind read its disk after $elapsed polling intervals"
+            return
+        fi
         sleep 1
     done
     echo "No Linux startup marker after $1 seconds with $kind"

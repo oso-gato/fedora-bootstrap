@@ -166,7 +166,12 @@ private_login() {
             unset secret
             ssh -S "$lab/browser.sock" -O exit "core@$address"
             "${private[@]}" 'sudo passwd -l core >/dev/null && rm "$HOME/kvm4-file-proof.txt"'
-            if (( trial != 0 )); then touch "$lab/browser-failed"; fi
+            if (( trial != 0 )); then
+                touch "$lab/browser-failed"
+                "${private[@]}" 'systemctl --user show podman.socket podman.service -p ActiveState -p Result
+                    podman ps --format "{{.Names}}"
+                    journalctl --user -b -u podman.service --no-pager -n 12' || :
+            fi
         fi
     fi
     if [[ $mode == recovered && -f installed-files.sha256 ]]; then
