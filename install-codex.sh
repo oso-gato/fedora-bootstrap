@@ -24,9 +24,9 @@ else
     # Each writes to a private file. Never fall back on a failed verification.
     fetch=(curl --disable --proto '=https' --proto-redir '=https' -fsSL
            --connect-timeout 15 --retry 4 --retry-all-errors --retry-max-time 90 --max-time 300)
-    # GitHub sometimes refuses anonymous API calls from a shared build IP.
-    # Only HTTP 403/429 allows looking up the same official stable release
-    # on GitHub's public asset page. No mirror, token or cached executable.
+    # The API and official release page use different hosts. If the API
+    # cannot be reached or rate limits anonymous clients, verify the same
+    # release via github.com. TLS failures and bad responses are fatal.
     if status=$("${fetch[@]}" -w '%{response_code}' --max-filesize 4194304 \
             https://api.github.com/repos/openai/codex/releases/latest -o "$tmp/release.json"); then
         pin=$(jq -er --arg asset "$archive" '
@@ -35,8 +35,12 @@ else
             | .tag_name as $tag | .assets[] | select(.name == $asset and .state == "uploaded") | [$tag,.digest] | @tsv
         ' "$tmp/release.json")
     else
-        [[ $status == 403 || $status == 429 ]] || { echo "Codex metadata failed (HTTP $status)" >&2; exit 1; }
-        echo "GitHub release API returned $status. Checking the official release page." >&2
+        rc=$?
+        case "$rc:$status" in
+            6:000|7:000|22:403|22:429) ;; # DNS, connection or anonymous API limits only
+            *) echo "Codex metadata failed (curl $rc, HTTP $status)" >&2; exit 1 ;;
+        esac
+        echo "GitHub release API unavailable (curl $rc, HTTP $status). Checking the official release page." >&2
         releases=https://github.com/openai/codex/releases
         location=$("${fetch[@]}" --no-location -w '%{redirect_url}' "$releases/latest" -o /dev/null)
         tag=${location#"$releases/tag/"}

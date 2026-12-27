@@ -45,8 +45,10 @@ test it before switching. Use this order for each required capability.
    checks for a native provider, then resolves the current stable GitHub
    release once. If an RPM appears, stop to adopt the signed vendor package.
    Otherwise pin the exact tag and archive SHA-256 from GitHub release metadata
-   before downloading. If the anonymous API returns HTTP 403 or 429, the
-   installer can read the same project's public stable tag and asset list.
+   before downloading. If DNS or connection attempts to api.github.com
+   fail after retries, or the API returns HTTP 403 or 429, the installer
+   can read the project's stable tag and asset list from github.com.
+   TLS errors and incomplete API responses stop the build.
    It requires an exact release URL, an unambiguous archive and matching
    displayed and machine-readable SHA-256 values. A vendor RPM, incomplete
    list, malformed API answer or checksum mismatch still stops the build.

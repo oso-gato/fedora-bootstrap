@@ -37,6 +37,13 @@ case "${0##*/}" in
         [[ $* == *"--proto =https --proto-redir =https"* ]]
         [[ $* == *"--connect-timeout 15 --retry 4 --retry-all-errors --retry-max-time 90 --max-time 300"* ]]
         if [[ $* == *'https://api.github.com/repos/openai/codex/releases/latest '* ]]; then
+            case "$CASE" in
+                listing-dns) echo 000; exit 6 ;;
+                listing-connect) echo 000; exit 7 ;;
+                bad-tls) echo 000; exit 60 ;;
+                transfer) echo 200; exit 18 ;;
+                bad-timeout) echo 000; exit 28 ;;
+            esac
             if [[ $CASE == listing-* ]]; then
                 if [[ $CASE == listing-429 ]]; then echo 429; else echo 403; fi
                 exit 22
@@ -91,7 +98,7 @@ cat >listing-403.html <<HTML
 <li class="row"><a href="/openai/codex/archive/refs/tags/rust-v1.2.3.tar.gz">tar</a></li>
 </ul>
 HTML
-cp listing-403.html listing-429.html
+for case_ in 429 dns connect; do cp listing-403.html "listing-$case_.html"; done
 sed 's/>zip</>codex.RPM</' listing-403.html >listing-rpm.html
 sed "s/$sha/$(printf %064d 0)/g" listing-403.html >listing-corrupt.html
 sed 's/value="/value="x/' listing-403.html >listing-sha.html
@@ -99,7 +106,7 @@ sed 's|</ul>||' listing-403.html >listing-partial.html
 sed '2,3p' listing-403.html >listing-duplicate.html
 sed 's/rust-v1.2.3/rust-v1.2.2/g' listing-403.html >listing-stale.html
 record=/usr/local/share/codex-source
-for mode in query-error vendor-rpm preview unfinished bad-digest unavailable listing-rpm listing-corrupt listing-sha \
+for mode in query-error vendor-rpm preview unfinished bad-digest unavailable bad-tls transfer bad-timeout listing-rpm listing-corrupt listing-sha \
         listing-foreign listing-preview listing-duplicate listing-stale listing-partial; do
     : >events
     if CASE=$mode bash /install >log 2>&1; then echo "Unexpected $mode success"; exit 1; fi
@@ -127,8 +134,10 @@ CASE=native bash /install
 grep -qx codex-from-fedora "$record"
 if grep -q '^curl ' events; then exit 1; fi
 rm /usr/local/bin/codex "$record"
-for mode in listing-403 listing-429; do
+for mode in listing-403 listing-429 listing-dns listing-connect; do
+    : >events
     CASE=$mode bash /install
+    grep -Fq 'expanded_assets/rust-v1.2.3' events
     grep -Fqx "$sha  https://github.com/openai/codex/releases/download/rust-v1.2.3/$archive" "$record"
     test -x /usr/local/bin/codex
     rm -f "$record" /usr/local/bin/codex /.containersetupdone
