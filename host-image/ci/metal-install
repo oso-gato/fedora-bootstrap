@@ -89,9 +89,43 @@ done
 if kill -0 "$pid" 2>/dev/null; then console_text || :; exit 1; fi
 wait "$pid"
 pid=''
-qemu-io -r -f qcow2 -c 'read -P 0x5A 0 1M' -c 'read -P 0xD2 3999998951424 1M' data.qcow2
-data_map | cmp - data.before
+check_data() {
+    qemu-io -r -f qcow2 -c 'read -P 0x5A 0 1M' -c 'read -P 0xD2 3999998951424 1M' data.qcow2
+    data_map | cmp - data.before
+}
+check_data
 echo 'PASS UEFI USB automatic console, real keyboard approval, reboot and unchanged allocation map and contents of the data drive'
 sudo rm disk/strix.iso
 rm known_hosts
+# Remove the USB, retain both NVMe controllers and reuse the actual UEFI
+# variables. Save first-boot changes in a disposable overlay. The following
+# agent tests can then use the same pristine installed bytes and their own
+# guarded virtio device without weakening the lab-only serial checks.
+qemu-img create -q -f qcow2 -F raw -b "$lab/blank.raw" nvme-boot.qcow2
+isolation=on launch 8192 -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
+    -drive if=pflash,format=raw,file=installer-vars.fd \
+    -device qemu-xhci \
+    -drive file=data.qcow2,format=qcow2,if=none,id=data -device nvme,drive=data,serial=STRIX_DATA \
+    -drive file=nvme-boot.qcow2,format=qcow2,if=none,id=system -device nvme,drive=system,serial=STRIX_SYSTEM,bootindex=1
+wait_boot
+ssh_lab bash -seu <<'GUEST'
+set -o pipefail
+trap 'echo "NVMe boot check failed at guest line $LINENO" >&2' ERR
+[[ $(hostname) == strix && -d /sys/firmware/efi && -e /run/ostree-booted && ! -e /run/ostree-live ]]
+[[ $(getenforce) == Enforcing && ! -e /dev/vda && ! -e /etc/strix-usb ]]
+lsblk -b -o NAME,TYPE,SIZE,SERIAL,TRAN,MOUNTPOINTS
+drive() { lsblk -rdnpo NAME,SERIAL | awk -v id="$1" '$2 == id {print $1}'; }
+system=$(drive STRIX_SYSTEM)
+data=$(drive STRIX_DATA)
+[[ $system =~ ^/dev/nvme[0-9]+n1$ && $data =~ ^/dev/nvme[0-9]+n1$ && $system != "$data" ]]
+[[ $(lsblk -nro TYPE "$data") == disk && -z $(lsblk -nro MOUNTPOINTS "$data") ]]
+[[ $(findmnt -nro MAJ:MIN /sysroot) == "$(lsblk -rdno MAJ:MIN "${system}p4")" ]]
+[[ $(lsblk -rbdno SIZE "${system}p4") -gt 1990000000000 ]]
+GUEST
+[[ $(ssh_lab 'sudo bootc status --json' | jq -er .status.booted.image.imageDigest) == "$TESTED_MANIFEST" ]]
+ssh_lab 'sudo sha256sum --check --quiet -' <native-files.sha256
+shutdown_vm
+check_data
+rm nvme-boot.qcow2 known_hosts
+echo 'PASS direct UEFI NVMe boot without USB, exact system root, Ignition, SELinux, verified OS digest and unchanged data disk'
 cp /usr/share/OVMF/OVMF_VARS_4M.fd vars.fd

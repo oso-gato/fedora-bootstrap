@@ -3,16 +3,52 @@
 These tests use disposable systems. Agent handoff exercises use scripted
 model responses. No Hostinger instance or production tailnet was used.
 
-## Guided setup on the VPS and Noir
+## Guided setup on the VPS and Strix
 
 See [current boot evidence](host-image/VALIDATION.md#two-coreos-profiles)
 for release candidates, signatures and the difference between VM tests
 and a real installation.
 
+### Personal USB installation, 27 December 2026
+
+The first [end-to-end USB test](https://github.com/oso-gato/fedora-bootstrap/actions/runs/52046429160/job/160927015864)
+used the real Fedora CoreOS live ISO and a USB storage device emulated
+by QEMU. The [builder](host-image/ci/usb-media) embedded an unprovisioned
+Strix disk. The [client](coreos/strix_usb.py) personalized a copy using a
+disposable key. The production command rejected the lab signature.
+A test copy trusting the disposable signer generated an ISO whose live
+and installed Ignition files passed Fedora's validation. The installed
+file matched the standalone [generator](coreos/strix.py) byte for byte.
+
+The [VM](host-image/ci/metal-install) started in UEFI mode with SELinux
+enforcing and no external network. Its 4 TB data NVMe appeared first.
+A regular SSH login and the local console both displayed the erase
+prompt. The SSH client supplied the wrong serial. Neither drive gained
+partitions. QEMU then typed the correct system serial on the virtual
+keyboard. The installer wrote the 2 TB drive and rebooted. The data
+drive's first and last MiB still held the original patterns.
+
+The same system disk then booted via the lab's guarded virtio controller
+without supplying Ignition again. The booted OCI manifest matched the
+tested archive. The lab exercised six authenticated Cockpit pages,
+private SSH, a rootless agent refresh, two cold starts, the host review
+conversation and a second agent in nested Fedora Dev. The four attempts
+below passed on the new media. A VM cannot prove physical radio operation,
+NVMe boot firmware behavior or either Ethernet link.
+
+An [earlier test](https://github.com/oso-gato/fedora-bootstrap/actions/runs/52045409277/job/160923702276)
+caught the live installer losing its confirmation terminal before any
+write. The live configuration now reserves tty1 for the installer and
+prevents getty or kmsconvt from taking it over. This only affects the USB.
+
 ### End-to-end result, 26 December 2026
 
+The older evidence and artifact names below retain the previous profile
+identifier. They show the history of the Strix hardware tests. Use the
+[Strix guide](STRIX.md) for current setup instructions.
+
 The [VPS](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51998288261/job/160772679517)
-and [Noir](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51998288261/job/160772679511)
+and [Strix](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51998288261/job/160772679511)
 passed on the same Bootstrap commit. Each machine started its own
 rootless host `codex-box` and a separate one nested inside Fedora Dev.
 The test used the real Codex CLI and local scripted model responses.
@@ -51,11 +87,11 @@ received a new validation from that recovered host.
   booted the verified image and offered Codex device sign-in. A second
   interrupted login resumed with an inert test credential. Rolling back
   kept the node identity and the two original conversation IDs.
-- [Noir, two NVMe drives](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51988155881/job/160739945216)
+- [Strix, two NVMe drives](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51988155881/job/160739945216)
   rejected a wrong disk serial, installed from a Fedora live ISO and
   preserved the marker on the separate drive. UEFI startup, six Cockpit
   pages, the host box, nested Dev, a real agent refresh and private SSH
-  passed. The VM passed `noir-check --image` and correctly failed the
+  passed. The earlier image check passed and the VM correctly failed the
   physical-device checks.
 - [Session tests](tests/live-sessions.py) exercised the real local CLI and
   terminal resizing, cold restart, queue replay and partial initialization
@@ -73,12 +109,12 @@ received a new validation from that recovered host.
   connecting.
   OpenSSH parsed the actual options with `-G`. Simulated peers exercised
   deferral, invalid private addresses, refusal, retry limits and success.
-  Both Macs prepared private Noir Ignition with disposable keys. The newer
+  Both Macs prepared private Strix Ignition with disposable keys. The newer
   Mac also tested the complete folder preparation and refusal paths. The
   [KVM helper test](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51989697246/job/160745274953)
   used Linux and real SSH over an isolated tailnet. These tests excluded
   Ghostty, Prompt or an operator device.
-- A [Noir trial](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51991970989/job/160752524222)
+- A [Strix trial](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51991970989/job/160752524222)
   encountered a refused connection downloading Codex after the disk test.
   The shared installer now retries its two read-only HTTPS downloads
   within time and attempt limits. A local HTTPS server exercised the
@@ -86,7 +122,7 @@ received a new validation from that recovered host.
   response. The next response matched byte for byte. A continuing outage
   failed after five attempts without accepting a file. The [package
   tests](tests/packages.sh) still rejected bad digests and versions.
-- The Noir Ignition generator was also tested locally against all three
+- The Strix Ignition generator was also tested locally against all three
   public SSH keys available from `oso-gato`. Each generated file held
   exactly one matching key and mode 0600. Cancellation produced no file.
   All trial files were discarded. No personal key was used to boot a VM.
@@ -100,7 +136,7 @@ received a new validation from that recovered host.
   three attempts. Inactive user services and an invalid ID mapping
   also prevented a false completion marker.
 - In an [earlier integration test](https://github.com/oso-gato/fedora-bootstrap/actions/runs/51995180549/job/160762740053)
-  Noir booted twice, retained both session IDs and accepted a standard
+  Strix booted twice, retained both session IDs and accepted a standard
   request. A custom review then timed out. In a separate offline test,
   a thread created with the default provider continued trying that
   provider after the server switched to a local one. The [boot lab](host-image/ci/test-tailnet)
