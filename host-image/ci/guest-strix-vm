@@ -13,9 +13,13 @@ done
 [[ ! /etc/libvirt/qemu.conf -ef /var/lib/libvirt/etc-libvirt/qemu.conf ]]
 sshd -t
 sshd -T -C user=core,host=strix,addr=192.0.2.10 >/run/sshd-policy
-grep -i 'authorizedkeys' /run/sshd-policy || :
-ls -Zd /var/home/core/.ssh /var/home/core/.ssh/authorized_keys /var/log/libvirt /etc/libvirt/qemu
-for node in /var/home/core/.ssh /var/home/core/.ssh/authorized_keys; do
+grep -Fxi 'AuthorizedKeysFile /etc/ssh/authorized_keys.d/%u' /run/sshd-policy
+grep -Fxi 'AuthorizedKeysCommand none' /run/sshd-policy
+ls -Zd /var/log/libvirt /etc/libvirt/qemu
+for node in /var/home/core/.ssh /var/home/core/.ssh/authorized_keys \
+            /var/lib/libvirt/images /var/log/libvirt/qemu /var/cache/libvirt; do
+    [[ -e $node ]]
+    ls -Zd "$node"
     # The SELinux user can legitimately differ on a retained home.
     context=$(stat -c %C "$node")
     expected=$(matchpathcon -n "$node")
@@ -40,6 +44,7 @@ if [[ -c /dev/kvm ]]; then kind=kvm; fi
 echo "Guest accelerator: $kind"
 v domcapabilities --virttype "$kind" | grep -E '(<path>|<domain>|<machine>|<loader |<tpm |<arch>)' || :
 base=/var/lib/libvirt/images/strix-proof
+serial=/var/log/libvirt/qemu/strix-proof-serial.log
 disk=$base.qcow2
 linux_guest() {
     # Use only the existing signed Fedora kernel and a minimal userspace
@@ -74,12 +79,10 @@ INIT
 }
 if [[ $1 == create ]]; then
     [[ ! -e $disk && ! -e /etc/libvirt/qemu/strix-proof.xml ]]
-    mkdir -p /var/lib/libvirt/images
     test ! -e /var/lib/libvirt/fixture-uuid
     qemu-img create -q -f qcow2 "$disk" 128M
     linux_guest
-    touch "$base.serial"
-    restorecon /var/lib/libvirt/images "$disk" "$base.vmlinuz" "$base.initrd" "$base.serial"
+    restorecon "$disk" "$base.vmlinuz" "$base.initrd"
     cat >/run/guest.xml <<EOF
 <domain type="$kind">
   <name>strix-proof</name>
@@ -94,7 +97,7 @@ if [[ $1 == create ]]; then
       <source file="$disk"/><target dev="vda" bus="virtio"/></disk>
     <interface type="network"><source network="default"/><model type="virtio"/></interface>
     <tpm model="tpm-crb"><backend type="emulator" version="2.0"/></tpm>
-    <serial type="file"><source path="$base.serial" append="off"/><target port="0"/></serial>
+    <serial type="file"><source path="$serial" append="off"/><target port="0"/></serial>
   </devices>
 </domain>
 EOF
@@ -105,14 +108,16 @@ else
     v domuuid strix-proof | cmp - /var/lib/libvirt/fixture-uuid
     sha256sum -c /var/lib/libvirt/fixture-hashes
 fi
-: >"$base.serial"
+# The guest's log goes through virtlogd. An old log must never pass the
+# second boot check. Keep it outside the sVirt disk image directory.
+rm -f -- "$serial"
 v start strix-proof
 for _ in {1..100}; do
-    if grep -aqF STRIX-PROOF-LINUX-PID-1 "$base.serial"; then break; fi
+    if [[ -e $serial ]] && grep -aqF STRIX-PROOF-LINUX-PID-1 "$serial"; then break; fi
     sleep 1
 done
-grep -aF STRIX-PROOF-LINUX-PID-1 "$base.serial" || { tail -40 "$base.serial"; exit 1; }
-grep -aF "Linux version $(uname -r)" "$base.serial"
+grep -aF STRIX-PROOF-LINUX-PID-1 "$serial" || { tail -40 "$serial"; tail -20 /var/log/libvirt/qemu/strix-proof.log; exit 1; }
+grep -aF "Linux version $(uname -r)" "$serial"
 v domstate strix-proof | grep -Fx running
 v domblklist strix-proof
 v domiflist strix-proof

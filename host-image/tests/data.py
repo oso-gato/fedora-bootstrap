@@ -48,6 +48,17 @@ with TemporaryDirectory() as directory:
     check("duplicate serial", [disk,dict(disk,path="/dev/nvme4n1")])
     check("blank", [dict(disk,children=[])])
     check("three partitions", [dict(disk,children=disk["children"][:3])])
+    # The earlier D7 sizes used exactly the same names and UUIDs as A12.
+    # A name/UUID-only installer might silently adopt the wrong layout.
+    legacy=copy.deepcopy(disk)
+    volumes=legacy["children"]
+    for index in (1,2):
+        volumes[index]["size"]=750*2**30
+        for later in volumes[index+1:]:
+            later["start"]-=75*2**21
+    volumes[-1]["size"]+=150*2**30
+    assert volumes[-1]["start"]*512+volumes[-1]["size"]==legacy["size"]-2**20
+    check("unamended 750 GiB layout",[legacy])
     check("foreign UUID clone", [disk,dict(type="disk", path="/dev/sda", uuid=parts[0]["uuid"])])
     for field,bad in (("serial","OTHER_DRIVE"),("size",2000000000000),("pttype","dos"),("ro",True),
                       ("rm",True),("log-sec",4096),("path","/dev/sda")):

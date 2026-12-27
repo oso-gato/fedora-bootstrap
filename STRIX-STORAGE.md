@@ -35,7 +35,9 @@ disk**, including its previous deployments.
 | 4 · root | 8 GiB in the disk image | XFS, expands into the remaining space on first boot |
 
 The [later Strix data specification](https://github.com/oso-gato/strix-ms-s1-bootc/blob/24831158ae369bcf06456dffa63a6a715415a573/REQUIREMENTS.md#r9--storage-layout)
-has four XFS partitions. Keep these sizes on a matching drive. Moving
+has four XFS partitions. Amendment A12 raised both 750 GiB allocations
+in the initial decision D7 to 825 GiB. The [actual installer](https://github.com/oso-gato/strix-ms-s1-bootc/blob/24831158ae369bcf06456dffa63a6a715415a573/installer/kickstart.ks.tpl)
+uses the revised sizes. Keep these sizes on a matching drive. Moving
 space between existing XFS partitions would require a migration.
 
 | 4 TB partition and GPT name | XFS label | Size | Mounted by `--reuse-data` |
@@ -45,6 +47,13 @@ space between existing XFS partitions would require a migration.
 | 3 · `strix-vm` | `strix-vm` | 825 GiB | `/var/lib/libvirt` including images, UEFI variables and virtual TPM state |
 | 4 · `strix-log` | `strix-log` | remainder, about 75 GiB | `/var/log` |
 
+**Where data actually goes** · With these mounts, the host's rootless
+`codex-box` and the normal rootless Fedora Dev container use the home
+partition. Only system Podman uses the 825 GiB container partition by
+default. Keep the VM allocation for system guests. Keep logs for
+troubleshooting across reinstalls. If space becomes tight, measure
+actual usage before migrating data between volumes.
+
 The [earlier CoreOS specification](https://github.com/oso-gato/noir-strix-halo-fcos/blob/19e29e93003407ea5bbb31b9eff212791e89f292/noir.bu#L139-L207)
 has three XFS volumes. They are `noir-home` at 2,500 GiB,
 `noir-containers` (filesystem label `noir-ctr`) at 1,000 GiB and
@@ -52,7 +61,8 @@ has three XFS volumes. They are `noir-home` at 2,500 GiB,
 partition. Bootstrap does not shrink, format, convert or silently mount
 this layout. If this is the disk in the machine, preserve it and plan a
 separate verified copy and restore. The same stop applies to a blank
-or unfamiliar drive when requesting reuse.
+or unfamiliar drive when requesting reuse. An earlier 750 GiB layout
+also fails the size check, even if its labels and UUIDs match.
 
 ## Choose a reset
 
@@ -74,6 +84,15 @@ custom networks, subuid/subgid mappings and files outside these mounts.
 Back up any such dependencies separately. A disk surviving a reset
 provides no protection against failure of that disk.
 
+On a previous Strix installation check `sudo findmnt /etc/libvirt`.
+The [old mount](https://github.com/oso-gato/strix-ms-s1-bootc/blob/24831158ae369bcf06456dffa63a6a715415a573/sysroot/usr/lib/systemd/system/etc-libvirt.mount)
+should have kept all of `/etc/libvirt` on the VM drive. If definitions
+only exist on the system SSD, a full reinstall will erase them. Export
+those definitions before continuing. Record the output of
+`sudo virsh -c qemu:///system domblklist NAME --details` per guest.
+Check for host USB devices, virtual GPU acceleration and custom firmware
+paths. Those guests may need changes before they can start on this image.
+
 After a signed release is available, follow [the USB steps](STRIX.md).
 Add `--lacp` only with matching switch configuration.
 
@@ -93,8 +112,9 @@ python3 -B coreos/strix_usb.py --inventory OWNER/REPOSITORY --reuse-data --flash
    volumes required for normal boot. If verification fails after the
    reset, inspect the disk from verified live media. Do not start a
    second set of workloads in empty directories on the system drive.
-3. On installed boots the mounts are **read/write**. Only the selected
-   SSH key is used for login. An old home can contain executable startup
+3. On installed boots the mounts are **read/write**. SSH reads the selected
+   key from `/etc/ssh/authorized_keys.d/core`. Adding a key under a retained
+   home does not grant access. An old home can contain executable startup
    files, credentials and services. VM definitions can start code as
    well. Use reuse mode only with trusted, reviewed data. The serial and
    filesystem checks detect mistakes and cannot establish that trust.

@@ -132,9 +132,12 @@ drives. It exercises the automatic install prompt, boots the installed
 NVMe with the USB removed and verifies the second disk was preserved.
 The [reuse rehearsal](ci/metal-reuse) separately uses a synthetic XFS
 data drive, a second installer profile and two pristine system disks.
-It checks VM state and login keys across an OS reset. A separate
-[network check](ci/guest-strix-net) exercises a virtual LACP switch.
-The same installed bytes are then used for agent and recovery tests.
+It checks Linux guest startup, VM state, system and rootless Podman
+volumes, login keys and rejection of a disk clone with a different
+identity. The [network check](ci/guest-strix-net) exercises a virtual
+LACP switch and DHCP fallback. The [radio check](ci/guest-strix-radio)
+tests kernel module loading and services without a physical radio.
+The system-only install is then used for agent and recovery tests.
 The private setup belongs only on the operator's computer. Test keys
 never enter a release archive.
 

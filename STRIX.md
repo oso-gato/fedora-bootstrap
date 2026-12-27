@@ -192,9 +192,10 @@ profile for each recorded 10 GbE port. LACP negotiates with a switch.
 It can distribute separate flows across links. A single flow normally
 uses one link.
 
-For an **existing Bootstrap installation**, check the actual ports with
-`strix-network status`. From a local or out-of-band console choose **one**
-command, substituting the same two interface names in the same order.
+On **Strix installed by this version of Bootstrap**, check the actual ports
+with `sudo /usr/local/bin/strix-network status`. Older installs lack this
+helper. From a local or out-of-band console choose **one** command,
+substituting the same two interface names in the same order.
 
 | Desired next boot | Command |
 |---|---|
@@ -206,9 +207,11 @@ It checks that profiles it replaces still match Bootstrap's templates.
 There is no live reload or automatic reboot. Stop workloads cleanly,
 match the switch ports to the selected mode, then reboot from the
 console. Do not do this through your only remote network path.
-Recheck `strix-network status`. For LACP look for the same aggregator
-on both ports with two active links. Editing an ISO has no effect on
-a running installation.
+Recheck `sudo /usr/local/bin/strix-network status`. For LACP look for the
+same aggregator on both ports with two active links. The DHCP setting
+leaves Bootstrap's second port profile inactive. If you added other
+profiles they can still activate. Check `nmcli connection show`.
+Editing an ISO has no effect on a running installation.
 
 ### Routing and virtual machines
 
@@ -244,9 +247,12 @@ sudo virsh -c qemu:///system pool-list --all
 
 Use `/var/lib/libvirt/images` for persistent system VM disks with
 `--reuse-data`. Verify the [mounts](STRIX-STORAGE.md#verify-before-resuming-workloads)
-before creating a VM. The standard profile keeps the host GPU shared.
-No exclusive graphics passthrough, USB redirection or accelerated guest
-3D configuration is implied.
+before creating a VM. The older [Strix package list](https://github.com/oso-gato/strix-ms-s1-bootc/blob/24831158ae369bcf06456dffa63a6a715415a573/Containerfile)
+included host USB attachment, USB redirection and VirGL for accelerated
+guest graphics. They are outside the current server VM profile. The GPU
+stays available to the host. Guest networking uses private NAT by default.
+The VM storage driver manages file-backed guest disks without the separate
+Cockpit Storage plugin, which manages host disks.
 
 ## Use the same Dev workflow on either machine
 
