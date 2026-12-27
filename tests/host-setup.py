@@ -16,7 +16,7 @@ with TemporaryDirectory() as directory:
     joined = lab / "var/lib/vps-tailnet-joined"
     guided = lab / "etc/codex-host/auto-stage"
     native = lab / "usr/libexec/fedora-vps-image"
-    noir = native.with_name("fedora-noir-image")
+    strix = native.with_name("fedora-strix-image")
     for d in ("bin", "home", "run", "etc/codex-host", "var/lib/codex-coreos", "usr/local/bin", "usr/local/libexec", "usr/libexec"):
         (lab / d).mkdir(parents=True, exist_ok=True)
     (lab / "run/ostree-booted").touch()
@@ -88,7 +88,7 @@ esac
         deployment = {"spec": {"bootOrder": "rollback" if case == "rollback" else "default"},
                       "status": {"booted": {"image": {"image": {"image": "quay.io/fedora/fedora-coreos:stable"}}}}}
         if case != "missing":
-            repo = "noir" if case == "foreign" else "vps"
+            repo = "strix" if case == "foreign" else "vps"
             target = f"ghcr.io/oso-gato/fedora-host-images/{repo}@{digest}"
             deployment["status"]["staged"] = {"image": {"image": {"image": target}, "imageDigest": digest}}
         (lab / "deployment").write_text(json.dumps(deployment))
@@ -107,9 +107,9 @@ esac
     assert "init-host" in calls and "device-auth" not in calls and marker.exists()
     assert "codex-box" not in run("quiet")
     native.unlink()
-    noir.symlink_to(fixture)
+    strix.symlink_to(fixture)
     marker.unlink()
     (lab / "logged-in").unlink()
     ready.unlink()
-    calls = run("noir")
+    calls = run("strix")
     assert "init-host" in calls and "device-auth" in calls and "vps-image bootstrap" not in calls and marker.exists()

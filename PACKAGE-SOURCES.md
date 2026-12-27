@@ -18,7 +18,7 @@ Host package installation and rpm-ostree layering are excluded.
 Fedora 44 remains the supported, independent user space for both
 agents and the outer Dev container.
 
-The [shared VPS and Noir image build](host-image/vps/install-cockpit) verifies Fedora's
+The [shared VPS and Strix image build](host-image/vps/install-cockpit) verifies Fedora's
 signed CoreOS Stable manifest and keeps every installed base RPM at its
 original version. New Cockpit and Tailscale packages come from signed
 Fedora repositories. For the SELinux page only, the build can retrieve
@@ -28,8 +28,8 @@ is scoped to that RPM and the build removes its temporary trust. A failed
 query, incompatible transaction or invalid signature blocks publication.
 There is no downloaded-binary fallback for host services.
 
-[Noir](NOIR.md) uses the same signed kernel and in-tree modules. The
-[hardware build](host-image/noir/install-hardware) accepts the matching
+[Strix](STRIX.md) uses the same signed kernel and in-tree modules. The
+[hardware build](host-image/strix/install-hardware) accepts the matching
 Fedora NetworkManager Wi-Fi plugin and MediaTek firmware, with a narrow
 updates-archive lookup limited to those two packages. BlueZ, the wireless
 regulatory database and WPA supplicant come from Fedora. If an addition

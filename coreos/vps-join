@@ -14,7 +14,7 @@ flock -n 9 || fail 'Another terminal is already setting up Tailscale.'
 [[ ${1:-} != --auto || ! -e $done_file ]] || exit 0
 
 echo 'Starting Tailscale. Ctrl+C returns to the shell.'
-if [[ -x /usr/libexec/fedora-vps-vpn || -f /usr/share/fedora-noir/sequence ]]; then
+if [[ -x /usr/libexec/fedora-vps-vpn || -f /usr/share/fedora-strix/sequence ]]; then
     systemctl start tailscaled.service
     cli=(/usr/bin/tailscale)
     input=("${cli[@]}")
@@ -51,7 +51,7 @@ address=$("${cli[@]}" status --json | jq -er '
 # A one-time completion flag survives the image switch and subsequent rollbacks.
 # Manual re-enrollment remains available even after a deliberate logout.
 touch "$done_file"
-if [[ -x /usr/libexec/fedora-vps-vpn || -f /usr/share/fedora-noir/sequence ]]; then
+if [[ -x /usr/libexec/fedora-vps-vpn || -f /usr/share/fedora-strix/sequence ]]; then
     printf 'Tailscale is connected. After setup, check private access with ssh core@%s\n' "$address"
 else
     printf 'Tailscale is connected. Your private login is ssh core@%s\n' "$address"

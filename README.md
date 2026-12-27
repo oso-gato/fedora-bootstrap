@@ -22,9 +22,9 @@ identify the exact test images.
 | **Fedora CoreOS Stable** | [Boot the installer in memory](#install-fedora-coreos) | A separate, confirmed whole-disk install replaces it |
 | Mutable Fedora Cloud | [Keep Fedora Cloud](#keep-fedora-cloud) | Setup installs host packages and repairs SELinux in place |
 
-For the **Minisforum MS-S1 MAX**, use the [Noir installation guide](NOIR.md).
+For the **Minisforum MS-S1 MAX**, use the [Strix installation guide](STRIX.md).
 It boots a separate CoreOS image with the Strix Halo hardware support.
-Never use this Cloud disk installer on Noir.
+Never use this Cloud disk installer on Strix.
 
 Both provide a host **codex-box** in rootless Distrobox, the Dev validation
 service, resumable conversations and daily agent refresh. After Bootstrap,

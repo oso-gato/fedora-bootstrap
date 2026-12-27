@@ -7,7 +7,7 @@ set -Eeuo pipefail
 [[ -f ${VPS_RAW_ARCHIVE:-} && ${TESTED_MANIFEST:-} =~ ^sha256:[0-9a-f]{64}$ ]]
 [[ "sha256:$(skopeo inspect --raw "oci-archive:$VPS_RAW_ARCHIVE" | sha256sum | cut -d' ' -f1)" == "$TESTED_MANIFEST" ]]
 profile=${HOST_PROFILE:-vps}
-[[ $profile == @(vps|noir) ]]
+[[ $profile == @(vps|strix) ]]
 skopeo inspect --config "oci-archive:$VPS_RAW_ARCHIVE" |
     jq -e --arg p "$profile" '.architecture=="amd64" and .config.Labels["io.oso-gato.profile"]==$p'
 umask 077
@@ -120,9 +120,9 @@ qemu-img resize -q -f raw blank.raw 200000000000
 ssh-keygen -q -t ed25519 -N '' -f key -C test-only
 config=native
 host=raw-vps
-if [[ $profile == noir ]]; then
-    config=noir
-    host=noir
+if [[ $profile == strix ]]; then
+    config=strix
+    host=strix
 fi
 python3 -B "$ci/guest-ignition.py" "$config"
 validate_ignition native.ign
@@ -131,8 +131,8 @@ drive=(-drive 'file=blank.raw,format=raw,discard=unmap,if=none,id=vps' -device '
 # The agent's first boot needs the official Fedora and upstream downloads.
 # Disable outbound access again before starting the isolated test tailnet.
 first=(-fw_cfg "name=opt/com.coreos/config,file=native.ign")
-if [[ $profile == noir ]]; then
-    if [[ ${NOIR_INSTALL_TRIAL:-} == 1 ]]; then
+if [[ $profile == strix ]]; then
+    if [[ ${STRIX_INSTALL_TRIAL:-} == 1 ]]; then
         # shellcheck disable=SC1091
         source "$ci/metal-install"
     else
@@ -157,12 +157,12 @@ for _ in {1..90}; do [[ -e /boot/ignition.firstboot ]] || break; sleep 1; done
 [[ ! -e /var/lib/fedora-vps-vpn.imported && ! -e /usr/local/bin/tailscale ]]
 # Fedora 42+ maps sbin into bin. Compare the resolved executable.
 [[ $(realpath -e "$(command -v tailscale)") == /usr/bin/tailscale ]]
-if [[ $2 == noir ]]; then
-    [[ -d /sys/firmware/efi && -x /usr/libexec/fedora-noir-image && ! -e /usr/local/bin/vps-image ]]
+if [[ $2 == strix ]]; then
+    [[ -d /sys/firmware/efi && -x /usr/libexec/fedora-strix-image && ! -e /usr/local/bin/vps-image ]]
     [[ ! -e /etc/NetworkManager/system-connections/vps.nmconnection && ! -e /usr/libexec/fedora-vps-vpn ]]
     grep -Fqw ignition.platform.id=metal /proc/cmdline
-    noir-check --image
-    if noir-check; then echo 'VM must not pass physical checks'; exit 1; fi
+    strix-check --image
+    if strix-check; then echo 'VM must not pass physical checks'; exit 1; fi
     echo 'PASS UEFI metal startup and offline driver checks. Physical checks rejected the virtual hardware.'
 else
     test -x /usr/local/bin/vps-image
@@ -227,7 +227,7 @@ echo 'PASS native.ign files, rootless codex-box, validation service, daily refre
 } </dev/null
 AGENT
 grep -Fxq 'PASS native.ign files, rootless codex-box, validation service, daily refresh and no stock VPN volume' agent-check.log
-if [[ $profile == noir ]]; then
+if [[ $profile == strix ]]; then
     ssh_lab 'bash -s' < "$repo/tests/coreos-host.sh"
 fi
 ssh_lab bash -seu < "$ci/check-tools"
@@ -275,7 +275,7 @@ fi
 source "$ci/test-tailnet"
 start_tailnet
 private_login fresh
-if [[ $profile == noir && ${VPS_TEST_HANDOFF:-} == 1 ]]; then
+if [[ $profile == strix && ${VPS_TEST_HANDOFF:-} == 1 ]]; then
     prepare_handoff
 fi
 shutdown_vm
@@ -287,14 +287,14 @@ private_login persisted
 ssh_lab 'test "$(cat /sys/block/vda/serial)" = FCOS_CI_ONLY && test ! -f /boot/ignition.firstboot && ! grep -Fqw ignition.firstboot /proc/cmdline'
 [[ $(ssh_lab /usr/local/bin/codex-box image) == "$first_agent" ]]
 echo 'PASS second cold boot without Ignition input, existing keys and native private SSH'
-if [[ $profile == noir && ${VPS_TEST_HANDOFF:-} == 1 ]]; then
+if [[ $profile == strix && ${VPS_TEST_HANDOFF:-} == 1 ]]; then
     ssh_lab 'bash handoff/check-handoff run' </dev/null
 fi
 [[ ! -e browser-failed && ! -e dev-failed ]] || exit 1
 
-if [[ $profile == noir && -n ${NOIR_RAW_OUTPUT:-} ]]; then
-    [[ ! -e $NOIR_RAW_OUTPUT ]]
-    mkdir -m700 "$NOIR_RAW_OUTPUT"
-    mv raw.zst "$NOIR_RAW_OUTPUT/noir.raw.zst"
-    ( cd "$NOIR_RAW_OUTPUT" && sha256sum noir.raw.zst | tee SHA256SUMS )
+if [[ $profile == strix && -n ${STRIX_RAW_OUTPUT:-} ]]; then
+    [[ ! -e $STRIX_RAW_OUTPUT ]]
+    mkdir -m700 "$STRIX_RAW_OUTPUT"
+    mv raw.zst "$STRIX_RAW_OUTPUT/strix.raw.zst"
+    ( cd "$STRIX_RAW_OUTPUT" && sha256sum strix.raw.zst | tee SHA256SUMS )
 fi

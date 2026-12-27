@@ -2,7 +2,7 @@
 # This stage verifies the filesystem with no network, writable OS, or host bus.
 # Service activation and PAM login run on the booted OS in ci/boot-vps.
 set -euo pipefail
-[[ $# == 2 && $1 == localhost/oso-gato/@(vps|noir):test && $2 =~ ^[1-9][0-9]{0,14}$ ]]
+[[ $# == 2 && $1 == localhost/oso-gato/@(vps|strix):test && $2 =~ ^[1-9][0-9]{0,14}$ ]]
 profile=${1##*/}
 timeout 120 podman run --rm -i --pull=never --read-only --network=none --cap-drop=all \
     "$1" bash -seu -- "$2" "${profile%:test}" <<'CHECK'

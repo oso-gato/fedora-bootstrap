@@ -28,10 +28,10 @@ case $origin in
         cli=/usr/local/bin/tailscale
         login='sudo tailscale join'
         echo "PASS $PRETTY_NAME, Enforcing, stock deployment, Zincati" ;;
-    ghcr.io/oso-gato/fedora-host-images/vps@sha256:*|ghcr.io/oso-gato/fedora-host-images/noir@sha256:*)
+    ghcr.io/oso-gato/fedora-host-images/vps@sha256:*|ghcr.io/oso-gato/fedora-host-images/strix@sha256:*)
         profile=${origin%@*}
         profile=${profile##*/}
-        if [[ $profile == noir ]]; then noir-check --image; fi
+        if [[ $profile == strix ]]; then strix-check --image; fi
         [[ $origin =~ @sha256:[a-f0-9]{64}$ && -s /usr/share/fedora-$profile/sequence ]] ||
             fail 'Missing host release identity.'
         [[ $(systemctl is-enabled zincati.service) == masked &&

@@ -20,7 +20,7 @@ finish_setup() {
         sudo -n /usr/local/bin/vps-join --auto
         [[ -e /var/lib/vps-tailnet-joined ]] || exit 0
     fi
-    if [[ ! -x /usr/libexec/fedora-vps-image && ! -x /usr/libexec/fedora-noir-image ]]; then
+    if [[ ! -x /usr/libexec/fedora-vps-image && ! -x /usr/libexec/fedora-strix-image ]]; then
         # Joining alone proves no operator can get back in. The switch requires a
         # real, active SSH connection to this node over its own Tailscale interface.
         [[ -e /etc/codex-host/auto-stage ]] || exit 0

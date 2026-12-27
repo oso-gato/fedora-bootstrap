@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-[[ $# == 2 && $1 == @(vps|noir) && $2 =~ ^[1-9][0-9]{0,14}$ ]]
+[[ $# == 2 && $1 == @(vps|strix) && $2 =~ ^[1-9][0-9]{0,14}$ ]]
 [[ $GITHUB_REPOSITORY == oso-gato/fedora-bootstrap && $GITHUB_REF == refs/heads/main ]]
 [[ $GITHUB_EVENT_NAME == @(push|schedule|workflow_dispatch) ]]
 profile=$1 sequence=$2

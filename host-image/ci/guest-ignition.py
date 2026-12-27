@@ -27,9 +27,9 @@ method=auto
 method=auto
 """
 key = Path("key.pub").read_text().strip()
-if sys.argv[1:] in (["native"], ["noir"]):
-    if sys.argv[1] == "noir":
-        script = Path(__file__).resolve().parents[2] / "coreos/noir.py"
+if sys.argv[1:] in (["native"], ["strix"]):
+    if sys.argv[1] == "strix":
+        script = Path(__file__).resolve().parents[2] / "coreos/strix.py"
         subprocess.run([sys.executable, "-B", script, "--public-key", "key.pub", "--output", "native.ign"], check=True)
         data = Path("native.ign").read_bytes()
         guest = json.loads(data)

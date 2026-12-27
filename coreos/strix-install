@@ -1,12 +1,12 @@
 #!/usr/bin/bash
 # Run from Fedora CoreOS live USB with the three signed release files and
-# personal noir.ign in the working directory. Never choose a disk by order.
+# personal strix.ign in the working directory. Never choose a disk by order.
 set -euo pipefail
 export PATH=/usr/bin:/usr/sbin
 umask 077
 fail() { echo "$*" >&2; exit 1; }
 [[ $# == 1 && $1 =~ ^/dev/disk/by-id/nvme-[[:alnum:]_.:-]+$ && -L $1 ]] ||
-    fail 'Use sudo bash coreos/noir-install /dev/disk/by-id/nvme-<whole-system-drive>.'
+    fail 'Use sudo bash coreos/strix-install /dev/disk/by-id/nvme-<whole-system-drive>.'
 [[ $EUID == 0 && -t 0 && -t 1 && -e /run/ostree-live && -d /sys/firmware/efi &&
    $(getenforce) == Enforcing && $(uname -m) == x86_64 ]] || fail 'Use the enforcing x86-64 CoreOS live USB in UEFI mode.'
 # shellcheck disable=SC1091
@@ -28,16 +28,16 @@ check_disk() {
         fail 'The disk is in use, read-only, unsupported or has changed. Inspect lsblk.'
 }
 check_disk
-tmp=$(mktemp -d /var/tmp/noir.XXXXXXXX)
+tmp=$(mktemp -d /var/tmp/strix.XXXXXXXX)
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir "$tmp/config"
-for input in noir.raw.zst SHA256SUMS SHA256SUMS.sigstore.json noir.ign; do
+for input in strix.raw.zst SHA256SUMS SHA256SUMS.sigstore.json strix.ign; do
     [[ -s $input && -f $input && ! -L $input ]] || fail "Missing or redirected input $input"
 done
 # Take a private copy first. The installer must consume exactly the bytes
 # checked here, even if the removable source volume changes.
-cp --reflink=auto noir.raw.zst "$tmp/"
-cp SHA256SUMS SHA256SUMS.sigstore.json noir.ign "$tmp/config/"
+cp --reflink=auto strix.raw.zst "$tmp/"
+cp SHA256SUMS SHA256SUMS.sigstore.json strix.ign "$tmp/config/"
 cd "$tmp"
 validator=quay.io/coreos/ignition-validate@sha256:3b21a2271b4cfe295bc5fea25f61ab732d0578654863971013fb47a528ca836a
 workflow=https://github.com/oso-gato/fedora-bootstrap/.github/workflows/images.yml@refs/heads/main
@@ -49,26 +49,26 @@ tool=(podman run --rm --pull=missing --read-only --cap-drop=all --security-opt=n
       --tmpfs "/tmp:rw,nosuid,nodev,noexec,size=128m" --env HOME=/tmp -v "$tmp/config:/input:ro,Z")
 "${tool[@]}" "$verifier" verify-blob --bundle /input/SHA256SUMS.sigstore.json \
     --certificate-identity "$workflow" --certificate-oidc-issuer https://token.actions.githubusercontent.com /input/SHA256SUMS
-[[ $(wc -l <config/SHA256SUMS) == 1 && $(cat config/SHA256SUMS) =~ ^[0-9a-f]{64}'  noir.raw.zst'$ ]] ||
-    fail 'Expected the signed checksum of one Noir image.'
+[[ $(wc -l <config/SHA256SUMS) == 1 && $(cat config/SHA256SUMS) =~ ^[0-9a-f]{64}'  strix.raw.zst'$ ]] ||
+    fail 'Expected the signed checksum of one Strix image.'
 sha256sum --check --strict config/SHA256SUMS
-"${tool[@]}" --network=none "$validator" /input/noir.ign
+"${tool[@]}" --network=none "$validator" /input/strix.ign
 jq -e '
    (.storage|keys)==["files"] and
    (.passwd.users|length)==1 and .passwd.users[0].name=="core" and
    (.passwd.users[0].sshAuthorizedKeys|length)==1 and
-   any(.storage.files[]; .path=="/etc/hostname" and .contents.source=="data:;base64,bm9pcgo=") and
+   any(.storage.files[]; .path=="/etc/hostname" and .contents.source=="data:;base64,c3RyaXgK") and
    any(.storage.files[]; .path=="/var/usrlocal/bin/host-setup") and
-   any(.systemd.units[]; .name=="codex-firstboot.service" and .enabled)' config/noir.ign >/dev/null ||
-    fail 'Expected per-machine Ignition generated with coreos/noir.py.'
-jq -er '.passwd.users[0].sshAuthorizedKeys[0]' config/noir.ign | ssh-keygen -lf - -E sha256
+   any(.systemd.units[]; .name=="codex-firstboot.service" and .enabled)' config/strix.ign >/dev/null ||
+    fail 'Expected per-machine Ignition generated with coreos/strix.py.'
+jq -er '.passwd.users[0].sshAuthorizedKeys[0]' config/strix.ign | ssh-keygen -lf - -E sha256
 lsblk -o NAME,MODEL,SERIAL,SIZE,MOUNTPOINTS
 echo 'Check the SSH fingerprint and the system drive. This erases all partitions on the selected drive.'
-read -r -p "Type 'ERASE $serial' to install Noir on $disk: " approval
+read -r -p "Type 'ERASE $serial' to install Strix on $disk: " approval
 [[ $approval == "ERASE $serial" ]] || fail 'Cancelled before writing.'
 check_disk
 # CoreOS Installer's built-in detached .sig check expects a Fedora GPG
 # signature. This custom RAW has already passed the project Cosign check.
-coreos-installer install --image-file "$tmp/noir.raw.zst" --insecure \
-    --ignition-file "$tmp/config/noir.ign" "$disk"
-echo 'Noir installed. Remove the USB media, boot the system drive and SSH as core.'
+coreos-installer install --image-file "$tmp/strix.raw.zst" --insecure \
+    --ignition-file "$tmp/config/strix.ign" "$disk"
+echo 'Strix installed. Remove the USB media, boot the system drive and SSH as core.'

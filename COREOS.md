@@ -183,7 +183,7 @@ on the disposable Cloud template and inside isolated image builds.
   SELinux and OSTree. In Cockpit, enable **Administrative access** to
   inspect deployments on the Software updates page. Use the signed image
   updater to select a release. Storage, session recording, VM management,
-  and the extra Noir wireless packages are excluded. Both images keep
+  and the extra Strix wireless packages are excluded. Both images keep
   the standard Fedora kernel and modules.
 - [Tailscale supports a kernel tunnel in a container](https://github.com/tailscale/tailscale/blob/ae1087cf61604eb266c60bb522fa688a9b90e78e/cmd/containerboot/main.go#L46-L50).
   The stock Quadlet needs host networking and permission to change routes.

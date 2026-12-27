@@ -1,5 +1,5 @@
 [Unit]
-Description=Check for verified Fedora Noir images each day
+Description=Check for verified Fedora Strix images each day
 
 [Timer]
 OnCalendar=daily

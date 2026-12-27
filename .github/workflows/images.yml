@@ -42,7 +42,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [vps, noir]
+        profile: [vps, strix]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -54,13 +54,13 @@ jobs:
       - run: sudo ci/build "${{ matrix.profile }}" "$GITHUB_RUN_NUMBER" "$GITHUB_SHA"
       - if: matrix.profile == 'vps'
         run: ci/boot-vps localhost/oso-gato/vps:test
-      - name: Boot Noir and run first-boot checks
-        if: matrix.profile == 'noir'
+      - name: Boot Strix and run first-boot checks
+        if: matrix.profile == 'strix'
         env:
           VPS_CI_ENVIRONMENT: ${{ runner.environment }}
-          VPS_RAW_ARCHIVE: ${{ runner.temp }}/fedora-noir.oci.tar
+          VPS_RAW_ARCHIVE: ${{ runner.temp }}/fedora-strix.oci.tar
           VPS_TESTCONTROL: ${{ runner.temp }}/testnet/testcontrol
-        run: ci/test-noir
+        run: ci/test-strix
   release:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'oso-gato/fedora-bootstrap'
     needs: test
@@ -73,7 +73,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        profile: [vps, noir]
+        profile: [vps, strix]
     concurrency:
       group: release-${{ matrix.profile }}
       cancel-in-progress: false
@@ -93,18 +93,18 @@ jobs:
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: v3.1.6
-      - name: Test the exact Noir image with metal Ignition and UEFI
-        if: matrix.profile == 'noir'
+      - name: Test the exact Strix image with metal Ignition and UEFI
+        if: matrix.profile == 'strix'
         env:
           VPS_CI_ENVIRONMENT: ${{ runner.environment }}
-          VPS_RAW_ARCHIVE: ${{ runner.temp }}/fedora-noir.oci.tar
+          VPS_RAW_ARCHIVE: ${{ runner.temp }}/fedora-strix.oci.tar
           VPS_TESTCONTROL: ${{ runner.temp }}/testnet/testcontrol
-          NOIR_INSTALL_TRIAL: ${{ github.event_name != 'schedule' && '1' || '0' }}
+          STRIX_INSTALL_TRIAL: ${{ github.event_name != 'schedule' && '1' || '0' }}
           VPS_TEST_HANDOFF: "1"
-          NOIR_RAW_OUTPUT: ${{ runner.temp }}/metal
+          STRIX_RAW_OUTPUT: ${{ runner.temp }}/metal
           VPS_TEST_BROWSER: "1"
           VPS_TEST_COMMANDS: "1"
-        run: ci/test-noir
+        run: ci/test-strix
       - name: Verify candidate boot and recovery before signing
         env:
           VPS_TESTCONTROL: ${{ runner.temp }}/testnet/testcontrol
@@ -144,14 +144,14 @@ jobs:
           printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           unset REGISTRY_TOKEN
           ci/publish "$PROFILE" "$SEQUENCE"
-      - name: Sign the RAW checksum only for a published Noir manifest
+      - name: Sign the RAW checksum only for a published Strix manifest
         id: metal
-        if: matrix.profile == 'noir'
+        if: matrix.profile == 'strix'
         env:
-          TESTED_ARCHIVE: ${{ runner.temp }}/fedora-noir.oci.tar
+          TESTED_ARCHIVE: ${{ runner.temp }}/fedora-strix.oci.tar
         run: |
           read -r digest < "$TESTED_ARCHIVE.digest"
-          current=$(skopeo inspect --raw docker://ghcr.io/oso-gato/fedora-host-images/noir:stable | sha256sum | cut -d' ' -f1)
+          current=$(skopeo inspect --raw docker://ghcr.io/oso-gato/fedora-host-images/strix:stable | sha256sum | cut -d' ' -f1)
           if [[ $digest == "sha256:$current" ]]; then
             cd "$RUNNER_TEMP/metal"
             sha256sum -c SHA256SUMS
@@ -164,7 +164,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.metal.outputs.published == 'true'
         with:
-          name: noir-coreos-metal
+          name: strix-coreos-metal
           path: ${{ runner.temp }}/metal/
           if-no-files-found: error
           retention-days: 60

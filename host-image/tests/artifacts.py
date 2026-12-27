@@ -46,7 +46,7 @@ def fixture(name, profile, case):
 
 with TemporaryDirectory() as temp:
     path = Path(temp) / "candidate.zip"
-    for kind in ("vps", "noir"):
+    for kind in ("vps", "strix"):
         for failure in ("valid", "profile", "size", "duplicate", "digest", "revision", "zip"):
             actual = fixture(path, kind, failure)
             record = "sha256:" + sha256(path.read_bytes()).hexdigest()

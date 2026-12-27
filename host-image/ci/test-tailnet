@@ -61,7 +61,7 @@ private_login() {
         if [[ $mode == fresh ]]; then
             # Outbound routing has already been disabled. Use the real login CLI
             # and an inert local credential in place of a personal account.
-            if [[ ${HOST_PROFILE:-} == noir && ${VPS_TEST_HANDOFF:-} == 1 ]]; then seed_handoff; fi
+            if [[ ${HOST_PROFILE:-} == strix && ${VPS_TEST_HANDOFF:-} == 1 ]]; then seed_handoff; fi
             ssh_lab 'test "$(cat /sys/block/vda/serial)" = FCOS_CI_ONLY && printf "%s" offline-fixture | codex-box login --with-api-key'
             python3 -B "$ci/login-probe.py" existing "$port"
             ssh_lab bash -seu <"$ci/check-pair" > pair

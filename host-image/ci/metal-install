@@ -2,28 +2,28 @@
 # Sourced inside boot-raw's private lab. Use an actual signed FCOS live ISO
 # and two sparse NVMe drives. No host drives, loop devices or passthrough.
 # shellcheck disable=SC2154,SC2016
-[[ $profile == noir && $PWD == "$lab" && $VPS_CI_ENVIRONMENT == github-hosted && -f raw.zst ]]
+[[ $profile == strix && $PWD == "$lab" && $VPS_CI_ENVIRONMENT == github-hosted && -f raw.zst ]]
 mkdir -m700 trial
 (
     set -eu
     cd trial
-    ln ../raw.zst noir.raw.zst
-    sha256sum noir.raw.zst >SHA256SUMS
+    ln ../raw.zst strix.raw.zst
+    sha256sum strix.raw.zst >SHA256SUMS
     export COSIGN_PASSWORD
     COSIGN_PASSWORD=$(openssl rand -hex 20)
     cosign generate-key-pair
     cosign sign-blob --yes --key cosign.key --tlog-upload=false --use-signing-config=false --new-bundle-format=false \
         --bundle SHA256SUMS.sigstore.json SHA256SUMS >/dev/null
     rm cosign.key
-    python3 -B "$repo/coreos/noir.py" --public-key ../key.pub --prepare .
-    cmp noir.ign ../native.ign
-    cmp coreos/noir-install "$repo/coreos/noir-install"
-    echo 'PASS the Noir media command prepared the exact tested Ignition and installer'
+    python3 -B "$repo/coreos/strix.py" --public-key ../key.pub --prepare .
+    cmp strix.ign ../native.ign
+    cmp coreos/strix-install "$repo/coreos/strix-install"
+    echo 'PASS the Strix media command prepared the exact tested Ignition and installer'
     # Substitute ONLY the temporary, offline test signing authority in this
     # disposable copy. Never modify the installer in the repository or RAW.
     sed -e 's#--certificate-identity "$workflow" --certificate-oidc-issuer https://token.actions.githubusercontent.com#--key /input/cosign.pub --insecure-ignore-tlog#' \
-        -e '/^cp SHA256SUMS /a cp cosign.pub "$tmp/config/"' coreos/noir-install >noir-install
-    grep -Fq -- '--key /input/cosign.pub' noir-install
+        -e '/^cp SHA256SUMS /a cp cosign.pub "$tmp/config/"' coreos/strix-install >strix-install
+    grep -Fq -- '--key /input/cosign.pub' strix-install
 )
 python3 -B - "$repo" <<'PY'
 from pathlib import Path
@@ -56,22 +56,22 @@ cp /usr/share/OVMF/OVMF_VARS_4M.fd installer-vars.fd
 isolation=off launch 14336 -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
     -drive if=pflash,format=raw,file=installer-vars.fd \
     -drive "file=${iso[0]},media=cdrom,readonly=on,format=raw" -boot order=d \
-    -drive file=data.qcow2,format=qcow2,if=none,id=data -device nvme,drive=data,serial=NOIR_DATA \
-    -drive file=blank.raw,format=raw,if=none,id=system -device nvme,drive=system,serial=NOIR_SYSTEM
+    -drive file=data.qcow2,format=qcow2,if=none,id=data -device nvme,drive=data,serial=STRIX_DATA \
+    -drive file=blank.raw,format=raw,if=none,id=system -device nvme,drive=system,serial=STRIX_SYSTEM
 wait_boot
 ssh_lab 'test "$(hostname)" = installer && test -d /sys/firmware/efi && test -e /run/ostree-live && lsblk -b -o NAME,SERIAL,SIZE'
 tar -cf - trial | ssh_lab 'sudo tar -xf - -C /var/tmp'
-target=$(ssh_lab 'for dev in /dev/disk/by-id/nvme-*NOIR_SYSTEM*; do
+target=$(ssh_lab 'for dev in /dev/disk/by-id/nvme-*STRIX_SYSTEM*; do
     test -L "$dev" || exit 1
-    test "$(lsblk -dno SERIAL "$dev" | xargs)" = NOIR_SYSTEM || exit 1
+    test "$(lsblk -dno SERIAL "$dev" | xargs)" = STRIX_SYSTEM || exit 1
     echo "$dev"; break
 done')
-[[ $target =~ ^/dev/disk/by-id/nvme-[A-Za-z0-9_.-]+NOIR_SYSTEM[0-9_]*$ ]]
-isolated_install="sudo bash -ec 'cd /var/tmp/trial && exec bash noir-install $target'"
-if echo 'ERASE NOIR_DATA' | ssh_lab tty "$isolated_install" >cancel.log 2>&1; then exit 1; fi
+[[ $target =~ ^/dev/disk/by-id/nvme-[A-Za-z0-9_.-]+STRIX_SYSTEM[0-9_]*$ ]]
+isolated_install="sudo bash -ec 'cd /var/tmp/trial && exec bash strix-install $target'"
+if echo 'ERASE STRIX_DATA' | ssh_lab tty "$isolated_install" >cancel.log 2>&1; then exit 1; fi
 grep -Fq 'Cancelled before writing.' cancel.log || { tail -n 18 cancel.log; exit 1; }
 ssh_lab "test \"\$(lsblk -rno TYPE '$target')\" = disk"
-echo 'ERASE NOIR_SYSTEM' | ssh_lab tty "$isolated_install"
+echo 'ERASE STRIX_SYSTEM' | ssh_lab tty "$isolated_install"
 shutdown_vm
 qemu-io -r -f qcow2 -c 'read -P 0x5A 0 1M' data.qcow2
 echo 'PASS live USB installer rejected wrong serial, verified the signed checksum and left the second NVMe data drive intact'

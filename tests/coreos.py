@@ -13,25 +13,25 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "coreos"))
 import plan
 import ignition
-import noir
+import strix
 
 
 class PlanTests(unittest.TestCase):
-    def test_noir_prepare_extracted_release(self):
+    def test_strix_prepare_extracted_release(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
-            stage = d / "Noir media"
+            stage = d / "Strix media"
             stage.mkdir()
             subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(d / "key")], check=True)
-            cmd = [sys.executable, "-B", str(ROOT / "coreos/noir.py"), "--public-key", "key.pub",
+            cmd = [sys.executable, "-B", str(ROOT / "coreos/strix.py"), "--public-key", "key.pub",
                    "--prepare", str(stage)]
-            ign = stage / "noir.ign"
-            script = stage / "coreos" / "noir-install"
+            ign = stage / "strix.ign"
+            script = stage / "coreos" / "strix-install"
             data = b"candidate" * 140000
-            raw = stage / "noir.raw.zst"
+            raw = stage / "strix.raw.zst"
             bundle = stage / "SHA256SUMS.sigstore.json"
             raw.write_bytes(data)
-            (stage / "SHA256SUMS").write_text(f"{hashlib.sha256(data).hexdigest()}  noir.raw.zst\n")
+            (stage / "SHA256SUMS").write_text(f"{hashlib.sha256(data).hexdigest()}  strix.raw.zst\n")
 
             def refused():
                 self.assertNotEqual(subprocess.run(cmd, cwd=d, capture_output=True).returncode, 0)
@@ -50,37 +50,37 @@ class PlanTests(unittest.TestCase):
             (stage / "coreos").unlink()
             subprocess.run(cmd, cwd=d, check=True, capture_output=True)
             self.assertEqual(raw.read_bytes(), data)
-            self.assertEqual(script.read_bytes(), (ROOT / "coreos/noir-install").read_bytes())
+            self.assertEqual(script.read_bytes(), (ROOT / "coreos/strix-install").read_bytes())
             self.assertEqual(0o700, script.stat().st_mode & 0o777)
             self.assertEqual(0o600, ign.stat().st_mode & 0o777)
             key = plan.public_key((d / "key.pub").read_text())
-            self.assertEqual(ign.read_bytes(), ignition.encode(noir.config(key)))
+            self.assertEqual(ign.read_bytes(), ignition.encode(strix.config(key)))
             self.assertNotEqual(subprocess.run(cmd, cwd=d, capture_output=True).returncode, 0)
-            self.assertEqual(ign.read_bytes(), ignition.encode(noir.config(key)))
-            self.assertEqual(script.read_bytes(), (ROOT / "coreos/noir-install").read_bytes())
+            self.assertEqual(ign.read_bytes(), ignition.encode(strix.config(key)))
+            self.assertEqual(script.read_bytes(), (ROOT / "coreos/strix-install").read_bytes())
 
-    def test_noir_keep_local_disks_and_network_out_of_ignition(self):
+    def test_strix_keep_local_disks_and_network_out_of_ignition(self):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
             subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "test-comment",
                             "-f", str(d / "operator")], check=True)
             key = plan.public_key((d / "operator.pub").read_text())
-            cmd = [sys.executable, "-B", str(ROOT / "coreos/noir.py"), "--public-key", "operator.pub"]
-            out = d / "noir.ign"
+            cmd = [sys.executable, "-B", str(ROOT / "coreos/strix.py"), "--public-key", "operator.pub"]
+            out = d / "strix.ign"
             subprocess.run(cmd, cwd=d, check=True, capture_output=True)
             content = out.read_bytes()
             self.assertEqual(0o600, out.stat().st_mode & 0o777)
             self.assertNotEqual(subprocess.run(cmd, cwd=d, capture_output=True).returncode, 0)
             self.assertEqual(content, out.read_bytes())
             cfg = json.loads(content)
-            self.assertEqual(cfg, noir.config(key))
+            self.assertEqual(cfg, strix.config(key))
             self.assertEqual(cfg["passwd"], {"users": [{"name": "core", "sshAuthorizedKeys": [key]}]})
             self.assertEqual(set(cfg["ignition"]), {"version"})
             self.assertEqual(set(cfg["storage"]), {"files"})
             files = {f["path"]: base64.b64decode(f["contents"]["source"].split(",", 1)[1], validate=True)
                      for f in cfg["storage"]["files"]}
             self.assertEqual(len(files), len(cfg["storage"]["files"]))
-            self.assertEqual(files["/etc/hostname"], b"noir\n")
+            self.assertEqual(files["/etc/hostname"], b"strix\n")
             self.assertEqual(files["/var/usrlocal/bin/host-setup"], (ROOT / "coreos/host-setup").read_bytes())
             self.assertEqual(files["/var/usrlocal/bin/codex-box"], (ROOT / "codex-box").read_bytes())
             self.assertTrue(any(u["name"] == "codex-firstboot.service" and u["enabled"]
@@ -90,9 +90,9 @@ class PlanTests(unittest.TestCase):
                                  "auto-stage" in p or "activate-vps" in p for p in files))
             for kwargs in (dict(native=False), dict(native=True, guided=True)):
                 with self.assertRaises(ValueError):
-                    ignition.installed(key, None, "noir", noir=True, **kwargs)
+                    ignition.installed(key, None, "strix", strix=True, **kwargs)
             with self.assertRaises(ValueError):
-                ignition.installed(key, "vps network", "noir", native=True, noir=True)
+                ignition.installed(key, "vps network", "strix", native=True, strix=True)
 
     def setUp(self):
         self.root = {"name": "vda4", "type": "part", "mountpoints": ["/"],

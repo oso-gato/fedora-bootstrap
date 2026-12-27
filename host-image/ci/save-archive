@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Export once. Verify and test the same OCI manifest we will publish.
 set -euo pipefail
-[[ $# == 2 && $1 == @(noir|vps) && ! -e $2 && ! -e $2.digest ]]
+[[ $# == 2 && $1 == @(strix|vps) && ! -e $2 && ! -e $2.digest ]]
 sudo skopeo copy "containers-storage:localhost/oso-gato/$1:test" "oci-archive:$2"
 sudo chown "$(id -u):$(id -g)" "$2"
 skopeo inspect --config "oci-archive:$2" | jq -e --arg p "$1" '.architecture=="amd64" and .os=="linux" and .config.Labels["io.oso-gato.profile"]==$p'

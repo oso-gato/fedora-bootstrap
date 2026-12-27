@@ -1,5 +1,5 @@
 #!/usr/bin/bash
-# Runs only while assembling Noir's bootable container.
+# Runs only while assembling Strix's bootable container.
 set -euo pipefail
 [[ $EUID == 0 && -f /run/install-cockpit && ! -e /run/ostree-booted ]]
 # shellcheck disable=SC1091
@@ -23,8 +23,8 @@ dnf -y --repo=fedora --repo=updates --repo=updates-archive \
 inventory >"$build/after"
 comm -23 "$build/before" "$build/after" >"$build/lost"
 if [[ -s $build/lost ]]; then
-    echo 'Noir would replace tested RPMs. Wait for compatible Fedora packages.' >&2
+    echo 'Strix would replace tested RPMs. Wait for compatible Fedora packages.' >&2
     cat "$build/lost" >&2
     exit 1
 fi
-/usr/bin/noir-check --image
+/usr/bin/strix-check --image

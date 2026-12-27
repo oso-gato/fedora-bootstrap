@@ -6,10 +6,10 @@ export PATH=/usr/bin:/usr/sbin
 profile=vps
 sequence_file=/usr/share/fedora-vps/sequence
 hold=/var/lib/fedora-vps-image.hold
-if [[ -f /usr/share/fedora-noir/sequence ]]; then
-    profile=noir
-    sequence_file=/usr/share/fedora-noir/sequence
-    hold=/var/lib/fedora-noir-image.hold
+if [[ -f /usr/share/fedora-strix/sequence ]]; then
+    profile=strix
+    sequence_file=/usr/share/fedora-strix/sequence
+    hold=/var/lib/fedora-strix-image.hold
 fi
 repository=ghcr.io/oso-gato/fedora-host-images/$profile
 workflow=https://github.com/oso-gato/fedora-bootstrap/.github/workflows/images.yml@refs/heads/main

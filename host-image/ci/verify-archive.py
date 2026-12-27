@@ -63,7 +63,7 @@ def main():
     args.add_argument("zip_digest", help="sha256:… from GitHub's artifact record")
     args.add_argument("manifest", help="sha256:… reported by the boot test")
     args.add_argument("revision", help="The full Git commit used for the build")
-    args.add_argument("--profile", choices=("noir", "vps"), default="vps")
+    args.add_argument("--profile", choices=("strix", "vps"), default="vps")
     opts = args.parse_args()
     require(re.fullmatch("sha256:[a-f0-9]{64}", opts.manifest), "Invalid expected manifest")
     require(re.fullmatch("[a-f0-9]{40}", opts.revision), "Invalid expected revision")
@@ -85,7 +85,7 @@ def main():
             return
     # Keep support for the older VPS inventory format referenced by the
     # historical validation notes.
-    require(opts.profile == "vps", "Unexpected Noir ZIP contents")
+    require(opts.profile == "vps", "Unexpected Strix ZIP contents")
     target = opts.zip.parent / "candidate"
     target.mkdir(mode=0o700)
     names = {"packages.txt", "image.json", "fedora-vps.oci.tar"}

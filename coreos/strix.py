@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare Noir Ignition and optional installation files without selecting any disk."""
+"""Prepare Strix Ignition and optional installation files without selecting any disk."""
 import argparse
 import hashlib
 import json
@@ -14,16 +14,16 @@ from plan import github_key, public_key
 
 
 def config(key):
-    return installed(key, None, "noir", native=True, noir=True)
+    return installed(key, None, "strix", native=True, strix=True)
 
 
 def check_download(folder):
     """Screen an extracted release. The live installer verifies the signing identity."""
     if folder.is_symlink() or not folder.is_dir():
-        raise ValueError("Select the extracted noir-coreos-metal folder")
-    if any(os.path.lexists(folder / name) for name in ("noir.ign", "coreos")):
-        raise ValueError("Use a fresh extraction without an existing noir.ign or coreos folder")
-    image = folder / "noir.raw.zst"
+        raise ValueError("Select the extracted strix-coreos-metal folder")
+    if any(os.path.lexists(folder / name) for name in ("strix.ign", "coreos")):
+        raise ValueError("Use a fresh extraction without an existing strix.ign or coreos folder")
+    image = folder / "strix.raw.zst"
     sums = folder / "SHA256SUMS"
     bundle = folder / "SHA256SUMS.sigstore.json"
     for path, limit in ((bundle, 1024**2), (sums, 256), (image, 4 * 1024**3)):
@@ -36,8 +36,8 @@ def check_download(folder):
     with image.open("rb") as src:
         for chunk in iter(lambda: src.read(1024**2), b""):
             digest.update(chunk)
-    if sums.read_bytes() != f"{digest.hexdigest()}  noir.raw.zst\n".encode():
-        raise ValueError("Noir disk checksum mismatch")
+    if sums.read_bytes() != f"{digest.hexdigest()}  strix.raw.zst\n".encode():
+        raise ValueError("Strix disk checksum mismatch")
     print("Disk checksum matches. The live installer will verify the release signature.")
 
 
@@ -47,15 +47,15 @@ def main():
     group.add_argument("--github", metavar="USER")
     group.add_argument("--public-key", type=Path, metavar="operator.pub")
     target = parser.add_mutually_exclusive_group()
-    target.add_argument("--output", type=Path, help="Ignition only, defaults to noir.ign")
+    target.add_argument("--output", type=Path, help="Ignition only, defaults to strix.ign")
     target.add_argument("--prepare", type=Path, metavar="DIRECTORY",
-                        help="Add Ignition and the installer to an extracted Noir release")
+                        help="Add Ignition and the installer to an extracted Strix release")
     args = parser.parse_args()
     os.umask(0o077)
-    output = args.output or Path("noir.ign")
+    output = args.output or Path("strix.ign")
     if args.prepare:
         check_download(args.prepare)
-        output = args.prepare / "noir.ign"
+        output = args.prepare / "strix.ign"
     if args.github is not None:
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}", args.github) or args.github.endswith("-") or "--" in args.github:
             parser.error("Invalid GitHub username")
@@ -74,8 +74,8 @@ def main():
         key = public_key(args.public_key.read_text())
     data = encode(config(key))
     if args.prepare:
-        installer = args.prepare / "coreos" / "noir-install"
-        script = Path(__file__).resolve().with_name("noir-install").read_bytes()
+        installer = args.prepare / "coreos" / "strix-install"
+        script = Path(__file__).resolve().with_name("strix-install").read_bytes()
         installer.parent.mkdir(mode=0o700)
         with installer.open("xb") as dest:
             dest.write(script)
@@ -91,4 +91,4 @@ if __name__ == "__main__":
     try:
         main()
     except (EOFError, OSError, ValueError, subprocess.CalledProcessError) as exc:
-        sys.exit(f"Cannot prepare Noir. {exc}")
+        sys.exit(f"Cannot prepare Strix. {exc}")

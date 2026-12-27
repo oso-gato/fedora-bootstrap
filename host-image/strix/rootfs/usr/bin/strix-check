@@ -1,11 +1,11 @@
 #!/usr/bin/bash
-# Read-only checks. The build can verify support, only Noir can prove binding.
+# Read-only checks. The build can verify support, only Strix can prove binding.
 set -euo pipefail
 export PATH=/usr/bin:/usr/sbin
-[[ $# == 0 || ( $# == 1 && $1 == --image ) ]] || { echo 'Use noir-check [--image]' >&2; exit 2; }
+[[ $# == 0 || ( $# == 1 && $1 == --image ) ]] || { echo 'Use strix-check [--image]' >&2; exit 2; }
 fail() { echo "FAIL $*" >&2; exit 1; }
 k=$(rpm -q --qf '%{VERSION}-%{RELEASE}.%{ARCH}' kernel-core)
-[[ -s /usr/share/fedora-noir/sequence && -d /usr/lib/modules/$k ]] || fail 'Expected one Noir kernel'
+[[ -s /usr/share/fedora-strix/sequence && -d /usr/lib/modules/$k ]] || fail 'Expected one Strix kernel'
 rpm -q amd-gpu-firmware amd-ucode-firmware linux-firmware mt7xxx-firmware NetworkManager-wifi \
     wpa_supplicant wireless-regdb bluez
 for option in AMD_IOMMU PCI_PRI PCI_PASID BT_HCIBTUSB_MTK; do
@@ -39,7 +39,7 @@ for rev in 10 11; do
 done
 echo 'PASS Realtek, MediaTek, gfx1151 and XDNA firmware in image'
 [[ $# == 0 ]] || exit 0
-[[ $(uname -r) == "$k" && -e /run/ostree-booted && $(getenforce) == Enforcing ]] || fail 'Boot Noir with SELinux enforcing'
+[[ $(uname -r) == "$k" && -e /run/ostree-booted && $(getenforce) == Enforcing ]] || fail 'Boot Strix with SELinux enforcing'
 errors=0
 check() {
     if "$@"; then echo "PASS $*"; else echo "CHECK $*" >&2; errors=$((errors+1)); fi
@@ -63,9 +63,9 @@ check compgen -G '/dev/dri/renderD*'
 check compgen -G '/dev/accel/accel*'
 check compgen -G '/sys/class/bluetooth/hci*'
 check test -c /dev/kvm
-for unit in NetworkManager.service tailscaled.service cockpit.socket fedora-noir-image.timer; do
+for unit in NetworkManager.service tailscaled.service cockpit.socket fedora-strix-image.timer; do
     check systemctl is-active --quiet "$unit"
 done
 check test -f /var/lib/codex-coreos/ready
 (( errors == 0 )) || fail "$errors physical checks need attention. Check UEFI, IOMMU, SVM and the kernel journal."
-echo 'PASS Noir device binding and host services. Link speed and accelerator workloads need separate tests.'
+echo 'PASS Strix device binding and host services. Link speed and accelerator workloads need separate tests.'

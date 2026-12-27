@@ -8,7 +8,7 @@ fail() { echo "$*" >&2; exit 1; }
 if [[ $1 == bootstrap ]]; then
     [[ -f /etc/codex-host/auto-stage && -f /var/lib/vps-tailnet-joined &&
        ! -e /var/lib/codex-coreos/switch-requested && ! -x /usr/libexec/fedora-vps-image &&
-       ! -x /usr/libexec/fedora-noir-image ]] || fail 'Automatic first adoption is unavailable.'
+       ! -x /usr/libexec/fedora-strix-image ]] || fail 'Automatic first adoption is unavailable.'
 fi
 if [[ -x /usr/libexec/fedora-vps-image ]]; then
     [[ $1 != switch ]] || fail 'Already on the VPS image. Use vps-image update.'

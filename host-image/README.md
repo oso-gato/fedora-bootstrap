@@ -1,9 +1,9 @@
 # Fedora Bootstrap host images
 
-The VPS and [Noir](../NOIR.md) images start with **Fedora CoreOS Stable, x86-64**. One signed
+The VPS and [Strix](../STRIX.md) images start with **Fedora CoreOS Stable, x86-64**. One signed
 OS update delivers the kernel, native Tailscale and the Cockpit console.
 The existing Bootstrap installer establishes a working stock recovery
-system on the VPS. Noir boots its own UEFI disk directly. Each profile
+system on the VPS. Strix boots its own UEFI disk directly. Each profile
 has a separate signed channel and cannot adopt the other profile.
 
 | Included on the VPS | How it is delivered |
@@ -16,7 +16,7 @@ has a separate signed channel and cannot adopt the other profile.
 
 Files provides file management. The optional Storage plugin covers disks,
 partitions and filesystems and is excluded. This image also omits Cockpit
-session recording, libvirt and the additional Noir Wi-Fi and Bluetooth
+session recording, libvirt and the additional Strix Wi-Fi and Bluetooth
 packages. Both hosts retain Fedora's standard kernel modules. The stock VPN uses
 a Quadlet. The custom image has one native daemon so private administration
 can work when the container engine needs repair.
@@ -112,28 +112,28 @@ the generic bootc timer to prevent competing updates. Stock continues
 using Zincati. Monitor failed or disabled workflow runs. Until a new
 release passes verification, the prior deployment stays in service.
 
-## Noir on Strix Halo
+## Strix on Strix Halo
 
-The [MS-S1 MAX recipe](noir/install-hardware) uses the same verified
+The [MS-S1 MAX recipe](strix/install-hardware) uses the same verified
 CoreOS input and Cockpit, Tailscale and SSH configuration as the VPS.
 The previous [bootc project](https://github.com/oso-gato/strix-ms-s1-bootc)
 and [FCOS project](https://github.com/oso-gato/noir-strix-halo-fcos)
 remain separate. This workflow does not update their images or branches.
 
-The [Noir lab](ci/test-noir) exports the exact OCI manifest, installs it
+The [Strix lab](ci/test-strix) exports the exact OCI manifest, installs it
 on a blank virtual disk with metal Ignition and compresses it before any
 personal configuration. It boots with UEFI, checks the agent, private
 Tailscale access and recovery of the same conversations across cold boots.
-Push and manual release runs exercise the [live installer](../coreos/noir-install)
+Push and manual release runs exercise the [live installer](../coreos/strix-install)
 with a test-only signing identity and two disposable NVMe drives. The
 daily check uses a copy with an injected test key to reduce downloads.
 Neither test key is in the compressed RAW artifact.
 
-The signed channel is `ghcr.io/oso-gato/fedora-host-images/noir:stable`.
+The signed channel is `ghcr.io/oso-gato/fedora-host-images/strix:stable`.
 The verifier uses the same GitHub workflow identity and requires
-`profile=noir`. A matching published digest allows the workflow to sign
-`SHA256SUMS` and attach `noir-coreos-metal` for 60 days. Keep a verified
+`profile=strix`. A matching published digest allows the workflow to sign
+`SHA256SUMS` and attach `strix-coreos-metal` for 60 days. Keep a verified
 copy of the three release files for recovery. Follow the [installation and
-hardware checks](../NOIR.md) only with those signed files.
+hardware checks](../STRIX.md) only with those signed files.
 
 See [validation and remaining release checks](VALIDATION.md).

@@ -64,7 +64,7 @@ case "$cmd $1" in
         [[ $CASE != new ]] || { echo 'manifest unknown' >&2;exit 1; }
         [[ $CASE != denied ]] || { echo denied >&2;exit 1; }
         profile=$PROFILE; seq=8001; inputs=0
-        [[ $CASE != wrong ]] || profile=strix
+        [[ $CASE != wrong ]] || profile=alien
         [[ $CASE != stale ]] || seq=6001
         [[ $CASE != same* ]] || inputs=$(cat "$STATE/oso-gato-$PROFILE.inputs")
         echo "{\"architecture\":\"amd64\",\"os\":\"linux\",\"config\":{\"Labels\":{\"containers.bootc\":\"1\",\"io.oso-gato.profile\":\"$profile\",\"io.oso-gato.sequence\":\"$seq\",\"io.oso-gato.inputs\":\"$inputs\"}}}"
@@ -98,8 +98,8 @@ esac
         pub = role == "publish"
         target = reference.replace("/vps@", f"/{profile}@")
         program = host
-        if profile == "noir":
-            program = program.replace("/usr/share/fedora-noir/", str(lab)+"/")
+        if profile == "strix":
+            program = program.replace("/usr/share/fedora-strix/", str(lab)+"/")
         cmd = ["bash", "-c", publisher if pub else program, "test"] + ([profile, "9001"] if pub else [role])
         env = dict(STATE=directory, PATH=f"{lab}:/usr/bin:/bin", CASE=case, ROLE=role,
                    PROFILE=profile, IMAGE=image.replace("/vps", f"/{profile}"), TARGET=target, TESTED_ARCHIVE=str(archive), DOCKER_CONFIG=directory, GITHUB_REF="refs/heads/main",
@@ -143,6 +143,6 @@ esac
     for name in ("new", "changed", "same", "same_unsigned", "same_private", "denied", "unsigned", "missing", "corrupt", "changed_remote", "private", "mismatch"):
         run("publish", name, name in ("new", "changed", "same"))
     for name in ("new", "changed", "same", "same_unsigned", "same_private", "unsigned", "missing", "private", "mismatch"):
-        run("publish", name, name in ("new", "changed", "same"), "noir")
+        run("publish", name, name in ("new", "changed", "same"), "strix")
     for name in ("ok", "unsigned", "wrong", "stale", "pending", "rollback"):
-        run("update", name, name in ("ok", "pending", "rollback"), "noir")
+        run("update", name, name in ("ok", "pending", "rollback"), "strix")

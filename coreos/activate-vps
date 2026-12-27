@@ -4,7 +4,7 @@ set -euo pipefail
 export PATH=/usr/bin:/usr/sbin
 [[ $EUID == 0 && $# == 0 && -e /run/ostree-booted && ! -e /run/ostree-live &&
    -e /etc/codex-host/auto-stage && ! -x /usr/libexec/fedora-vps-image &&
-   ! -x /usr/libexec/fedora-noir-image && -f /var/lib/vps-tailnet-joined ]]
+   ! -x /usr/libexec/fedora-strix-image && -f /var/lib/vps-tailnet-joined ]]
 requested=/var/lib/codex-coreos/switch-requested
 [[ ! -e $requested && $(getenforce) == Enforcing ]]
 systemctl start codex-firstboot.service

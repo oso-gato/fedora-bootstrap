@@ -3,7 +3,7 @@
 # created by boot-raw. There is no caller-supplied device or mount point.
 set -Eeuo pipefail
 trap 'echo "Image assembly failed on line $LINENO" >&2' ERR
-[[ $EUID == 0 && $# == 1 && $1 == @(vps|noir) && $(systemd-detect-virt --vm) == kvm && $(getenforce) == Enforcing ]]
+[[ $EUID == 0 && $# == 1 && $1 == @(vps|strix) && $(systemd-detect-virt --vm) == kvm && $(getenforce) == Enforcing ]]
 [[ -e /run/ostree-booted && -e /run/vps-raw-builder && -d /var/tmp/candidate/blobs ]]
 [[ $(cat /sys/block/vda/serial) == FCOS_LAB_BUILDER && $(cat /sys/block/vdb/serial) == FCOS_LAB_BLANK ]]
 [[ $(blockdev --getsize64 /dev/vdb) == 10737418240 && $(blockdev --getss /dev/vdb) == 512 ]]
@@ -34,13 +34,13 @@ mkdir "$target/boot/efi"
 setfiles -F -r "$target" /etc/selinux/targeted/contexts/files/file_contexts "$target/boot"
 mount /dev/vdb2 "$target/boot/efi"
 # Match Fedora's osbuild stage. The local source was verified by digest.
-# The VPS fixture has an isolated origin. Noir is also a metal install
+# The VPS fixture has an isolated origin. Strix is also a metal install
 # artifact, so use its immutable, profile-specific origin and metal Ignition.
 origin=localhost/oso-gato/vps-lab
 platform=qemu
 mitigations=auto,nosmt
-if [[ $1 == noir ]]; then
-    origin=ghcr.io/oso-gato/fedora-host-images/noir
+if [[ $1 == strix ]]; then
+    origin=ghcr.io/oso-gato/fedora-host-images/strix
     platform=metal
     mitigations=auto
 fi

@@ -1,12 +1,12 @@
 [Unit]
-Description=Verify and stage the next signed Noir OS image
+Description=Verify and stage the next signed Strix OS image
 Wants=network-online.target
 After=network-online.target
 ConditionPathExists=/run/ostree-booted
 ConditionPathExists=!/run/ostree-live
-ConditionPathExists=!/var/lib/fedora-noir-image.hold
+ConditionPathExists=!/var/lib/fedora-strix-image.hold
 
 [Service]
 Type=oneshot
-ExecStart=/usr/libexec/fedora-noir-image update
+ExecStart=/usr/libexec/fedora-strix-image update
 TimeoutStartSec=1h

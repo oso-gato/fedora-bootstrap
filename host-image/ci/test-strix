@@ -3,8 +3,8 @@
 set -euo pipefail
 [[ $# == 0 && $EUID != 0 && ${VPS_CI_ENVIRONMENT:-} == github-hosted && -c /dev/kvm ]]
 cd "$(dirname "$(realpath "$0")")"
-./save-archive noir "$VPS_RAW_ARCHIVE"
+./save-archive strix "$VPS_RAW_ARCHIVE"
 read -r TESTED_MANIFEST <"$VPS_RAW_ARCHIVE.digest"
-export HOST_PROFILE=noir TESTED_MANIFEST
+export HOST_PROFILE=strix TESTED_MANIFEST
 ./build-controller "$(dirname "$VPS_TESTCONTROL")"
 exec ./boot-raw
