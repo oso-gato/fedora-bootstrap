@@ -51,3 +51,44 @@ jobs:
           "${repo[@]}" -q repoquery --latest-limit=1 --arch=x86_64,noarch --queryformat='%{name} %{evr}.%{arch} %{repoid}\n' kernel-core linux-firmware NetworkManager NetworkManager-wifi mt7xxx-firmware bluez wireless-regdb wpa_supplicant libvirt-client cockpit-machines cockpit-storaged qemu-kvm-core virt-install swtpm edk2-ovmf libvirt-daemon-config-network libvirt-dbus
           "${repo[@]}" --assumeno install cockpit-machines libvirt-client swtpm edk2-ovmf libvirt-daemon-config-network || :
           CHECK
+
+  usb:
+    if: github.repository == 'oso-gato/fedora-bootstrap' && (contains(github.event.head_commit.message, '[usb]') || contains(github.event.head_commit.message, '[image]'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 48
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Assemble the Strix candidate from the verified Fedora release
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y acl skopeo podman qemu-system-x86 qemu-utils fdisk e2fsprogs ovmf zstd xorriso
+          sequence=$((GITHUB_RUN_NUMBER * 1000 + GITHUB_RUN_ATTEMPT))
+          sudo ci/build strix "$sequence" "$GITHUB_SHA"
+          df -h .
+          sudo podman run --rm --network=none --read-only --cap-drop=all localhost/oso-gato/strix:test bash -ec '
+              for p in NetworkManager-wifi swtpm-tools; do rpm -qR "$p" | grep -E "swtpm|regdb|iwd" || :; done
+              rpm -q dnsmasq virt-install edk2-ovmf swtpm libvirt-daemon-lock || :
+              ls -al /etc/libvirt /etc/libvirt/qemu/networks/ /etc/libvirt/qemu/networks/autostart/ /usr/lib/systemd/system/virt*.socket || :
+              cat /usr/lib/systemd/system/virtqemud.service
+              cat /usr/share/cockpit/machines/manifest.json
+          '
+          python3 -B ci/inspect-strix.py
+      - if: contains(github.event.head_commit.message, '[usb]')
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
+        with:
+          cosign-release: v3.1.6
+      - if: contains(github.event.head_commit.message, '[usb]')
+        name: UEFI USB, synthetic drives, two cold boots and host validation
+        env:
+          VPS_CI_ENVIRONMENT: ${{ runner.environment }}
+          VPS_RAW_ARCHIVE: ${{ runner.temp }}/fedora-strix.oci.tar
+          VPS_TESTCONTROL: ${{ runner.temp }}/testnet/testcontrol
+          STRIX_INSTALL_TRIAL: "1"
+          VPS_TEST_HANDOFF: "1"
+          STRIX_RAW_OUTPUT: ${{ runner.temp }}/metal
+          STRIX_USB_OUTPUT: ${{ runner.temp }}/usb
+          VPS_TEST_BROWSER: "1"
+          VPS_TEST_COMMANDS: "1"
+        run: ci/test-strix

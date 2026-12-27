@@ -15,6 +15,7 @@ case ${0##*/} in
             case ${!#} in
                 NetworkManager) echo NetworkManager-wifi-1.58.1-3.fc45.x86_64 ;;
                 linux-firmware) echo mt7xxx-firmware-20261124-1.fc45.noarch ;;
+                gnutls) echo 3.8.13-3.fc45.x86_64 ;;
                 *) exit 22 ;;
             esac
         else
@@ -47,6 +48,10 @@ for case in ("provided","latest","partial","archive-wifi","archive-all","outage"
         tmp=script.replace("$EUID == 0","1 == 1").replace("/run/install-cockpit",folder+"/fixture")
         tmp=tmp.replace("/run/ostree-booted",folder+"/ostree").replace("/usr/lib/os-release",folder+"/os-release")
         tmp=tmp.replace("/usr/bin/strix-check",folder+"/strix-check")
+        tmp=tmp.replace("/etc/systemd/system",folder+"/etc").replace("/usr/lib/systemd/system",folder+"/units")
+        (lab/"units").mkdir()
+        for unit in ("virtqemud","virtnetworkd","virtstoraged","virtnodedevd","virtlogd"):
+            (lab/"units"/(unit+".socket")).touch()
         p=run(["bash","-c",tmp],text=True,capture_output=True,timeout=15,
               env=dict(LAB=folder,TMPDIR=folder,PATH=f"{folder}:/usr/bin:/bin",CASE=case))
         success=case not in ("outage","refused","replaced","bad-radio")
@@ -62,11 +67,13 @@ for case in ("provided","latest","partial","archive-wifi","archive-all","outage"
             assert len(calls)==1 and " repoquery " in calls[0] and not (lab/"added").exists()
         elif calls:
             install=calls[-1].split()
-            needed={"NetworkManager-wifi-1.58.1-3.fc45.x86_64","wpa_supplicant","wireless-regdb","bluez"}
+            needed={"NetworkManager-wifi-1.58.1-3.fc45.x86_64","wpa_supplicant","bluez",
+                    "cockpit-machines","edk2-ovmf","swtpm","gnutls-utils-3.8.13-3.fc45.x86_64",
+                    "gnutls-dane-3.8.13-3.fc45.x86_64"}
             if case!="partial":needed.add("mt7xxx-firmware-20261124-1.fc45.noarch")
             assert set(install[install.index("install")+1:])==needed
             if case.startswith("archive"):
-                names="NetworkManager-wifi"+(",mt7xxx-firmware" if case=="archive-all" else "")
+                names="NetworkManager-wifi"+(",mt7xxx-firmware,gnutls-utils,gnutls-dane" if case=="archive-all" else "")
                 assert {"--repo=updates-archive","--setopt=updates-archive.includepkgs="+names,
                         "--setopt=updates-archive.pkg_gpgcheck=True"}<=set(install)
         print("PASS Strix hardware",case)

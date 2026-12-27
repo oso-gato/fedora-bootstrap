@@ -5,3 +5,8 @@ enable fedora-strix-image.timer
 disable zincati.service
 disable bootc-fetch-apply-updates.timer
 enable bluetooth.service
+enable virtqemud.socket
+enable virtnetworkd.socket
+enable virtstoraged.socket
+enable virtnodedevd.socket
+enable virtlogd.socket

@@ -8,9 +8,19 @@ k=$(rpm -q --qf '%{VERSION}-%{RELEASE}.%{ARCH}' kernel-core)
 [[ -s /usr/share/fedora-strix/sequence && -d /usr/lib/modules/$k ]] || fail 'Expected one Strix kernel'
 rpm -q amd-gpu-firmware amd-ucode-firmware linux-firmware mt7xxx-firmware NetworkManager-wifi \
     wpa_supplicant wireless-regdb bluez
+rpm -q cockpit-machines qemu-kvm-core libvirt-client libvirt-daemon-driver-qemu \
+    libvirt-daemon-driver-network libvirt-daemon-driver-storage-core libvirt-daemon-driver-nodedev \
+    libvirt-daemon-config-network libvirt-dbus virt-install edk2-ovmf swtpm
+for tool in virsh virt-install qemu-system-x86_64 swtpm bluetoothctl wpa_supplicant; do
+    command -v "$tool" >/dev/null || fail "Missing $tool"
+done
+test -s /usr/share/cockpit/machines/manifest.json || fail 'Missing Virtual Machines page'
+test -s /usr/lib/systemd/system/bluetooth.service || fail 'Missing Bluetooth daemon unit'
+test -n "$(find /usr/lib64/NetworkManager -name libnm-device-plugin-wifi.so -print -quit)" || fail 'Missing Wi-Fi plugin'
 evr() { rpm -q --qf '%{EPOCHNUM}:%{VERSION}-%{RELEASE}' "$1"; }
 [[ $(evr NetworkManager) == "$(evr NetworkManager-wifi)" ]] || fail 'NetworkManager plugin mismatch'
 [[ $(evr linux-firmware) == "$(evr mt7xxx-firmware)" ]] || fail 'MediaTek firmware family mismatch'
+[[ $(evr gnutls) == "$(evr gnutls-utils)" && $(evr gnutls) == "$(evr gnutls-dane)" ]] || fail 'GnuTLS family mismatch'
 for option in AMD_IOMMU PCI_PRI PCI_PASID BT_HCIBTUSB_MTK; do
     grep -Fxq "CONFIG_$option=y" "/usr/lib/modules/$k/config" || fail "$option disabled"
 done
@@ -32,6 +42,7 @@ firmware() {
 }
 # Follow actual module declarations on each new kernel. A working file
 # from the previous version is insufficient if its driver now asks for another.
+firmware regulatory.db regulatory.db.p7s
 for spec in 'mt7925e:mediatek/mt7925/WIFI' 'btmtk:mediatek/mt7925/BT' 'r8169:rtl_nic/rtl8127a-'; do
     module=${spec%%:*}
     paths=$(modinfo -k "$k" -F firmware "$module")
@@ -81,7 +92,8 @@ check compgen -G '/sys/class/bluetooth/hci*'
 check test -c /dev/kvm
 check compgen -G '/sys/class/ieee80211/phy*'
 check compgen -G '/sys/kernel/iommu_groups/[0-9]*'
-for unit in NetworkManager.service tailscaled.service cockpit.socket fedora-strix-image.timer; do
+for unit in NetworkManager.service bluetooth.service tailscaled.service cockpit.socket fedora-strix-image.timer \
+        virtqemud.socket virtnetworkd.socket virtstoraged.socket virtnodedevd.socket virtlogd.socket; do
     check systemctl is-active --quiet "$unit"
 done
 check test -f /var/lib/codex-coreos/ready

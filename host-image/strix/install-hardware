@@ -10,12 +10,17 @@ build=$(mktemp -d)
 trap 'rm -r -- "$build"' EXIT
 inventory() { rpm -qa --qf '%{NAME}-%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort; }
 inventory >"$build/before"
-# NetworkManager's plugin and Fedora's split firmware package must match
-# the installed family. Never advance NetworkManager or linux-firmware.
+# Match split packages to the exact family shipped by Stable. The VM stack
+# needs GnuTLS tools, which otherwise try to upgrade CoreOS's TLS library.
 wifi=$(rpm -q --qf 'NetworkManager-wifi-%{VERSION}-%{RELEASE}.%{ARCH}' NetworkManager)
 radio=$(rpm -q --qf 'mt7xxx-firmware-%{VERSION}-%{RELEASE}.%{ARCH}' linux-firmware)
+tls=$(rpm -q --qf '%{VERSION}-%{RELEASE}.%{ARCH}' gnutls)
 needed=()
-for package in NetworkManager-wifi mt7xxx-firmware wpa_supplicant wireless-regdb bluez; do
+# NetworkManager-wifi pulls wireless-regdb. Choose its default supplicant.
+# cockpit-machines pulls the modular libvirt drivers, QEMU, virsh,
+# virt-install and the default guest network. Do not add the full virt group.
+for package in NetworkManager-wifi mt7xxx-firmware wpa_supplicant bluez \
+               cockpit-machines edk2-ovmf swtpm gnutls-utils gnutls-dane; do
     if rpm -q "$package" >/dev/null; then
         echo "Provided by the base: $package"
         continue
@@ -23,6 +28,7 @@ for package in NetworkManager-wifi mt7xxx-firmware wpa_supplicant wireless-regdb
     case $package in
         NetworkManager-wifi) needed+=("$wifi") ;;
         mt7xxx-firmware) needed+=("$radio") ;;
+        gnutls-*) needed+=("$package-$tls") ;;
         *) needed+=("$package") ;;
     esac
 done
@@ -30,13 +36,13 @@ if (( ${#needed[@]} )); then
     fedora=(dnf -y --repo=fedora --repo=updates
         --setopt='*.pkg_gpgcheck=True' --setopt='*.skip_if_unavailable=False' --setopt='*.countme=False'
         --setopt=install_weak_deps=False --setopt="system_cachedir=$build/cache" --setopt="logdir=$build/log"
-        '--exclude=NetworkManager,NetworkManager-libnm,linux-firmware,linux-firmware-whence')
+        '--exclude=NetworkManager,NetworkManager-libnm,linux-firmware,linux-firmware-whence,gnutls')
     # Only look in the signed updates archive for missing exact matches,
     # and never interpret a metadata outage as permission to switch sources.
     missing=()
     for pkg in "${needed[@]}"; do
         case $pkg in
-            "$wifi"|"$radio")
+            "$wifi"|"$radio"|gnutls-utils-"$tls"|gnutls-dane-"$tls")
                 present=$("${fedora[@]}" -q repoquery --available "$pkg" --queryformat='%{name}\n')
                 if [[ -z $present ]]; then missing+=("${pkg%-*-*}"); fi ;;
         esac
@@ -55,6 +61,12 @@ if [[ -s $build/lost ]]; then
     cat "$build/lost" >&2
     exit 1
 fi
-echo 'Additional hardware packages over the shared host:'
+echo 'Additional Strix packages over the shared host:'
 comm -13 "$build/before" "$build/after"
+# Keep management local and socket activated.
+mkdir -p /etc/systemd/system/sockets.target.wants
+for daemon in virtqemud virtnetworkd virtstoraged virtnodedevd virtlogd; do
+    test -f "/usr/lib/systemd/system/$daemon.socket"
+    ln -sfn "/usr/lib/systemd/system/$daemon.socket" "/etc/systemd/system/sockets.target.wants/$daemon.socket"
+done
 /usr/bin/strix-check --image
