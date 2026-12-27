@@ -7,6 +7,35 @@ tailnet, VPS disk, registry package or release was modified.
 
 ## Verified candidates, 27 December 2026
 
+### Hostinger VPS only
+
+The [test record](docs/vps-isolation-20261227.json) contains the exact
+revisions and selected results. These are tests of the isolated VPS
+release channel. No test signature authorizes a production installation.
+
+- [Cloud entry checks](https://github.com/oso-gato/fedora-bootstrap/actions/runs/52132031744/job/161200917464) verified that both README
+  commands refuse a physical machine before installing packages. The
+  approved live installer repeated the platform check before any write.
+- [Routed IPv4](https://github.com/oso-gato/fedora-bootstrap/actions/runs/52130765305/job/161197331839) used a /32 address and an off-subnet
+  gateway. The address and route survived cancellation, recovery and
+  installation of stock CoreOS. SSH, the Tailscale service and the
+  rootless agent worked. This run stopped before the custom image switch.
+- [DHCP and image rollback](https://github.com/oso-gato/fedora-bootstrap/actions/runs/52132031744/job/161201411331) tested
+  [the VPS revision](https://github.com/oso-gato/fedora-bootstrap/tree/1126277d8a5cb37e337c6abb0a73a7cf47704668)
+  with four virtual CPUs, 16 GiB of RAM and a single 200 GB disk.
+  The test used Fedora Cloud 44 with SELinux disabled, a RAM installer
+  and enforcing CoreOS. It checked GitHub SSH key selection in plan mode,
+  then used a disposable key. Cancellation restored Cloud. The guided
+  run authorized the target once. A private connection triggered the
+  custom image switch. The same job also booted a clean disk created
+  directly from the tested custom image and opened six Cockpit views.
+
+The test used an isolated Tailscale network and scripted model responses
+with real Codex processes. One Dev conversation received two failures,
+made two corrections, passed custom and standard checks and retired both
+temporary trees. Rolling back to stock kept the management and review
+conversation IDs. A new Dev check returned successfully after rollback.
+
 ### Previous Hostinger KVM 4 rehearsal
 
 The [VPS test](https://github.com/oso-gato/fedora-bootstrap/actions/runs/52049599616/job/160937683721)

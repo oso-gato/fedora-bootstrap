@@ -1,0 +1,91 @@
+{
+  "scope": "Fedora Bootstrap for Hostinger KVM 4, single-disk Cloud recovery, image switch and rollback",
+  "environment": "Disposable GitHub-hosted workers. Virtual disks, isolated Tailscale peers and scripted identity and model responses. No production signature or physical deployment.",
+  "jobs": [
+    {
+      "scope": "Full DHCP rehearsal",
+      "job": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/52132031744/job/161201411331",
+      "source": "1126277d8a5cb37e337c6abb0a73a7cf47704668",
+      "started": "2026-12-27T15:44:01Z",
+      "completed": "2026-12-27T16:16:30Z",
+      "result": "success",
+      "checks": [
+        "PASS root README via tty, branch codex/coreos-vps-build-20261225, original disk and SSH host key recovered after cancellation",
+        "PASS single Cloud authorization bound to a live disk plan, no second erase prompt",
+        "PASS installed DHCP address",
+        "PASS installed launcher, verifier, network profile and agent recipe match host.ign",
+        "PASS installed CoreOS with enforcing SELinux and Bootstrap image verifier",
+        "PASS Fedora CoreOS 45.20261201.3.2, Enforcing, stock deployment, Zincati",
+        "PASS signed Cloud to signed CoreOS, no local layering, VPN and rootless host agent",
+        "PASS SSH terminal descriptors through Distrobox and back to CoreOS",
+        "PASS nested Dev box commands, pipe and failure status, host checks over the mailbox, no VPS bus or Podman socket",
+        "PASS deferred Tailscale prompt resumed and joined the offline test tailnet from an ordinary SSH shell",
+        "PASS real vps-image switch refused an unreachable registry and left stock unchanged",
+        "PASS Fedora Distrobox RPM in rootless tools image, matching private scripts, Codex inside agent, no host layer",
+        "PASS native distrobox-export created a working local codex command for codex-box",
+        "PASS stock same rootless codex-box image, CLI, validation service and refresh timer",
+        "PASS authenticated Cockpit in Chrome as core via private SSH",
+        "PASS browser podman displayed codex-box",
+        "PASS browser selinux displayed Enforcing",
+        "PASS 6 live Cockpit views over the test tailnet",
+        "PASS native nested Dev requested and received new host validation after boot",
+        "PASS native same rootless codex-box image, CLI, validation service and refresh timer",
+        "PASS persisted original management and review UUIDs",
+        "PASS automatic reviewer, two failures, two corrections, custom pass, standard pass and both scratch trees retired",
+        "PASS recovered original management and review UUIDs",
+        "PASS original pair survived stock rollback without another automatic switch",
+        "PASS recovered nested Dev requested and received new host validation after boot",
+        "PASS recovered same rootless codex-box image, CLI, validation service and refresh timer",
+        "PASS one RAW disk from signed Cloud through CoreOS, custom image and stock recovery",
+        "PASS raw disk directly booted the verified manifest sha256:0397ba7732a3af86493ac9781b4ec6320d08a520a780cb05cb8d3477e93eec41",
+        "PASS native.ign files and codex-box unchanged after a cold boot without Ignition input",
+        "PASS interactive sign-in detection created both idle host conversations automatically",
+        "PASS KVM 4 lab shape, 4 vCPUs, 16 GiB configured, 200 GB virtual disk",
+        "PASS README on Cloud, GitHub fingerprint selection, validated both Ignition files without loading a kernel",
+        "PASS second cold boot without Ignition input, existing keys and native private SSH"
+      ]
+    },
+    {
+      "scope": "Routed /32 and stock CoreOS",
+      "job": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/52130765305/job/161197331839",
+      "source": "2ff2218f317f88c1c5a030abf87aa4d0648e49dd",
+      "started": "2026-12-27T15:33:46Z",
+      "completed": "2026-12-27T15:40:58Z",
+      "result": "success",
+      "checks": [
+        "PASS Cloud routed /32 with off-subnet gateway",
+        "PASS KVM 4 lab shape, 4 vCPUs, 16 GiB configured, 200 GB virtual disk",
+        "PASS README on Cloud, GitHub fingerprint selection, validated both Ignition files without loading a kernel",
+        "PASS live-first routed /32 with off-subnet gateway",
+        "PASS root README via tty, branch codex/coreos-vps-build-20261225, original disk and SSH host key recovered after cancellation",
+        "PASS live-second routed /32 with off-subnet gateway",
+        "PASS repeat generation of the same host Ignition after recovery",
+        "PASS live installer prompted on SSH, wrote the confirmed disk and scheduled its own reboot",
+        "PASS installed routed /32 with off-subnet gateway",
+        "PASS installed launcher, verifier, network profile and agent recipe match host.ign",
+        "PASS installed CoreOS with enforcing SELinux and Bootstrap image verifier",
+        "PASS Fedora CoreOS 45.20261201.3.2, Enforcing, stock deployment, Zincati",
+        "PASS rootless codex-box, host checks and refresh timer",
+        "PASS signed Cloud to signed CoreOS, no local layering, VPN and rootless host agent",
+        "PASS SSH terminal descriptors through Distrobox and back to CoreOS"
+      ]
+    },
+    {
+      "scope": "Platform checks before installing packages and testing package sources",
+      "job": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/52132031744/job/161200917464",
+      "source": "1126277d8a5cb37e337c6abb0a73a7cf47704668",
+      "started": "2026-12-27T15:42:45Z",
+      "completed": "2026-12-27T15:43:58Z",
+      "result": "success",
+      "checks": [
+        "PASS mutable Cloud launcher and installer refuse a physical or immutable host before changes",
+        "PASS CoreOS root paste refuses physical hosts before package installation or checkout",
+        "PASS Cloud and approved live installer refuse bare metal before any write",
+        "PASS guided approval, no second prompt and reboot on success only",
+        "Package preference, lookup failure, API and public asset listing, digest, CLI features, version and scratch cleanup passed",
+        "PASS rootless codex-box, host checks and refresh timer",
+        "PASS KVM launcher denied"
+      ]
+    }
+  ]
+}
