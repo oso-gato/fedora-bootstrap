@@ -44,7 +44,7 @@ jobs:
           persist-credentials: false
       - run: |
           sudo apt-get -qq update
-          sudo apt-get -qq install -y acl skopeo podman qemu-system-x86 qemu-utils fdisk e2fsprogs ovmf zstd
+          sudo apt-get -qq install -y cloud-image-utils acl skopeo podman qemu-system-x86 qemu-utils fdisk e2fsprogs ovmf zstd
       - name: Boot the revised root block from a routed Cloud guest through stock CoreOS
         env:
           VPS_CI_ENVIRONMENT: ${{ runner.environment }}
