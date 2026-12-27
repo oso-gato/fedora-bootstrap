@@ -48,13 +48,15 @@ physical test.
   checked the hybrid boot layout, blank Ignition space, installer payload,
   ISO and embedded compressed disk. Decompression reproduced the pristine
   disk's SHA-256. The client rejected the unsigned trial.
-- [macOS 26 on Intel](https://github.com/oso-gato/fedora-bootstrap/actions/runs/52051689385/job/160943994911)
+- Two Macs running macOS 26.7.3, one on
+  [Apple silicon](https://github.com/oso-gato/fedora-bootstrap/actions/runs/52050475544/job/160950379046)
+  and one on [Intel](https://github.com/oso-gato/fedora-bootstrap/actions/runs/52051689385/job/160943994911),
   downloaded the full archive, verified both digests and rejected the
-  test signature in the production client. A separate test copy trusting
-  a disposable signer created the personal ISO. The only changed bytes
-  were in the reserved 256 KiB Ignition area. The selected temporary key
-  and three network profiles matched in both configurations. The original
-  media remained unchanged.
+  test signature in the production client. Each created a personal ISO
+  with a test copy trusting a disposable signer. Only bytes in the
+  reserved 256 KiB Ignition area changed. Each Mac verified the file
+  checksum, temporary SSH key and three network profiles in both live
+  and installed configurations. No physical stick was used.
 - [macOS 15](https://github.com/oso-gato/fedora-bootstrap/actions/runs/52049940230/job/160938342129)
   and [macOS 26](https://github.com/oso-gato/fedora-bootstrap/actions/runs/52049940230/job/160943750797)
   on Apple silicon, plus [Ubuntu](https://github.com/oso-gato/fedora-bootstrap/actions/runs/52049940230/job/160938341628)

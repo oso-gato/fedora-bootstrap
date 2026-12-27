@@ -273,6 +273,13 @@
       "revision": "a98fed930b23694f772df0a45b8192c82b6047ba"
     },
     {
+      "description": "Apple silicon full ISO personalization and readback on macOS 26",
+      "job": 160950379046,
+      "run": 52050475544,
+      "proof": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/52050475544/job/160950379046",
+      "revision": "d46372b94cc93745a71507067458c87075c5c46b"
+    },
+    {
       "description": "VPS OCI archive and exact booted manifest",
       "job": 160945856920,
       "run": 52052263439,
