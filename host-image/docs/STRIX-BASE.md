@@ -54,8 +54,12 @@ frequent conflicts with Stable become necessary.
 | [Fedora 45 updates](https://github.com/oso-gato/fedora-bootstrap/actions/runs/52044712404/job/160921459007) | 7.3.11-300.fc45 | 1.58.1-4.fc45 | 20261124-1.fc45 |
 | [Standard Fedora bootc 45](https://github.com/oso-gato/fedora-bootstrap/actions/runs/52046120833/job/160926032829) | 7.3.11-300.fc45 | 1.58.1-4.fc45 | 20261124-1.fc45 |
 
-The latest released Fedora major version was 45. [Kernel.org](https://www.kernel.org/releases.json)
-listed Linux 7.4 as mainline and 7.3.11 as stable. The
+The latest released Fedora major version was 45. Upstream published
+[Linux 7.4](https://github.com/torvalds/linux/commit/87b69755cfd30f028f8f8822a7f1ea88036f7d88)
+on 20 December and the
+[7.3.11 stable update](https://github.com/gregkh/linux/commit/5e357b17c0c27529e0b1b9f1cf9abac3050b4d6f)
+on 23 December. A mainline kernel release does not change an existing
+CoreOS deployment. The
 [Stable stream](https://github.com/coreos/fedora-coreos-streams/commit/16f1191fd5316eb09f913f59133179e5ea35f7a4)
 rolled out this build on 18 December. The [package probe](https://github.com/oso-gato/fedora-bootstrap/actions/runs/52044712404)
 checked the signed image itself, queried Fedora's repositories and read
@@ -72,8 +76,12 @@ The OS also needs software to authenticate and manage the connection.
 [Fedora documents](https://docs.fedoraproject.org/en-US/fedora-coreos/sysconfig-enabling-wifi/)
 why CoreOS leaves most Wi-Fi support out by default. It targets wired
 servers and avoids shipping firmware for every wireless chipset.
-Linux 7.4 still advertises external [MT7925 firmware and patch files](https://github.com/torvalds/linux/blob/v7.4/drivers/net/wireless/mediatek/mt76/mt792x.h)
-and [Bluetooth firmware](https://github.com/torvalds/linux/blob/v7.4/drivers/bluetooth/btmtk.c).
+Linux 7.4's [MT7925 PCI driver](https://github.com/torvalds/linux/blob/v7.4/drivers/net/wireless/mediatek/mt76/mt7925/pci.c#L984-L985)
+declares the [Wi-Fi code and patch](https://github.com/torvalds/linux/blob/v7.4/drivers/net/wireless/mediatek/mt76/mt792x.h#L51-L59)
+as external firmware. Its [Bluetooth driver](https://github.com/torvalds/linux/blob/v7.4/drivers/bluetooth/btmtk.c#L2102)
+declares a [third file](https://github.com/torvalds/linux/blob/v7.4/drivers/bluetooth/btmtk.h#L11).
+[Realtek Ethernet](https://github.com/torvalds/linux/blob/v7.4/drivers/net/ethernet/realtek/r8169_main.c#L939)
+also uses firmware. CoreOS already includes the Realtek file.
 
 | Strix addition | Version selected | Purpose |
 |---|---|---|

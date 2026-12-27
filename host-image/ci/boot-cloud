@@ -246,12 +246,14 @@ sudo bootc status
 test -x /usr/local/bin/vps-image
 test -x /usr/local/libexec/fedora-vps-image
 echo 'PASS installed CoreOS with enforcing SELinux and Bootstrap image verifier'
-# SSH can become available while network-online and the first downloads
-# are still pending. Verify that the enabled services start on their own.
-for unit in zincati.service vps-tailscale.service codex-firstboot.service; do
+# SSH accepts connections before multi-user.target. The stock Zincati
+# unit waits for multi-user.target and boot-complete.target, so its own
+# readiness budget must not include the two first-boot downloads.
+systemctl show zincati.service -p After
+for unit in vps-tailscale.service codex-firstboot.service multi-user.target boot-complete.target zincati.service; do
     deadline=$((SECONDS + 1000))
     retry=0
-    if [[ $unit == zincati.service ]]; then deadline=$((SECONDS + 100)); fi
+    if [[ $unit == *.target || $unit == zincati.service ]]; then deadline=$((SECONDS + 100)); fi
     while :; do
         if [[ $unit == codex-firstboot.service ]]; then
             [[ -e /var/lib/codex-coreos/ready ]] && break
@@ -259,6 +261,9 @@ for unit in zincati.service vps-tailscale.service codex-firstboot.service; do
             systemctl is-active --quiet "$unit" && break
         fi
         if systemctl is-failed --quiet "$unit" || ((SECONDS >= deadline)); then
+            echo "Not ready: $unit after ${SECONDS}s of service checks" >&2
+            systemctl show "$unit" -p LoadState -p ActiveState -p SubState -p Job
+            systemctl list-jobs --no-pager
             sudo systemctl --failed --no-pager
             sudo journalctl -b -u "$unit" --no-pager -n 50
             if [[ $unit == codex-firstboot.service ]]; then
