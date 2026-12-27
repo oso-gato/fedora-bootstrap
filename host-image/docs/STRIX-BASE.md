@@ -15,8 +15,9 @@ an Anaconda installer and a larger set of native services. Starting with the
 standard Fedora bootc image made sense for that scope. For the current two
 hosts the common services are Tailscale, Cockpit, SSH and Podman. The
 agents and the development environment run in their own containers.
-Strix needs a small hardware-specific addition. It can use the same
-Ignition model, installer tools and verified release input as the VPS.
+Strix also hosts VMs. The same verified CoreOS release can provide the
+kernel, hardware modules, Ignition and installer on both hosts. VM
+management and wireless support belong only in the Strix recipe.
 
 | Decision factor | CoreOS Stable | Standard Fedora bootc 45 |
 |---|---|---|
@@ -91,13 +92,49 @@ also uses firmware. CoreOS already includes the Realtek file.
 | `wireless-regdb` | 2026.09.03-1.fc45 | Country and channel restrictions |
 | `bluez` | 5.88-1.fc45 | Bluetooth daemon and tools |
 
-The transaction also pulled `iw` and `pkcs11-provider` as dependencies.
+The [signed-base inspection](https://github.com/oso-gato/fedora-bootstrap/actions/runs/52092115528/job/161073094290)
+also looked for alternate providers and files. The only installed
+NetworkManager device plugin was for team interfaces. There was no
+`iwd`, supplicant, Bluetooth daemon, BlueZ D-Bus service or MT7925
+firmware. `CONFIG_EXTRA_FIRMWARE=""`. The `cfg80211` module explicitly
+requests `regulatory.db` and its `.p7s` signature. Neither file was present.
+The VID/PID matches and signed drivers establish kernel support. The
+actual radio still needs a physical association and pairing test.
+
+The [matching image inspection](https://github.com/oso-gato/fedora-bootstrap/actions/runs/52092498531/job/161074338867)
+checked the dependencies of the exact plugin. `NetworkManager-wifi`
+requires `wireless-regdb` and one of `wpa_supplicant` or `iwd`. The recipe
+selects Fedora's default supplicant and lets DNF supply the regulatory
+database. It also pulled `iw` and `pkcs11-provider` as dependencies.
 The [hardware build](../strix/install-hardware) skips existing packages,
 uses only signed Fedora sources, and restricts the archive to a missing
 exact match. Forcing plugin release 4 onto NetworkManager release 3
 would break the version policy. No package replaces an existing Stable RPM.
 The [image check](../strix/rootfs/usr/bin/strix-check) checks the matched
 versions, signed modules, PCI aliases and required firmware files.
+
+## Native VMs on Strix
+
+The base includes `kvm_amd` but no `virtqemud`, `virsh` or QEMU system
+emulator. The apparent QEMU file in the stock image is shell completion.
+The Fedora `cockpit-machines` dependency graph supplies system libvirt,
+its QEMU, network, node-device and storage drivers, libvirt-dbus, the
+default guest network, `qemu-kvm-core`, `virsh` and `virt-install`. The QEMU
+driver pulls `swtpm-tools` and the software TPM. The image also requests
+`edk2-ovmf` for UEFI. Only local management sockets are enabled.
+
+The first unconstrained VM transaction would have moved `gnutls` from
+3.8.13-3 to 3.8.14-1. The build selects `gnutls-utils` and `gnutls-dane`
+matching the installed library and refuses replacement of any existing
+package. The signed test composition added 83 packages above the shared
+host, seven wireless and 76 VM-related, including dependencies. This
+is a meaningful expansion. The reason to keep CoreOS as the base is
+reusing its tested platform, provisioning and recovery across two hosts.
+Fedora does not certify the resulting virtualization stack.
+
+The host has no extra desktop, graphical VM manager or third-party
+kernel driver. USB redirection, accelerated virtual graphics, host GPU
+memory tuning, passthrough and LAN routing are separate decisions.
 
 ## Firmware changed independently of the kernel
 

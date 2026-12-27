@@ -1,0 +1,10 @@
+[connection]
+id=strix-@PORT@
+type=ethernet
+interface-name=@PORT@
+autoconnect=@AUTO@
+autoconnect-priority=100
+[ipv4]
+method=auto
+[ipv6]
+method=auto

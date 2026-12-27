@@ -68,7 +68,7 @@ for case in ("provided","latest","partial","archive-wifi","archive-all","outage"
         elif calls:
             install=calls[-1].split()
             needed={"NetworkManager-wifi-1.58.1-3.fc45.x86_64","wpa_supplicant","bluez",
-                    "cockpit-machines","edk2-ovmf","swtpm","gnutls-utils-3.8.13-3.fc45.x86_64",
+                    "cockpit-machines","edk2-ovmf","gnutls-utils-3.8.13-3.fc45.x86_64",
                     "gnutls-dane-3.8.13-3.fc45.x86_64"}
             if case!="partial":needed.add("mt7xxx-firmware-20261124-1.fc45.noarch")
             assert set(install[install.index("install")+1:])==needed

@@ -10,6 +10,11 @@ signed OS image. Strix starts from a personal USB installer. The
 > the public master or a lab artifact to a real drive. Back up both NVMe
 > drives separately before installation.
 
+**Choose how to handle the second SSD before creating the USB.** The
+default leaves the 4 TB disk offline. To retain an existing four-volume
+Strix installation, review [disks and recovery](STRIX-STORAGE.md) and
+add `--reuse-data`. A three-volume or blank drive needs a separate decision.
+
 The [VM rehearsal and download checks](host-image/VALIDATION.md#verified-candidates-27-december-2026)
 cover booting from USB, installation, restart on NVMe and preservation
 of a second virtual drive. Physical Strix hardware remains unverified.
@@ -52,6 +57,10 @@ python3 -B coreos/strix_usb.py --inventory OWNER/REPOSITORY --flash
   reads no devices, prints no serials or keys, and creates no ISO.
   The check confirms what the inventory says. Only the live installer
   can check the actual NVMe device.
+- **Trusted reuse** · `--reuse-data` requires the exact four-partition
+  Strix XFS layout. It checks identity, partitions and filesystems again
+  at boot, then uses the existing home, container storage, VM state and
+  logs. Programs from that drive may start. Back up and review it first.
 - **ISO only** · Omit `--flash` to generate `~/Downloads/strix.iso` and
   `strix.iso.sha256` on macOS or Linux. Use `--output /path/to/new.iso`
   to choose a new location on a private filesystem. Existing files are
@@ -119,18 +128,19 @@ sectors and no nested block-device users. Both confirmation paths
 recheck the device under one lock. No unattended destructive retry is
 possible. A wrong confirmation stops before any write.
 
-**Every partition on the approved system disk is erased.** The 4 TB
-data disk is left alone. The new OS does not automatically mount it or
-import an old home, virtual machines or authentication state. The
-initial disk has a single deployment. A rollback cannot recover erased
-data. Keep the stick and verified backups.
+**Every partition on the approved system disk is erased.** The installer
+never partitions or formats the data SSD. Only `--reuse-data` instructs
+the installed OS to mount the data SSD read/write. The initial disk has
+a single deployment. A rollback cannot recover erased data. Keep the
+stick and verified backups.
 
 ## After installation
 
 | Layer | Contents |
 |---|---|
 | Fedora CoreOS Stable | Podman, NetworkManager, SSH, enforcing SELinux and signed kernel modules for AMD GPU, XDNA, RTL8127A, MT7925, KVM, NVMe and USB4 |
-| Strix profile | Matching Fedora MediaTek firmware, NetworkManager Wi-Fi, wireless-regdb, wpa_supplicant and BlueZ. [Base and firmware comparison](host-image/docs/STRIX-BASE.md) |
+| Strix hardware | Matching Fedora MediaTek firmware, NetworkManager Wi-Fi, wireless-regdb, wpa_supplicant and BlueZ. [Base and firmware comparison](host-image/docs/STRIX-BASE.md) |
+| Strix VMs | Cockpit Virtual Machines, QEMU/KVM, system libvirt, guest networking and storage, virsh, virt-install, UEFI and software TPM |
 | Both custom images | Native Tailscale and loopback Cockpit with System, Files, Podman, Networking, SELinux and OSTree |
 | Installed Ignition | `core`, one SSH public key, `strix` hostname, native services and rootless Bootstrap setup |
 | Applications | Host `codex-box` in rootless Distrobox on Podman. Fedora Dev runs a separate nested `codex-box`. Compute runtimes stay in workloads |
@@ -171,6 +181,72 @@ bindings, device nodes, Bluetooth, virtualization and services. A VM can
 only pass `strix-check --image`. Check the UEFI settings for SVM, IOMMU
 and integrated devices if a physical check fails. Test both network links
 and run representative GPU and NPU workloads before accepting the hardware.
+
+### Switch Ethernet modes without reinstalling
+
+The [previous image](https://github.com/oso-gato/strix-ms-s1-bootc/blob/24831158ae369bcf06456dffa63a6a715415a573/sysroot/etc/NetworkManager/system-connections/bond0.nmconnection)
+autoconnected a bond. The [older CoreOS recipe](https://github.com/oso-gato/noir-strix-halo-fcos/blob/19e29e93003407ea5bbb31b9eff212791e89f292/noir.bu#L277-L338)
+did too. In this release omitting `--lacp` leaves the live and installed
+systems on normal Ethernet DHCP. Adding it installs `bond0` and one
+profile for each recorded 10 GbE port. LACP negotiates with a switch.
+It can distribute separate flows across links. A single flow normally
+uses one link.
+
+For an **existing Bootstrap installation**, check the actual ports with
+`strix-network status`. From a local or out-of-band console choose **one**
+command, substituting the same two interface names in the same order.
+
+| Desired next boot | Command |
+|---|---|
+| Two links in a configured switch LACP group | `sudo /usr/local/bin/strix-network lacp PORT1 PORT2` |
+| Ordinary DHCP on PORT1, PORT2 idle | `sudo /usr/local/bin/strix-network dhcp PORT1 PORT2` |
+
+The [helper](coreos/strix-network) stages root-only NetworkManager files.
+It checks that profiles it replaces still match Bootstrap's templates.
+There is no live reload or automatic reboot. Stop workloads cleanly,
+match the switch ports to the selected mode, then reboot from the
+console. Do not do this through your only remote network path.
+Recheck `strix-network status`. For LACP look for the same aggregator
+on both ports with two active links. Editing an ISO has no effect on
+a running installation.
+
+### Routing and virtual machines
+
+The [previous design](https://github.com/oso-gato/strix-ms-s1-bootc/blob/24831158ae369bcf06456dffa63a6a715415a573/REQUIREMENTS.md#r3--tailscale-subnet-router)
+advertised the home subnet to approved Tailscale clients. It enabled
+IPv4 and IPv6 forwarding, tuned UDP forwarding and preferred an active
+Wi-Fi uplink for ordinary internet traffic (metric 50 vs 100 for the
+bond). A rule at priority 5200 sent packets marked by Tailscale
+(`0x80000/0xff0000`) through routing table 100 on the wired bond.
+A [gateway timer](https://github.com/oso-gato/strix-ms-s1-bootc/blob/24831158ae369bcf06456dffa63a6a715415a573/sysroot/usr/bin/strix-table100)
+updated the wired gateway after DHCP or IPv6 router changes. This kept
+remote management on Ethernet while testing Wi-Fi. Exit-node service
+was explicitly dropped.
+
+Current Bootstrap joins the host as a normal tailnet device with
+OpenSSH. It does not advertise a LAN, enable a Tailscale exit node or
+pin Tailscale's transport to a specific link. Keep the subnet-router
+role separate unless other tailnet devices need access to home LAN
+devices. Enabling a bond does not make it a router. Libvirt's default
+private NAT network serves guests and can enable kernel forwarding
+independently. Confirm its subnet does not overlap your LAN or VPN.
+
+Enable SVM in UEFI and retain IOMMU for the hardware that needs it.
+Use the **Virtual Machines** page in Cockpit with administrative access
+or use the system connection from a shell.
+
+```sh
+sudo virsh -c qemu:///system version --daemon
+sudo virsh -c qemu:///system list --all
+sudo virsh -c qemu:///system net-list --all
+sudo virsh -c qemu:///system pool-list --all
+```
+
+Use `/var/lib/libvirt/images` for persistent system VM disks with
+`--reuse-data`. Verify the [mounts](STRIX-STORAGE.md#verify-before-resuming-workloads)
+before creating a VM. The standard profile keeps the host GPU shared.
+No exclusive graphics passthrough, USB redirection or accelerated guest
+3D configuration is implied.
 
 ## Use the same Dev workflow on either machine
 

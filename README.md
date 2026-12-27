@@ -25,6 +25,7 @@ host validation, Dev corrections and recovery.
 For the **Minisforum MS-S1 MAX**, use the [Strix installation guide](STRIX.md).
 One Mac command prepares the personal bootable USB and can write and verify the stick.
 The [base and firmware comparison](host-image/docs/STRIX-BASE.md) explains the hardware additions.
+See [Strix disks and recovery](STRIX-STORAGE.md) before choosing the optional data-reuse mode.
 Never use this Cloud disk installer on Strix.
 
 Both provide a host **codex-box** in rootless Distrobox, the Dev validation

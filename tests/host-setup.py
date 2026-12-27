@@ -25,7 +25,7 @@ with TemporaryDirectory() as directory:
         data = (root / "coreos" / script).read_text()
         data = data.replace("export PATH=/usr/local/bin:/usr/bin:/usr/sbin", 'export PATH="$LAB/bin:/usr/bin"')
         data = data.replace("export PATH=/usr/bin:/usr/sbin", 'export PATH="$LAB/bin:/usr/bin"')
-        for base in ("/run/", "/var/lib/", "/usr/local/", "/usr/libexec/", "/etc/codex-host/"):
+        for base in ("/run/", "/var/lib/", "/usr/local/", "/usr/libexec/", "/etc/codex-host/", "/etc/strix/", "/etc/machine-id"):
             data = data.replace(base, str(lab)+base)
         data = data.replace("$EUID == 0", "1 == 1")
         (lab / script).write_text(data)
@@ -113,3 +113,14 @@ esac
     ready.unlink()
     calls = run("strix")
     assert "init-host" in calls and "device-auth" in calls and "vps-image bootstrap" not in calls and marker.exists()
+    (lab/"etc/strix").mkdir()
+    (lab/"etc/strix/data.json").write_text("{}")
+    machine = lab/"etc/machine-id"
+    for version in ("first", "second"):
+        machine.write_text(version)
+        joined.unlink()
+        ready.unlink()
+        assert "vps-join" in run("skip") and not joined.exists()
+        calls = run("reused-home-" + version)
+        assert "vps-join" in calls and "init-host" in calls and "device-auth" not in calls and ready.exists()
+        assert "codex-box" not in run("same-install-" + version)

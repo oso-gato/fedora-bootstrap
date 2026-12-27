@@ -8,11 +8,21 @@ fail() { echo "$*" >&2; exit 1; }
 [[ $(id -un) == core && -e /run/ostree-booted && ! -e /run/ostree-live && $(getenforce) == Enforcing &&
    -t 0 && -t 1 && -t 2 ]] || fail 'Use an interactive core login on enforcing Fedora CoreOS.'
 state=$HOME/.codex-box
-if [[ ${1:-} == --auto && -e $state/host-initialized ]]; then exit 0; fi
+complete() {
+    [[ -f $state/host-initialized ]] || return 1
+    # On Strix the home can outlive the OS. A previous first login is
+    # not proof that this installation has joined the private network.
+    if [[ -e /etc/strix/data.json ]]; then
+        [[ -f /var/lib/vps-tailnet-joined && -f /var/lib/codex-coreos/ready &&
+           -s /etc/machine-id && -s $state/host-initialized ]] || return 1
+        sha256sum /etc/machine-id | cmp -s - "$state/host-initialized"
+    fi
+}
+if [[ ${1:-} == --auto ]] && complete; then exit 0; fi
 mkdir -p "$state"
 exec 8>"$state/setup.lock"
 flock -n 8 || { echo 'Setup is active in another terminal.'; exit 0; }
-if [[ ${1:-} == --auto && -e $state/host-initialized ]]; then exit 0; fi
+if [[ ${1:-} == --auto ]] && complete; then exit 0; fi
 # Keep the lock in this shell. Never pass it to a detached Podman process.
 finish_setup() {
     trap 'echo "Setup paused. Reconnect or run host-setup to continue."; exit 130' INT
@@ -54,7 +64,13 @@ finish_setup() {
         codex-box login status >/dev/null 2>&1 || fail 'Codex did not confirm sign-in.'
     fi
     codex-box init-host
-    touch "$state/host-initialized"
+    if [[ -e /etc/strix/data.json ]]; then
+        stamp=$(mktemp "$state/.initialized.XXXXXXXX")
+        sha256sum /etc/machine-id >"$stamp"
+        mv -fT "$stamp" "$state/host-initialized"
+    else
+        touch "$state/host-initialized"
+    fi
     echo 'Ready. Run codex-box for host management or codex-box session reviews for validation.'
 }
 finish_setup 8>&-

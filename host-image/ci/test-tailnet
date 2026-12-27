@@ -146,6 +146,11 @@ private_login() {
             local secret trial=0
             secret=$(openssl rand -hex 24)
             "${private[@]}" 'set -e; test "$(cat /sys/block/vda/serial)" = FCOS_CI_ONLY; test ! -e "$HOME/kvm4-file-proof.txt"; touch "$HOME/kvm4-file-proof.txt"'
+            if [[ ${HOST_PROFILE:-} == strix ]]; then
+                # Prove Cockpit can enumerate a real system-libvirt definition.
+                printf '%s\n' '<domain type="qemu"><name>strix-browser-proof</name><memory unit="MiB">512</memory><vcpu>1</vcpu><os><type arch="x86_64" machine="q35">hvm</type></os></domain>' |
+                    "${private[@]}" 'sudo tee /run/strix-proof.xml >/dev/null && sudo virsh -c qemu:///system define /run/strix-proof.xml'
+            fi
             printf 'core:%s\n' "$secret" | "${private[@]}" sudo chpasswd
             "${private[@]:0:${#private[@]}-1}" -fNMS "$lab/browser.sock" -o ExitOnForwardFailure=yes \
                 -L 127.0.0.1:9090:127.0.0.1:9090 "core@$address"

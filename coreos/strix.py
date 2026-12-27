@@ -9,12 +9,17 @@ import re
 import subprocess
 import sys
 
-from ignition import installed, encode
+from ignition import installed, encode, add
 from plan import github_key, public_key
 
 
 def config(key):
-    return installed(key, None, "strix", native=True, strix=True)
+    host = installed(key, None, "strix", native=True, strix=True)
+    here = Path(__file__).resolve().parent
+    for name in ("strix-bond.nm", "strix-port.nm", "strix-dhcp.nm"):
+        add(host, "/var/usrlocal/share/strix/" + name, (here / name).read_bytes())
+    add(host, "/var/usrlocal/bin/strix-network", (here / "strix-network").read_bytes(), 0o755)
+    return host
 
 
 def check_download(folder):

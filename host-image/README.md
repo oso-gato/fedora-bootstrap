@@ -116,6 +116,8 @@ release passes verification, the prior deployment stays in service.
 
 The [MS-S1 MAX recipe](strix/install-hardware) uses the same verified
 CoreOS input and Cockpit, Tailscale and SSH configuration as the VPS.
+Only Strix adds the wireless stack, Cockpit Virtual Machines and its
+local libvirt/QEMU services. See the [two-drive recovery plan](../STRIX-STORAGE.md).
 The previous [bootc project](https://github.com/oso-gato/strix-ms-s1-bootc)
 and [FCOS project](https://github.com/oso-gato/noir-strix-halo-fcos)
 remain separate. This workflow does not update their images or branches.
@@ -128,6 +130,10 @@ Every Strix release run uses a [USB installer](ci/metal-install), a
 temporary signing identity, a disposable SSH key and two virtual NVMe
 drives. It exercises the automatic install prompt, boots the installed
 NVMe with the USB removed and verifies the second disk was preserved.
+The [reuse rehearsal](ci/metal-reuse) separately uses a synthetic XFS
+data drive, a second installer profile and two pristine system disks.
+It checks VM state and login keys across an OS reset. A separate
+[network check](ci/guest-strix-net) exercises a virtual LACP switch.
 The same installed bytes are then used for agent and recovery tests.
 The private setup belongs only on the operator's computer. Test keys
 never enter a release archive.

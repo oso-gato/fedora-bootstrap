@@ -20,7 +20,7 @@ needed=()
 # cockpit-machines pulls the modular libvirt drivers, QEMU, virsh,
 # virt-install and the default guest network. Do not add the full virt group.
 for package in NetworkManager-wifi mt7xxx-firmware wpa_supplicant bluez \
-               cockpit-machines edk2-ovmf swtpm gnutls-utils gnutls-dane; do
+               cockpit-machines edk2-ovmf gnutls-utils gnutls-dane; do
     if rpm -q "$package" >/dev/null; then
         echo "Provided by the base: $package"
         continue

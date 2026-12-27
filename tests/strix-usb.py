@@ -92,10 +92,10 @@ assert len(sys.argv)==9 and Path(sys.argv[8]).name=="USB.json"
 """)
         (self.root / "cosign").chmod(0o700)
 
-    def run_cli(self, ok=False):
+    def run_cli(self, ok=False, options=()):
         result = subprocess.run([sys.executable, "-B", str(BASE/"coreos/strix_usb.py"),
             "--record", str(self.record), "--public-key", str(self.key), "--release", str(self.bundle),
-            "--output", str(self.iso)], text=True, capture_output=True, timeout=20,
+            "--output", str(self.iso), *options], text=True, capture_output=True, timeout=20,
             env={"PATH":str(self.root)+os.pathsep+os.environ["PATH"], "HOME":str(self.root)})
         self.assertEqual(result.returncode==0,ok,result)
         self.assertNotIn("Traceback",result.stderr)
@@ -233,6 +233,31 @@ assert len(sys.argv)==9 and Path(sys.argv[8]).name=="USB.json"
         for invalid in (RECORD, text.replace("enp2s0","enp1s0"), text.replace("enp1s0","../../bad"),
                         text.replace("802.3ad","other"),text.replace("bond0","bridge")):
             with self.assertRaises(ValueError):usb.inventory(invalid,True)
+
+    def test_existing_data_is_opt_in_and_only_the_installed_machine_mounts_it(self):
+        line = "- network (wired): interfaces ~enp1s0~/~enp2s0~, bonded as ~bond0~ — 802.3ad LACP, layer3+4 hash"
+        self.record.write_text(RECORD + line.replace("~", QUOTE))
+        self.run_cli(ok=True, options=("--reuse-data", "--lacp"))
+        live = json.loads(extract(self.iso.read_bytes()[self.start:self.start+self.length]))
+        embedded = files(live)
+        host = json.loads(embedded["/etc/strix-usb/strix.ign"])
+        data = embedded["/etc/strix/data.json"]
+        self.assertEqual(data, files(host)["/etc/strix/data.json"])
+        self.assertEqual(json.loads(data)["disk"], usb.drives(RECORD)["data"])
+        self.assertNotIn(b"USB_TEST_", data)
+        self.assertFalse(any(unit["name"].endswith(".mount") for unit in live["systemd"]["units"]))
+        mounts = {unit["name"]:unit["contents"] for unit in host["systemd"]["units"] if unit["name"].endswith(".mount")}
+        self.assertEqual(set(mounts),{"var-home.mount", "var-lib-containers.mount", "var-lib-libvirt.mount",
+                                     "var-log.mount", "etc-libvirt-qemu.mount", "etc-libvirt-storage.mount"})
+        self.assertTrue(all("RequiredBy=local-fs.target" in t and "nofail" not in t for t in mounts.values()))
+        self.assertTrue(all("Requires=strix-data-check.service" in t for n,t in mounts.items() if n.startswith("var-")))
+        self.assertEqual(files(host)["/etc/ssh/authorized_keys.d/core"].decode().strip(),
+                         host["passwd"]["users"][0]["sshAuthorizedKeys"][0])
+        for cfg in (live,host):
+            self.assertEqual(set(cfg["storage"]),{"files"})
+            self.assertEqual(len([p for p in files(cfg) if p.endswith(".nmconnection")]),3)
+        for key in ("mkfs", "wipefs", "sgdisk", "parted", "mount -t"):
+            self.assertNotIn(key.encode(),embedded[usb.strix_data.PROGRAM])
 
     def test_attached_download_is_the_tested_main_run(self):
         payload=io.BytesIO()

@@ -75,14 +75,10 @@ def provision_bond(cfg, ports):
     if not ports:
         return
     root = "/etc/NetworkManager/system-connections/"
-    settings = ("[connection]\nid=strix-bond\ntype=bond\ninterface-name=bond0\nautoconnect=true\n"
-                "autoconnect-ports=1\n[bond]\nmode=802.3ad\nmiimon=100\nlacp_rate=fast\n"
-                "xmit_hash_policy=layer3+4\n[ipv4]\nmethod=auto\n[ipv6]\nmethod=auto\n")
-    ignition.add(cfg, root + "strix-bond.nmconnection", settings.encode(), 0o600)
+    ignition.add(cfg, root + "strix-bond.nmconnection", (HERE / "strix-bond.nm").read_bytes(), 0o600)
     for name in ports:
-        port = (f"[connection]\nid=strix-{name}\ntype=ethernet\ninterface-name={name}\n"
-                "controller=bond0\nport-type=bond\nautoconnect=true\nautoconnect-priority=100\n")
-        ignition.add(cfg, root + f"strix-{name}.nmconnection", port.encode(), 0o600)
+        port = (HERE / "strix-port.nm").read_bytes().replace(b"@PORT@", name.encode())
+        ignition.add(cfg, root + f"strix-{name}.nmconnection", port, 0o600)
 
 
 def api(path, raw=False, dest=None):

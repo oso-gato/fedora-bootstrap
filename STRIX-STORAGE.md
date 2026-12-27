@@ -1,0 +1,127 @@
+# Strix disks and recovery
+
+Keep Fedora CoreOS, its boot files and machine identity on the **2 TB
+system SSD**. Retain the working data on the **4 TB SSD**. The MS-S1 MAX
+has unequal NVMe slots. The hardware record assigns the faster PCIe x4
+slot to data. The installer selects by registered identity and capacity.
+Enumeration order, slot number and filesystem labels alone cannot select
+the system disk.
+
+## What is on each disk
+
+These are installer specifications. The physical machine still needs a
+read-only inventory check. On the current host or the live USB, inspect
+locally and keep identifiers private.
+
+```sh
+sudo lsblk -b -o NAME,MODEL,SERIAL,SIZE,TYPE,PTTYPE,PARTLABEL,FSTYPE,LABEL,UUID,MOUNTPOINTS
+sudo virsh -c qemu:///system list --all
+sudo virsh -c qemu:///system pool-list --all
+podman info --format '{{.Store.GraphRoot}}'
+sudo podman info --format '{{.Store.GraphRoot}}'
+```
+
+The [older bootc installer](https://github.com/oso-gato/strix-ms-s1-bootc/blob/24831158ae369bcf06456dffa63a6a715415a573/installer/kickstart.ks.tpl)
+asked Anaconda for the platform boot partitions and an expanding XFS
+root. The [current USB image](host-image/ci/guest-raw) uses the CoreOS
+x86-64 GPT layout below. A full install **replaces the entire system
+disk**, including its previous deployments.
+
+| System SSD | Size | Purpose |
+|---|---:|---|
+| 1 · BIOS-BOOT | 1 MiB | Boot area. Strix itself boots with UEFI |
+| 2 · EFI-SYSTEM | 127 MiB | FAT, `/boot/efi` |
+| 3 · boot | 384 MiB | ext4, `/boot` |
+| 4 · root | 8 GiB in the disk image | XFS, expands into the remaining space on first boot |
+
+The [later Strix data specification](https://github.com/oso-gato/strix-ms-s1-bootc/blob/24831158ae369bcf06456dffa63a6a715415a573/REQUIREMENTS.md#r9--storage-layout)
+has four XFS partitions. Keep these sizes on a matching drive. Moving
+space between existing XFS partitions would require a migration.
+
+| 4 TB partition and GPT name | XFS label | Size | Mounted by `--reuse-data` |
+|---|---|---:|---|
+| 1 · `strix-home` | `strix-home` | 2,000 GiB | `/var/home` including `core`, rootless Podman and Codex state |
+| 2 · `strix-containers` | `strix-ctr` | 825 GiB | `/var/lib/containers` for system Podman storage |
+| 3 · `strix-vm` | `strix-vm` | 825 GiB | `/var/lib/libvirt` including images, UEFI variables and virtual TPM state |
+| 4 · `strix-log` | `strix-log` | remainder, about 75 GiB | `/var/log` |
+
+The [earlier CoreOS specification](https://github.com/oso-gato/noir-strix-halo-fcos/blob/19e29e93003407ea5bbb31b9eff212791e89f292/noir.bu#L139-L207)
+has three XFS volumes. They are `noir-home` at 2,500 GiB,
+`noir-containers` (filesystem label `noir-ctr`) at 1,000 GiB and
+`noir-log` taking the remaining approximately 225 GiB. It lacks the VM
+partition. Bootstrap does not shrink, format, convert or silently mount
+this layout. If this is the disk in the machine, preserve it and plan a
+separate verified copy and restore. The same stop applies to a blank
+or unfamiliar drive when requesting reuse.
+
+## Choose a reset
+
+**Routine update or rollback** keeps the installation and state. Use
+[bootc management](STRIX.md#updates-and-rollback). Stop or migrate
+active guests before rebooting. Rolling back an OS image cannot roll
+back a guest filesystem, a container database or personal files.
+
+**System-only reset** defaults to leaving the 4 TB disk completely
+offline. This is the conservative mode for unknown storage. It creates
+a new home on the system SSD. New data written in that mode belongs to
+the system SSD and will be lost on the next full reinstall.
+
+**Reset and reattach trusted data** requires the exact four-partition
+layout above and a trusted `core` home owned by UID 1000. Use a verified
+backup stored elsewhere. Shut down guests and container workloads cleanly.
+Record any external guest disks, backing files, encrypted volume keys,
+custom networks, subuid/subgid mappings and files outside these mounts.
+Back up any such dependencies separately. A disk surviving a reset
+provides no protection against failure of that disk.
+
+After a signed release is available, follow [the USB steps](STRIX.md).
+Add `--lacp` only with matching switch configuration.
+
+```sh
+python3 -B coreos/strix_usb.py --inventory OWNER/REPOSITORY --reuse-data --flash
+```
+
+1. The same [read-only check](coreos/strix-data) validates the private
+   disk identifier, capacity, sector size, GPT, partition count, offsets,
+   sizes, XFS labels and UUIDs. It rejects mounted volumes, unexpected
+   children and duplicate filesystem identities. This runs before the
+   erase prompt, again under the writer lock, and on the installed OS
+   before the data mounts. The live installer never mounts the data drive.
+2. The [generated systemd units](coreos/strix_data.py) make all four
+   volumes required for normal boot. If verification fails after the
+   reset, inspect the disk from verified live media. Do not start a
+   second set of workloads in empty directories on the system drive.
+3. On installed boots the mounts are **read/write**. Only the selected
+   SSH key is used for login. An old home can contain executable startup
+   files, credentials and services. VM definitions can start code as
+   well. Use reuse mode only with trusted, reviewed data. The serial and
+   filesystem checks detect mistakes and cannot establish that trust.
+4. The VM volume supplies `etc-libvirt/qemu` and `etc-libvirt/storage` at
+   `/etc/libvirt/qemu` and `/etc/libvirt/storage`. This retains system
+   domains, networks and storage pools. Absent directories are seeded once.
+   The rest of `/etc/libvirt`, including daemon policy and hooks, comes
+   from the new OS. Review custom secrets, filters, hooks and outside
+   paths before starting affected guests. Session libvirt and nonstandard
+   storage paths require separate checks.
+5. The system SSD holds SSH host keys, native Tailscale identity, local
+   password, Wi-Fi connections and most of `/etc`. Expect new host keys
+   and new Tailscale enrollment after a full reset. Verify the new SSH
+   fingerprint at the console. Login rechecks Codex and uses an existing
+   valid session when possible. An old setup marker cannot skip enrollment.
+
+## Verify before resuming workloads
+
+```sh
+sudo /usr/local/libexec/strix-data status
+sudo findmnt -o SOURCE,TARGET,FSTYPE,OPTIONS --real
+sudo virsh -c qemu:///system list --all
+sudo virsh -c qemu:///system net-list --all
+sudo virsh -c qemu:///system pool-list --all
+podman ps --all
+codex-box sessions
+```
+
+On each important guest, check `sudo virsh -c qemu:///system domblklist NAME --details`
+and confirm every referenced file exists on the expected volume before
+starting it. Keep an independent backup until applications, VM networking
+and data access have been checked.

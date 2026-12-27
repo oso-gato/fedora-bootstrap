@@ -1,0 +1,15 @@
+[connection]
+id=strix-bond
+type=bond
+interface-name=bond0
+autoconnect=true
+autoconnect-ports=1
+[bond]
+mode=802.3ad
+miimon=100
+lacp_rate=fast
+xmit_hash_policy=layer3+4
+[ipv4]
+method=auto
+[ipv6]
+method=auto

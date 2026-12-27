@@ -124,6 +124,8 @@ def main():
             "selinux": r"Enforcing",
             "updates": r"45[.]20[0-9]{6}|fedora-coreos:stable|vps-lab@sha256:|ghcr[.]io/oso-gato/fedora-host-images/vps",
         }
+        if os.environ.get("HOST_PROFILE") == "strix":
+            checks["machines"] = r"strix-browser-proof"
         errors = []
         for slug, pattern in checks.items():
             if slug == "updates" and not enable_admin():
@@ -163,7 +165,7 @@ def main():
                 errors.append(slug)
         if errors:
             sys.exit("Unverified Cockpit views: " + ", ".join(errors))
-        print("PASS six live Cockpit views over the test tailnet", flush=True)
+        print(f"PASS {len(checks)} live Cockpit views over the test tailnet", flush=True)
     finally:
         try:
             if session:
