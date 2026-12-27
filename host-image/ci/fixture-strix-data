@@ -1,0 +1,43 @@
+#!/usr/bin/bash
+# Disposable QEMU lab only. Create the *previous* four-volume layout on
+# a brand new sparse test device. This file never ships in the image or ISO.
+set -Eeuo pipefail
+trap 'echo "Strix fixture failed on line $LINENO"' ERR
+[[ $# == 0 && $EUID == 0 && $(systemd-detect-virt --vm) == kvm && $(hostname) == strix-installer ]]
+[[ -e /run/ostree-live && ! -e /run/strix-writing && $(getenforce) == Enforcing ]]
+[[ $(jq -r .disk /etc/strix/data.json) == "$(printf 'strix-nvme-v1\0STRIX_DATA' | sha256sum | cut -d' ' -f1)" ]]
+[[ $(lsblk -dno SERIAL /dev/nvme1n1) == STRIX_SYSTEM ]]
+d=/dev/nvme0n1
+[[ $(lsblk -dno SERIAL "$d") == STRIX_DATA && $(blockdev --getsize64 "$d") == 4000000000000 ]]
+[[ $(lsblk -nro TYPE "$d") == disk && -z $(wipefs --no-act --noheadings --output TYPE "$d") ]]
+[[ $(lsblk -nro TYPE /dev/nvme*n1 | grep -cx disk) == 2 ]]
+if /usr/local/libexec/strix-data verify; then exit 1; fi
+echo 'PASS selected reuse refuses blank storage before writing'
+sgdisk -n 1:0:+2000G -c 1:strix-home -n 2:0:+825G -c 2:strix-containers \
+       -n 3:0:+825G -c 3:strix-vm -n 4:0:0 -c 4:strix-log "$d"
+udevadm settle
+make_volume() { mkfs.xfs -K -q -m "uuid=$2" -L "$3" "${d}p$1"; }
+make_volume 1 e3b1c7a5-2f4d-4b8e-9c6a-1d5f7e9b3a21 strix-home
+make_volume 2 f4c2d8b6-3a5e-4c9f-8d7b-2e6a8f0c4b32 strix-ctr
+make_volume 3 a5d3e9c7-4b6f-4d0a-9e8c-3f7b9a1d5c43 strix-vm
+make_volume 4 b6e4f0d8-5c7a-4e1b-8f9d-4a8c0b2e6d54 strix-log
+scratch=$(mktemp -d /var/tmp/fixture.XXXXXXXX)
+for n in 1 2 3 4; do
+    mount "${d}p$n" "$scratch"
+    echo "retained-$n" >"$scratch/fixture"
+    if [[ $n == 1 ]]; then
+        install -d -m 0700 -o core -g core "$scratch/core" "$scratch/core/.ssh"
+        install -m 0600 -o core -g core /run/old.pub "$scratch/core/.ssh/authorized_keys"
+    elif [[ $n == 3 ]]; then
+        mkdir -m 0700 "$scratch/etc-libvirt"
+        echo 'test: previous daemon policy must stay inactive' >"$scratch/etc-libvirt/qemu.conf"
+    fi
+    umount "$scratch"
+done
+rmdir "$scratch"
+udevadm trigger --subsystem-match=block --action=change
+udevadm settle
+lsblk -b -o NAME,TYPE,SIZE,START,PTTYPE,FSTYPE,LABEL,UUID,PARTLABEL
+/usr/local/libexec/strix-data verify
+test ! -e /run/strix-writing
+echo 'PASS synthetic four-volume XFS data device matches the installer'

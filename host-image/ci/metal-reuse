@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Sourced in metal-install after the disconnected, no-data test passes.
+# shellcheck disable=SC2154,SC2016
+[[ $profile == strix && $PWD == "$lab" && $VPS_CI_ENVIRONMENT == github-hosted && -f test-bundle ]]
+mv test-bundle usb/USB.sigstore.json
+python3 -B client/strix_usb.py --record record --public-key key.pub --release usb --output reuse.iso --reuse-data
+rm usb/USB.sigstore.json
+sudo mv reuse.iso disk/reuse.iso
+sudo chmod 0644 disk/reuse.iso
+iso_tool iso ignition show reuse.iso >reuse-live.ign
+validate_ignition reuse-live.ign
+jq -er '.storage.files[]|select(.path=="/etc/strix-usb/strix.ign")|.contents.source|split(",")[1]' reuse-live.ign |
+    base64 -d >reuse.ign
+validate_ignition reuse.ign
+ssh-keygen -q -t ed25519 -N '' -f old -C obsolete
+qemu-img create -q -f qcow2 -F raw -b "$lab/blank.raw" reinstall.qcow2
+qemu-img create -q -f qcow2 reuse-data.qcow2 4000000000000
+cp /usr/share/OVMF/OVMF_VARS_4M.fd reuse-vars.fd
+reuse_hw=(-drive 'if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd'
+    -drive 'if=pflash,format=raw,file=reuse-vars.fd' -device qemu-xhci
+    -drive 'file=reuse-data.qcow2,format=qcow2,if=none,id=data' -device 'nvme,drive=data,serial=STRIX_DATA')
+isolation=on launch 14336 "${reuse_hw[@]}" -no-reboot -qmp unix:reuse.sock,server=on,wait=off \
+    -drive file=disk/reuse.iso,if=none,id=stick,readonly=on,format=raw \
+    -device usb-storage,drive=stick,removable=on,bootindex=1 \
+    -drive file=reinstall.qcow2,format=qcow2,if=none,id=system -device nvme,drive=system,serial=STRIX_SYSTEM
+wait_boot
+ssh_lab 'sudo tee /run/old.pub >/dev/null' <old.pub
+ssh_lab 'for i in {1..25}; do systemctl is-failed --quiet strix-installer && break; sleep 1; done
+    systemctl is-failed --quiet strix-installer && test ! -e /run/strix-writing'
+ssh_lab sudo bash -seu <"$ci/fixture-strix-data"
+ssh_lab 'sudo systemctl restart strix-installer'
+for _ in {1..45}; do
+    if console_text >screen && grep -q 'ERASE STRIX_SYSTEM' screen; then break; fi
+    sleep 2
+done
+grep -q 'ERASE STRIX_SYSTEM' screen || { cat screen; exit 1; }
+python3 -B "$ci/usb-keys.py" reuse.sock
+for _ in {1..140}; do
+    if ! kill -0 "$pid" 2>/dev/null; then break; fi
+    sleep 2
+done
+if kill -0 "$pid" 2>/dev/null; then console_text || :; exit 1; fi
+wait "$pid"
+pid=''
+sudo rm disk/reuse.iso
+# Each run sees a pristine system disk and initial Ignition. Only the
+# second NVMe can carry user files, domain definitions and state across.
+for mode in create recover; do
+    rm -f known_hosts
+    qemu-img create -q -f qcow2 -F qcow2 -b "$lab/reinstall.qcow2" "$mode.qcow2"
+    isolation=on launch 8192 "${reuse_hw[@]}" -drive file="$mode.qcow2",format=qcow2,if=none,id=system \
+        -device nvme,drive=system,serial=STRIX_SYSTEM,bootindex=1
+    wait_boot
+    if ssh -F /dev/null -i old -p "$port" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=8 \
+        -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$lab/known_hosts" core@127.0.0.1 true 2>denied; then
+        echo 'Previous key was incorrectly trusted'; exit 1
+    fi
+    grep -q 'Permission denied (publickey' denied || { cat denied; exit 1; }
+    echo 'PASS fresh operator key works and the obsolete key is refused'
+    ssh_lab sudo bash -seu -- "$mode" <"$ci/guest-strix-vm"
+    shutdown_vm
+    rm "$mode.qcow2"
+done
+rm reinstall.qcow2 reuse-data.qcow2 old old.pub known_hosts
+echo 'PASS two pristine system disks used the same data drive and retained a working VM'

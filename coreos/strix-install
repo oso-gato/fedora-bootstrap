@@ -64,6 +64,11 @@ check_disk() {
           all(.children[]?; .type=="part" and (.children|length)==0) and
           all((.,.children[]?); all(.mountpoints[]; .==null)))' >/dev/null ||
         fail 'Need the idle, writable 2 TB NVMe system drive with 512-byte sectors. Inspect lsblk.'
+    if $usb && [[ -e /etc/strix/data.json ]]; then
+        [[ $(jq -er .data "$plan") == "$(jq -er .disk /etc/strix/data.json)" ]] ||
+            fail 'Data drive plan conflicts with the protected NVMe.'
+        /usr/local/libexec/strix-data verify || fail 'Data verification failed. No installation will run.'
+    fi
 }
 check_disk
 tmp=$(mktemp -d /var/tmp/strix.XXXXXXXX)
@@ -128,6 +133,18 @@ jq -e '
    any(.systemd.units[]; .name=="codex-firstboot.service" and .enabled)' config/strix.ign >/dev/null ||
     fail 'Expected Strix Ignition from the matching Bootstrap release.'
 jq -er '.passwd.users[0].sshAuthorizedKeys[0]' config/strix.ign | ssh-keygen -lf - -E sha256
+if $usb; then
+    if [[ -e /etc/strix/data.json ]]; then
+        jq -er '.storage.files[]|select(.path=="/etc/strix/data.json")|.contents.source|split(",")[1]' config/strix.ign |
+            base64 -d | cmp - /etc/strix/data.json || fail 'Live and installed data plans differ.'
+        echo 'TRUSTED REUSE: the installed OS will mount all four data filesystems read/write.'
+        echo 'The previous core home, containers and VMs may start programs. Cancel unless you trust this disk.'
+    else
+        jq -e 'all(.storage.files[]; .path!="/etc/strix/data.json")' config/strix.ign >/dev/null ||
+            fail 'Missing the live data verification plan.'
+        echo 'The data drive will stay offline.'
+    fi
+fi
 lsblk -o NAME,MODEL,SERIAL,SIZE,MOUNTPOINTS
 echo 'Verify this operator fingerprint and the physical system serial. This erases the selected 2 TB drive.'
 read -r -p "Type 'ERASE $serial' to install Strix on $disk: " approval

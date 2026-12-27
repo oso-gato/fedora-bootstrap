@@ -16,6 +16,7 @@ from zipfile import ZipFile, BadZipFile
 
 import ignition
 import strix
+import strix_data
 from plan import github_key, key_details, public_key, require
 
 HERE = Path(__file__).resolve().parent
@@ -141,13 +142,17 @@ def operator(args, *, check=False):
     return record, selected, ports
 
 
-def live_config(key, disks, raw_hash, ports=()):
+def live_config(key, disks, raw_hash, ports=(), *, reuse_data=False):
     """Use the same wired network on the live USB and installed host."""
     host = strix.config(key)
     provision_bond(host, ports)
+    if reuse_data:
+        strix_data.reuse(host, disks["data"], key)
     dest = ignition.encode(host)
     live = ignition.config(key)
     provision_bond(live, ports)
+    if reuse_data:
+        strix_data.guard(live, disks["data"])
     ignition.add(live, "/etc/hostname", b"strix-installer\n")
     ignition.add(live, "/etc/strix-usb/strix.ign", dest, 0o600)
     ignition.add(live, "/etc/strix-usb/plan.json",
@@ -167,8 +172,9 @@ def live_config(key, disks, raw_hash, ports=()):
 
 def setup_hash():
     # Bind the workstation's generator, installer and the nested host payload to the tested release.
-    return sha(b"".join(live_config("public-key-placeholder", {"system": "A", "data": "B"},
-                                   "raw-placeholder", ports) for ports in ((), ("enp1s0", "enp2s0"))))
+    return sha(b"".join(live_config("public-key-placeholder", {"system": "a"*64, "data": "b"*64},
+                                   "raw-placeholder", ports, reuse_data=reuse)
+                        for ports in ((), ("enp1s0", "enp2s0")) for reuse in (False, True)))
 
 
 def cpio(data):
@@ -274,6 +280,8 @@ def main():
     src.add_argument("--record", type=Path, help="Trusted local Strix inventory record, requires --public-key")
     parser.add_argument("--public-key", type=Path, help="Use this OpenSSH public key instead of selecting by fingerprint")
     parser.add_argument("--lacp", action="store_true", help="Use the two recorded wired ports with an already configured LACP switch")
+    parser.add_argument("--reuse-data", action="store_true",
+                        help="Trust and remount the previous four Strix XFS volumes after checking their identities. Never format them.")
     parser.add_argument("--release", type=Path, help="Use this extracted signed USB release instead of downloading")
     parser.add_argument("--output", type=Path, help="New ISO path, defaults to ~/Downloads/strix.iso")
     action = parser.add_mutually_exclusive_group()
@@ -294,6 +302,8 @@ def main():
         _, _, ports = operator(args, check=True)
         print("Distinct 2 TB system and 4 TB data records found.")
         print("Wired setup:", "two recorded LACP ports" if ports else "DHCP")
+        if args.reuse_data:
+            print("Reuse requested. The live USB must verify all four existing Strix partitions before installation.")
         print("Inventory only. No hardware inspected, image downloaded or media written.")
         return
     target = (args.output or Path.home() / "Downloads/strix.iso").absolute()
@@ -307,7 +317,9 @@ def main():
         folder = args.release.absolute() if args.release else tmp
         manifest = verified(folder, revision)
         disks, key, ports = operator(args)
-        data = live_config(key, disks, manifest["raw"], ports)
+        if args.reuse_data:
+            print("Reuse selected. Trust the previous home, containers and VM definitions, including any automatic startup.")
+        data = live_config(key, disks, manifest["raw"], ports, reuse_data=args.reuse_data)
         image = tmp / "personal.iso"
         render(folder / "strix-usb.iso", image, manifest, data)
         require(stat.S_IMODE(image.stat().st_mode) == 0o600, "Use a private filesystem for the ISO.")

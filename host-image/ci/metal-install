@@ -38,7 +38,7 @@ sudo rm "${iso[0]}"
     grep -Fq -- '--insecure-ignore-tlog' client/strix_usb.py
     python3 -B client/strix_usb.py "${args[@]}"
     sha256sum -c strix.iso.sha256
-    rm usb/USB.sigstore.json
+    mv usb/USB.sigstore.json test-bundle
 )
 sudo mv strix.iso disk/strix.iso
 sudo chmod 0644 disk/strix.iso
@@ -128,4 +128,6 @@ shutdown_vm
 check_data
 rm nvme-boot.qcow2 known_hosts
 echo 'PASS direct UEFI NVMe boot without USB, exact system root, Ignition, SELinux, verified OS digest and unchanged data disk'
+# shellcheck disable=SC1091
+source "$ci/metal-reuse"
 cp /usr/share/OVMF/OVMF_VARS_4M.fd vars.fd
