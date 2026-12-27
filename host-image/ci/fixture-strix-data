@@ -39,5 +39,18 @@ udevadm trigger --subsystem-match=block --action=change
 udevadm settle
 lsblk -b -o NAME,TYPE,SIZE,START,PTTYPE,FSTYPE,LABEL,UUID,PARTLABEL
 /usr/local/libexec/strix-data verify
+preflight() { unshare --mount --propagation private /usr/local/libexec/strix-data preflight; }
+probe=$(mktemp -d /var/tmp/identity.XXXXXXXX)
+mount "${d}p1" "$probe"
+mv "$probe/core" "$probe/held"
+umount "$probe"
+if preflight; then exit 1; fi
+test ! -e /run/strix-writing
+mount "${d}p1" "$probe"
+mv "$probe/held" "$probe/core"
+umount "$probe"
+rmdir "$probe"
+preflight
+echo 'PASS missing home refused before erase and previous home accepted by read-only XFS preflight'
 test ! -e /run/strix-writing
 echo 'PASS synthetic four-volume XFS data device matches the installer'

@@ -26,6 +26,7 @@ disk=/var/lib/libvirt/images/strix-proof.qcow2
 if [[ $1 == create ]]; then
     [[ ! -e $disk && ! -e /etc/libvirt/qemu/strix-proof.xml ]]
     mkdir -p /var/lib/libvirt/images
+    test ! -e /var/lib/libvirt/fixture-uuid
     qemu-img create -q -f qcow2 "$disk" 128M
     restorecon -R /var/lib/libvirt/images
     cat >/run/guest.xml <<EOF

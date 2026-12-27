@@ -67,7 +67,8 @@ check_disk() {
     if $usb && [[ -e /etc/strix/data.json ]]; then
         [[ $(jq -er .data "$plan") == "$(jq -er .disk /etc/strix/data.json)" ]] ||
             fail 'Data drive plan conflicts with the protected NVMe.'
-        /usr/local/libexec/strix-data verify || fail 'Data verification failed. No installation will run.'
+        unshare --mount --propagation private /usr/local/libexec/strix-data preflight ||
+            fail 'Data verification failed. No installation will run.'
     fi
 }
 check_disk

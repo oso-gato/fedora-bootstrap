@@ -36,7 +36,7 @@ def guard(cfg, disk):
 
 
 def reuse(cfg, disk, key):
-    """Only the installed system mounts data. Ignition never partitions it."""
+    """Only the installed system mounts data writable. Ignition never partitions it."""
     guard(cfg, disk)
     # /var/home will cover Ignition's original login key. Do not authorize a
     # previous installation's keys just because the home was retained.

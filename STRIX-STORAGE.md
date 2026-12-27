@@ -86,7 +86,9 @@ python3 -B coreos/strix_usb.py --inventory OWNER/REPOSITORY --reuse-data --flash
    sizes, XFS labels and UUIDs. It rejects mounted volumes, unexpected
    children and duplicate filesystem identities. This runs before the
    erase prompt, again under the writer lock, and on the installed OS
-   before the data mounts. The live installer never mounts the data drive.
+   before the data mounts. Only in reuse mode, the live installer also
+   inspects directory ownership in a private, read-only mount namespace
+   with XFS journal replay disabled. It reads no private file contents.
 2. The [generated systemd units](coreos/strix_data.py) make all four
    volumes required for normal boot. If verification fails after the
    reset, inspect the disk from verified live media. Do not start a

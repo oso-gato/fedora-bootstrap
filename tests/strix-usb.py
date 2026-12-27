@@ -256,8 +256,9 @@ assert len(sys.argv)==9 and Path(sys.argv[8]).name=="USB.json"
         for cfg in (live,host):
             self.assertEqual(set(cfg["storage"]),{"files"})
             self.assertEqual(len([p for p in files(cfg) if p.endswith(".nmconnection")]),3)
-        for key in ("mkfs", "wipefs", "sgdisk", "parted", "mount -t"):
+        for key in ("mkfs", "wipefs", "sgdisk", "parted", "xfs_repair"):
             self.assertNotIn(key.encode(),embedded[usb.strix_data.PROGRAM])
+        self.assertIn(b"mount -t xfs -o ro,norecovery,noexec,nosuid,nodev",embedded[usb.strix_data.PROGRAM])
 
     def test_attached_download_is_the_tested_main_run(self):
         payload=io.BytesIO()
