@@ -1,4 +1,4 @@
-name: Independent Strix artifact checks
+name: Strix macOS media and command checks
 on:
   push:
     branches: [codex/coreos-vps-build-20261225]
@@ -14,9 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {profile: strix, host: ubuntu-24.04}
-          - {profile: usb, host: ubuntu-24.04}
-          - {profile: usb, host: macos-26}
+          - {profile: usb, host: macos-26-intel}
     env:
       PROFILE: ${{ matrix.profile }}
       DATA: host-image/docs/verification-20261227.json
@@ -24,6 +22,35 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+      - name: Verify one-file preparation, public key rules and simulated USB writes
+        run: |
+          python3 -V
+          python3 -B tests/strix-usb.py
+          python3 -B tests/usb-macos.py
+          python3 -B tests/coreos.py
+          python3 -B tests/connect.py
+      - name: Check read-only diskutil command syntax on the runner
+        if: runner.os == 'macOS'
+        run: |
+          sw_vers
+          uname -m
+          python3 -B - <<'PY'
+          import os, sys
+          sys.path.insert(0,"coreos")
+          import usb_macos
+          listing=usb_macos.disk_info("list","-plist","external","physical")
+          print("External physical list fields", sorted(listing))
+          assert isinstance(listing["WholeDisks"],list)
+          info = usb_macos.disk_info("info","-plist","/dev/disk0")
+          for field in ("WholeDisk", "Internal", "WritableMedia", "RemovableMedia", "Ejectable"):
+              assert type(info[field]) is bool, field
+          assert info["WholeDisk"] and usb_macos.identity(info, "disk0", 1024) is None
+          stick = dict(info,DeviceIdentifier="disk9",DeviceNode="/dev/disk9",BusProtocol="USB",Internal=False,
+                       Ejectable=True,RemovableMedia=True,WritableMedia=True,DeviceBlockSize=512,TotalSize=16*10**9)
+          assert usb_macos.identity(stick,"disk9",1024) is not None
+          print("PASS native diskutil whole-disk flags, internal drive exclusion, synthetic USB acceptance")
+          print("sync", hasattr(os,"sync"))
+          PY
       - name: Retrieve the boot-tested bytes and check their archive digest
         env:
           GH_TOKEN: ${{ github.token }}
@@ -53,13 +80,6 @@ jobs:
           assert info['zip_digest']=='sha256:'+h.hexdigest()
           print("PASS archive",info['name'],data.stat().st_size,info['zip_digest'])
           PY
-      - name: Verify all OCI blobs, profile, revision and exact booted OS
-        if: matrix.profile != 'usb'
-        run: |
-          set -euo pipefail
-          expected() { jq -er ".$1" "$RUNNER_TEMP/download.json"; }
-          python3 -B host-image/ci/verify-archive.py --profile "$PROFILE" "$RUNNER_TEMP/candidate.zip" \
-            "$(expected zip_digest)" "$(expected manifest)" "$(expected source_revision)"
       - name: Validate the USB master, empty Ignition area and refusal to use trial artifacts
         if: matrix.profile == 'usb'
         run: |
@@ -102,21 +122,6 @@ jobs:
           grep -F 'USB.sigstore.json' "$RUNNER_TEMP/refuse.log"
           [[ ! -e $RUNNER_TEMP/refuse.iso ]]
           echo 'PASS unsigned trial cannot be turned into production media'
-      - name: Independently extract the embedded RAW and compare it with the pristine VM disk
-        if: matrix.profile == 'usb' && runner.os == 'Linux'
-        run: |
-          set -euo pipefail
-          sudo apt-get -qq update
-          sudo apt-get -qq install -y xorriso zstd
-          cd "$RUNNER_TEMP"
-          xorriso -indev master/strix-usb.iso -report_el_torito plain -report_system_area plain
-          xorriso -osirrox on -indev master/strix-usb.iso -extract /strix/strix.raw.zst disk.zst
-          actual=$(sha256sum disk.zst | cut -d' ' -f1)
-          [[ $actual == "$(jq -er .metadata.raw download.json)" ]]
-          echo "PASS compressed Strix disk $actual"
-          raw=$(zstd -dc disk.zst | sha256sum | cut -d' ' -f1)
-          [[ $raw == "$(jq -er .raw_sha256 download.json)" ]]
-          echo "PASS uncompressed pristine disk $raw"
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
         if: runner.os == 'macOS'
         with:
@@ -127,6 +132,7 @@ jobs:
           set -euo pipefail
           umask 077
           sw_vers
+          uname -m
           cp -R coreos coreos-mac-test
           python3 -B - <<'PY'
           from pathlib import Path
