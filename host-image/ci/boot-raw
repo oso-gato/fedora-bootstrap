@@ -187,7 +187,7 @@ done
 /usr/bin/tailscale status --json | jq -e '.BackendState=="NeedsLogin" and (.Self.ID // "")==""'
 ip link show tailscale0 >/dev/null
 rpm -q cockpit-system cockpit-files cockpit-podman cockpit-networkmanager cockpit-selinux cockpit-ostree tailscale
-echo 'PASS native Tailscale on a fresh disk with no previous identity, loopback Cockpit, 200 GB root growth'
+echo "PASS fresh native Tailscale with no previous identity, loopback Cockpit and root growth on a $3 byte disk"
 GUEST
 [[ $(ssh_lab 'sudo bootc status --json' | jq -er .status.booted.image.imageDigest) == "$TESTED_MANIFEST" ]]
 echo "PASS raw disk directly booted the verified manifest $TESTED_MANIFEST"

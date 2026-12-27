@@ -113,7 +113,11 @@ def live_config(key, disks, raw_hash):
     ignition.add(live, "/var/usrlocal/bin/strix-install", (HERE / "strix-install").read_bytes(), 0o755)
     ignition.add(live, "/etc/profile.d/91-strix-installer.sh", (HERE / "strix-live.sh").read_bytes())
     live["systemd"]["units"] += [
+        # Reserve only the live installer's tty1. Fedora 45 introduced
+        # kmsconvt, which would otherwise hang up the pending confirmation.
         {"name": "getty@tty1.service", "mask": True},
+        {"name": "kmsconvt@tty1.service", "mask": True},
+        {"name": "autovt@tty1.service", "mask": True},
         {"name": "strix-installer.service", "enabled": True,
          "contents": (HERE / "strix-installer.service").read_text()}]
     return ignition.encode(live)

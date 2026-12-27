@@ -62,20 +62,19 @@ isolation=on launch 14336 -drive if=pflash,format=raw,readonly=on,file=/usr/shar
     -drive file=blank.raw,format=raw,if=none,id=system -device nvme,drive=system,serial=STRIX_SYSTEM
 wait_boot
 ssh_lab 'test "$(hostname)" = strix-installer && test -d /sys/firmware/efi && test -e /run/ostree-live && lsblk -b -o NAME,SERIAL,SIZE,TRAN,FSTYPE'
-console_text() { ssh_lab 'sudo cat /dev/vcs1'; }
+console_text() { ssh_lab 'sudo cat /dev/vcs1' | tr -s ' '; }
 for _ in {1..45}; do
     if console_text >screen && grep -q 'ERASE STRIX_SYSTEM' screen; then break; fi
     sleep 2
 done
 if ! grep -q 'ERASE STRIX_SYSTEM' screen; then
     cat screen
-    ssh_lab 'sudo systemctl status --no-pager strix-installer.service; sudo journalctl -b -u strix-installer --no-pager -n 20'
+    ssh_lab 'sudo systemctl status --no-pager strix-installer.service; sudo journalctl -b -u strix-installer --no-pager -n 20; systemctl list-units --all | grep -E "(kmscon|getty|tty1)"' || :
     exit 1
 fi
 # An ordinary SSH login must get the same automatic prompt. No install
 # command is supplied. A wrong serial must return to the shell before writing.
-printf 'ERASE STRIX_DATA\nexit\n' | ssh_lab tty 'exec -a -bash /bin/bash --login -i' >cancel.log 2>&1 || :
-grep -Fq 'Cancelled before writing.' cancel.log || { tail -n 20 cancel.log; exit 1; }
+python3 -B "$ci/login-probe.py" strix-cancel "$port"
 ssh_lab 'test ! -e /run/strix-writing && test "$(lsblk -rdno TYPE /dev/nvme*n1 | wc -l)" = 2 && test "$(lsblk -rn -o TYPE /dev/nvme*n1 | wc -l)" = 2'
 echo 'PASS rejected the wrong drive over SSH while local confirmation remained available'
 python3 -B "$ci/usb-keys.py" keyboard.sock

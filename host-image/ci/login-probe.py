@@ -19,7 +19,7 @@ elif mode in ("stage", "device", "finish"):
     options = ["-i", "key", "-o", "UserKnownHostsFile=known_hosts", "-o", f"HostKeyAlias=[127.0.0.1]:{port}",
                "-o", f"ProxyCommand=sudo -n podman exec -i {peer} /usr/bin/tailscale --socket=/run/peer.sock nc %h 22"]
 else:
-    assert mode in ("defer", "join", "existing", "quiet") and not extra
+    assert mode in ("defer", "join", "existing", "quiet", "strix-cancel") and not extra
     options = ["-i", "key", "-o", "UserKnownHostsFile=known_hosts"]
 ssh = ["ssh", "-F", "/dev/null", "-tt", "-p", port, "-o", "IdentitiesOnly=yes",
        "-o", "StrictHostKeyChecking=yes", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
@@ -59,6 +59,10 @@ try:
         else:
             wait(b"Installation complete. Reboot scheduled.", 600)
             assert proc.wait(timeout=75) in (0, 255)
+    elif mode == "strix-cancel":
+        wait(b"Type 'ERASE STRIX_SYSTEM' to install Strix on /dev/nvme", 90)
+        send("ERASE STRIX_DATA")
+        wait(b"Cancelled before writing.")
     elif mode in ("defer", "join"):
         wait(prompt)
         send("skip" if mode == "defer" else "")

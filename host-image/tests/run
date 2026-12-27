@@ -19,4 +19,5 @@ done
 python3 -B tests/controls.py
 python3 -B tests/artifacts.py
 python3 -B tests/packages.py
+python3 -B tests/hardware.py
 python3 -B tests/vpn.py
