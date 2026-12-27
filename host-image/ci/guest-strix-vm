@@ -2,10 +2,13 @@
 # Runs in an isolated guest booted from the Strix installer, never on a host.
 set -Eeuo pipefail
 trap 'echo "Strix vm precondition failed on line $LINENO"' ERR
-[[ $# == 1 && $1 == @(create|recover) && $EUID == 0 && $(systemd-detect-virt --vm) == kvm ]]
+[[ $# == 2 && $1 == @(create|recover) && $2 == @(qemu|kvm) && $EUID == 0 && $(systemd-detect-virt --vm) == kvm ]]
+kind=$2
+name=strix-proof-$kind
+echo "Checking $1 domain $name"
 [[ $(hostname) == strix && $(getenforce) == Enforcing && -e /run/ostree-booted ]]
 [[ $(lsblk -drno SERIAL /dev/nvme*n1 | sort) == $'STRIX_DATA\nSTRIX_SYSTEM' ]]
-trap 'echo "VM exercise failed at line $LINENO"; systemctl --failed; journalctl -b -u virtqemud -u virtnetworkd -u strix-data-prepare --no-pager -n 25; tail -25 /var/log/libvirt/qemu/strix-proof.log || :; journalctl -b --grep="avc: *denied" --no-pager -n 12 || :' ERR
+trap 'echo "VM exercise failed at line $LINENO"; systemctl --failed; journalctl -b -u virtqemud -u virtnetworkd -u strix-data-prepare --no-pager -n 25; tail -25 "/var/log/libvirt/qemu/$name.log" || :; journalctl -b --grep="avc: *denied" --no-pager -n 12 || :' ERR
 /usr/local/libexec/strix-data status
 for pair in 1:/var/home 2:/var/lib/containers 3:/var/lib/libvirt 4:/var/log; do
     [[ $(cat "${pair#*:}/fixture") == "retained-${pair%%:*}" ]]
@@ -40,8 +43,11 @@ v pool-list --all
 v nodedev-list --cap system
 virt-install --version
 qemu-system-x86_64 -accel help
-base=/var/lib/libvirt/images/strix-proof
-serial=/var/log/libvirt/qemu/strix-proof-serial.log
+# Keep accelerated UEFI and TPM timing independent in a nested runner.
+# These are persistent test definitions and never replace one another.
+base=/var/lib/libvirt/images/$name
+serial=/var/log/libvirt/qemu/$name-serial.log
+fixture=/var/lib/libvirt/fixture-$kind
 disk=$base.qcow2
 linux_guest() {
     # Use only the existing signed Fedora kernel and a minimal userspace
@@ -88,18 +94,22 @@ reference=/run/strix-proof-reference.raw
 truncate -s 128M "$reference"
 printf 'Strix persistent guest block\n' | dd of="$reference" bs=512 seek=2048 conv=notrunc status=none
 if [[ $1 == create ]]; then
-    [[ ! -e $disk && ! -e /etc/libvirt/qemu/strix-proof.xml ]]
-    test ! -e /var/lib/libvirt/fixture-uuid
+    [[ ! -e $disk && ! -e /etc/libvirt/qemu/$name.xml ]]
+    test ! -e "$fixture-uuid"
     qemu-img convert -f raw -O qcow2 "$reference" "$disk"
     linux_guest
     restorecon "$disk" "$base.vmlinuz" "$base.initrd"
 fi
 define_vm() {
-    local cpu=maximum
-    if [[ $kind == kvm ]]; then cpu=host-passthrough; fi
+    local cpu=maximum device=
+    if [[ $kind == kvm ]]; then
+        cpu=host-passthrough
+    else
+        device='<tpm model="tpm-crb"><backend type="emulator" version="2.0"/></tpm>'
+    fi
     cat >/run/guest.xml <<EOF
 <domain type="$kind">
-  <name>strix-proof</name>
+  <name>$name</name>
   <memory unit="MiB">1024</memory><vcpu>1</vcpu>
   <cpu mode="$cpu"/>
   <os firmware="efi"><type arch="x86_64" machine="q35">hvm</type>
@@ -112,7 +122,7 @@ define_vm() {
     <disk type="file" device="disk"><driver name="qemu" type="qcow2"/>
       <source file="$disk"/><target dev="vda" bus="virtio"/></disk>
     <interface type="network"><source network="default"/><model type="virtio"/></interface>
-    <tpm model="tpm-crb"><backend type="emulator" version="2.0"/></tpm>
+    $device
     <serial type="file"><source path="$serial" append="off"/><target port="0"/></serial>
   </devices>
 </domain>
@@ -120,16 +130,12 @@ EOF
     v define /run/guest.xml
 }
 if [[ $1 == create ]]; then
-    kind=qemu
-    if [[ -c /dev/kvm ]]; then kind=kvm; fi
     define_vm
-    v domuuid strix-proof >/var/lib/libvirt/fixture-uuid
+    v domuuid "$name" >"$fixture-uuid"
 else
-    [[ -s $disk && -s /etc/libvirt/qemu/strix-proof.xml ]]
-    v domuuid strix-proof | cmp - /var/lib/libvirt/fixture-uuid
-    sha256sum -c /var/lib/libvirt/fixture-hashes
-    kind=$(cat /var/lib/libvirt/fixture-kind)
-    [[ $kind == @(qemu|kvm) ]]
+    [[ -s $disk && -s /etc/libvirt/qemu/$name.xml ]]
+    v domuuid "$name" | cmp - "$fixture-uuid"
+    sha256sum -c "$fixture-hashes"
 fi
 qemu-img check -q "$disk"
 qemu-img compare -q -f raw -F qcow2 "$reference" "$disk"
@@ -138,19 +144,19 @@ boot() {
     # The guest's log goes through virtlogd. An old log must never pass
     # the second boot check. Keep it outside the disk image directory.
     rm -f -- "$serial"
-    v start strix-proof
+    v start "$name"
     for ((elapsed=0; elapsed<$1; elapsed++)); do
         if [[ -e $serial ]] && grep -aqF STRIX-PROOF-LINUX-PID-1 "$serial"; then return; fi
         sleep 1
     done
     echo "No Linux startup marker after $1 seconds with $kind"
-    v domstate strix-proof --reason || :
-    v domstats strix-proof --cpu-total --state || :
-    v qemu-monitor-command strix-proof --hmp 'info cpus' || :
-    v qemu-monitor-command strix-proof --hmp 'info registers' | head -n 15 || :
+    v domstate "$name" --reason || :
+    v domstats "$name" --cpu-total --state || :
+    v qemu-monitor-command "$name" --hmp 'info cpus' || :
+    v qemu-monitor-command "$name" --hmp 'info registers' | head -n 15 || :
     ls -lZ "$serial" || :
     tail -40 "$serial" || :
-    tail -65 /var/log/libvirt/qemu/strix-proof.log || :
+    tail -65 "/var/log/libvirt/qemu/$name.log" || :
     journalctl -b -k -g 'kvm|KVM' --no-pager -n 10 || :
 }
 # Firmware and serial I/O in a nested VM can be slow. No guest
@@ -160,16 +166,21 @@ grep -aF STRIX-PROOF-DISK-READ "$serial"
 grep -aF STRIX-PROOF-LINUX-PID-1 "$serial"
 grep -aF "Linux version $(uname -r)" "$serial"
 echo "Guest accelerator: $kind"
-v domstate strix-proof | grep -Fx running
-v domblklist strix-proof | awk -v disk="$disk" '$1 == "vda" && $2 == disk {print; seen=1} END {exit !seen}'
-v domiflist strix-proof
-v domstats strix-proof --state --cpu-total
-v destroy strix-proof
+v domstate "$name" | grep -Fx running
+v domblklist "$name" | awk -v disk="$disk" '$1 == "vda" && $2 == disk {print; seen=1} END {exit !seen}'
+v domiflist "$name"
+v domstats "$name" --state --cpu-total
+v destroy "$name"
 if [[ $1 == create ]]; then
-    printf '%s\n' "$kind" >/var/lib/libvirt/fixture-kind
-    nvram=$(find /var/lib/libvirt/qemu/nvram -name 'strix-proof*' -type f -size +0c -print -quit)
-    tpm=$(find /var/lib/libvirt/swtpm -name '*permall*' -type f -size +0c -print -quit)
-    [[ -s $nvram && -s $tpm ]] || { ls -laR /var/lib/libvirt/{qemu/nvram,swtpm}; exit 1; }
-    sha256sum "$disk" "$nvram" "$tpm" "$base.vmlinuz" "$base.initrd" >/var/lib/libvirt/fixture-hashes
+    nvram=$(find /var/lib/libvirt/qemu/nvram -name "$name*" -type f -size +0c -print -quit)
+    [[ -s $nvram ]] || { ls -la /var/lib/libvirt/qemu/nvram; exit 1; }
+    state=("$disk" "$nvram" "$base.vmlinuz" "$base.initrd")
+    if [[ $kind == qemu ]]; then
+        tpm=$(find "/var/lib/libvirt/swtpm/$(cat "$fixture-uuid")" -name '*permall*' -type f -size +0c -print -quit)
+        [[ -s $tpm ]] || { ls -laR /var/lib/libvirt/swtpm; exit 1; }
+        state+=("$tpm")
+    fi
+    sha256sum "${state[@]}" >"$fixture-hashes"
 fi
-echo "PASS $1 VM via system libvirt ($kind), UEFI, TPM, virtual NIC and persistent disk on enforcing Strix"
+if [[ $kind == qemu ]]; then echo "PASS $1 software TPM 2.0 on the emulated guest"; fi
+echo "PASS $1 VM via system libvirt ($kind), UEFI, virtual NIC and persistent disk on enforcing Strix"

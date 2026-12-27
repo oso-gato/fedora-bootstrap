@@ -59,11 +59,25 @@ for mode in create recover; do
     echo 'PASS fresh operator key works and the obsolete key is refused'
     ssh_lab 'echo "Rehearsal for $(hostname) - $(systemd-detect-virt --vm) - $(getenforce)"; lsblk -dno NAME,SERIAL /dev/nvme*n1; sudo /usr/local/libexec/strix-data status'
     ssh_lab bash -seu -- "$mode" <"$ci/guest-strix-volumes"
-    ssh_lab sudo bash -seu -- "$mode" <"$ci/guest-strix-vm"
+    if [[ $mode == create ]]; then
+        domains=(qemu)
+        acceleration=$(ssh_lab 'if test -c /dev/kvm; then echo kvm; else echo software; fi')
+        if [[ $acceleration == kvm ]]; then domains+=(kvm); else echo 'Worker has no nested KVM device'; fi
+    fi
+    # Test each definition independently, and report all outcomes before
+    # deciding whether this candidate can advance.
+    for kind in "${domains[@]}"; do
+        if [[ -f "failed-$kind" ]]; then continue; fi
+        if ! ssh_lab sudo bash -seu -- "$mode" "$kind" <"$ci/guest-strix-vm"; then
+            touch "failed-$kind" vm-failed
+        fi
+    done
     shutdown_vm
     rm "$mode.qcow2"
 done
-echo 'PASS two pristine system disks used the same data drive and retained a working VM'
+if [[ ! -e vm-failed ]]; then
+    echo "PASS two pristine system disks used the same data drive and recovered ${#domains[@]} working VM(s)"
+fi
 # Give an exact copy a different serial. UUID-only mounts would accept
 # this disk. The installed check must reject it before writing to it.
 qemu-img create -q -f qcow2 -F qcow2 -b "$lab/reinstall.qcow2" mismatch.qcow2
