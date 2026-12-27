@@ -28,6 +28,8 @@ jobs:
           python3 -B tests/coreos.py
           python3 -B tests/connect.py
           python3 -B tests/host-setup.py
+          python3 -B tests/strix-usb.py
+          python3 -B tests/usb-macos.py
           # Bubblewrap drops all capabilities. Give the isolated root
           # a private checkout outside the runner's private home.
           fixture=$(sudo mktemp -d)

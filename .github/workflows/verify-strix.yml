@@ -52,3 +52,61 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
+  client:
+    if: github.repository == 'oso-gato/fedora-bootstrap' && contains(github.event.head_commit.message, '[client]')
+    runs-on: ${{ matrix.host }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [macos-15, macos-26, ubuntu-24.04]
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Verify one-file preparation, public key rules and simulated USB writes
+        run: |
+          python3 -V
+          python3 -B tests/strix-usb.py
+          python3 -B tests/usb-macos.py
+          python3 -B tests/coreos.py
+          python3 -B tests/connect.py
+      - name: Check read-only diskutil command syntax on the runner
+        if: runner.os == 'macOS'
+        run: |
+          sw_vers
+          python3 -B - <<'PY'
+          import os, sys
+          sys.path.insert(0,"coreos")
+          import usb_macos
+          listing=usb_macos.disk_info("list","-plist","external","physical")
+          print("External physical list fields", sorted(listing))
+          assert isinstance(listing["WholeDisks"],list)
+          print("Disk info fields", sorted(usb_macos.disk_info("info","-plist","/dev/disk0")))
+          print("sync", hasattr(os,"sync"))
+          PY
+  compare:
+    if: github.repository == 'oso-gato/fedora-bootstrap' && contains(github.event.head_commit.message, '[client]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Compare upstream Fedora 45 standard bootc content against the signed FCOS inventory
+        working-directory: .
+        run: |
+          set -euo pipefail
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y skopeo podman
+          image=quay.io/fedora/fedora-bootc
+          digest=$(skopeo inspect --retry-times=3 --raw "docker://$image:45" |
+            jq -er '[.manifests[] | select(.platform.architecture=="amd64" and .platform.os=="linux")]|select(length==1)|.[0].digest')
+          echo "$image@$digest"
+          sudo podman pull --retry=3 "$image@$digest"
+          sudo podman run --rm --read-only --cap-drop=all --network=none --security-opt=no-new-privileges \
+            --user 65534:65534 --entrypoint /usr/bin/rpm "$image@$digest" -qa --qf '%{NAME} %{VERSION}-%{RELEASE}\n' >inventory
+          wc -l inventory
+          for pkg in kernel-core NetworkManager linux-firmware NetworkManager-wifi wpa_supplicant wireless-regdb mt7xxx-firmware bluez ignition zincati bootc podman rpm-ostree; do
+            grep "^$pkg " inventory || echo "No $pkg"
+          done

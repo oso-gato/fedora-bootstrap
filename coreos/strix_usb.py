@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare one personal Strix USB image on macOS or Linux. Never opens a device for writing."""
+"""Prepare one personal Strix USB image on macOS or Linux. The optional --flash prompt is for Mac USB sticks only."""
 import argparse
 import hashlib
 import json
@@ -218,7 +218,10 @@ def main():
     parser.add_argument("--public-key", type=Path, help="Use this OpenSSH public key instead of selecting by fingerprint")
     parser.add_argument("--release", type=Path, help="Use this extracted signed USB release instead of downloading")
     parser.add_argument("--output", type=Path, default=Path.home() / "Downloads/strix.iso")
+    parser.add_argument("--flash", action="store_true", help="macOS only, offer to write and verify one removable stick")
     args = parser.parse_args()
+    if args.flash and sys.platform != "darwin":
+        parser.error("--flash requires macOS. Omit it to create a USB image on Linux.")
     os.umask(0o077)
     target = args.output.absolute()
     sums = target.with_suffix(".iso.sha256")
@@ -251,7 +254,11 @@ def main():
     print("Verified Strix", manifest["image"])
     print("Personal USB image:", target)
     print("SHA256:", checksum)
-    print("Write as a disk image. Boot the USB once. Verify the system drive serial at the erase prompt.")
+    if args.flash:
+        import usb_macos
+        usb_macos.write(target, checksum)
+    else:
+        print("Write as a raw disk image. Boot the USB once. Verify the system drive serial at the erase prompt.")
 
 
 if __name__ == "__main__":
