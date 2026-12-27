@@ -124,6 +124,7 @@ data=$(drive STRIX_DATA)
 GUEST
 [[ $(ssh_lab 'sudo bootc status --json' | jq -er .status.booted.image.imageDigest) == "$TESTED_MANIFEST" ]]
 ssh_lab 'sudo sha256sum --check --quiet -' <native-files.sha256
+if ! ssh_lab sudo bash -seu <"$ci/guest-strix-radio"; then touch radio-failed; fi
 if ! ssh_lab sudo bash -seu <"$ci/guest-strix-net"; then touch network-failed; fi
 shutdown_vm
 check_data

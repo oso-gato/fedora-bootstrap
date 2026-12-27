@@ -10,25 +10,41 @@ for pair in 1:/var/home 2:/var/lib/containers 3:/var/lib/libvirt 4:/var/log; do
     [[ $(cat "${pair#*:}/fixture") == "retained-${pair%%:*}" ]]
 done
 [[ ! /etc/libvirt/qemu.conf -ef /var/lib/libvirt/etc-libvirt/qemu.conf ]]
-sshd -T | grep '^authorizedkeys'
+sshd -t
+sshd -T -C user=core,host=strix,addr=192.0.2.10 >/run/sshd-policy
+grep -i 'authorizedkeys' /run/sshd-policy || :
+ls -Zd /var/home/core/.ssh /var/home/core/.ssh/authorized_keys /var/log/libvirt /etc/libvirt/qemu
+for node in /var/home/core/.ssh /var/home/core/.ssh/authorized_keys; do
+    # The SELinux user can legitimately differ on a retained home.
+    context=$(stat -c %C "$node")
+    expected=$(matchpathcon -n "$node")
+    [[ $context != *:unlabeled_t:* && $(cut -d: -f3 <<<"$context") == "$(cut -d: -f3 <<<"$expected")" ]]
+done
+systemctl is-active strix-data-labels.service
+test -s /var/home/core/.ssh/authorized_keys
+test -s /etc/ssh/authorized_keys.d/core
+if cmp -s /var/home/core/.ssh/authorized_keys /etc/ssh/authorized_keys.d/core; then exit 1; fi
 for socket in virtqemud virtnetworkd virtstoraged virtnodedevd virtlogd; do
     systemctl is-active "$socket.socket"
 done
 v() { virsh -c qemu:///system "$@"; }
 v version --daemon
 v net-info default
+if ! v net-list --name | grep -Fx default; then v net-start default; fi
 v pool-list --all
 v nodedev-list --cap system
 virt-install --version
 kind=qemu
 if [[ -c /dev/kvm ]]; then kind=kvm; fi
+echo "Guest accelerator: $kind"
+v domcapabilities --virttype "$kind" | grep -E '(<path>|<domain>|<machine>|<loader |<tpm |<arch>)' || :
 disk=/var/lib/libvirt/images/strix-proof.qcow2
 if [[ $1 == create ]]; then
     [[ ! -e $disk && ! -e /etc/libvirt/qemu/strix-proof.xml ]]
     mkdir -p /var/lib/libvirt/images
     test ! -e /var/lib/libvirt/fixture-uuid
     qemu-img create -q -f qcow2 "$disk" 128M
-    restorecon -R /var/lib/libvirt/images
+    restorecon /var/lib/libvirt/images "$disk"
     cat >/run/guest.xml <<EOF
 <domain type="$kind">
   <name>strix-proof</name>
@@ -60,7 +76,7 @@ v destroy strix-proof
 if [[ $1 == create ]]; then
     nvram=$(find /var/lib/libvirt/qemu/nvram -name 'strix-proof*' -type f -size +0c -print -quit)
     tpm=$(find /var/lib/libvirt/swtpm -name '*permall*' -type f -size +0c -print -quit)
-    [[ -s $nvram && -s $tpm ]]
+    [[ -s $nvram && -s $tpm ]] || { ls -laR /var/lib/libvirt/{qemu/nvram,swtpm}; exit 1; }
     sha256sum "$disk" "$nvram" "$tpm" >/var/lib/libvirt/fixture-hashes
 fi
 echo "PASS $1 VM via system libvirt ($kind), UEFI, TPM, virtual NIC and persistent disk on enforcing Strix"

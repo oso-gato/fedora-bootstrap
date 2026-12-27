@@ -1,0 +1,26 @@
+#!/usr/bin/bash
+# Only the disposable UEFI guest. Loading a driver cannot prove that a
+# physical MT7925 accepts its firmware or works with a particular AP.
+set -Eeuo pipefail
+[[ $EUID == 0 && $(hostname) == strix && $(systemd-detect-virt --vm) == kvm ]]
+[[ $(lsblk -dno SERIAL /dev/nvme1n1) == STRIX_SYSTEM && $(getenforce) == Enforcing ]]
+trap 'echo "Radio check failed at line $LINENO"; journalctl -b -u NetworkManager -u bluetooth -u wpa_supplicant --no-pager -n 25' ERR
+modprobe mt7925e
+modprobe btusb
+test -d /sys/module/mt7925e
+test -d /sys/module/btusb
+systemctl start wpa_supplicant.service bluetooth.service
+systemctl is-active wpa_supplicant.service bluetooth.service NetworkManager.service
+busctl --system --no-pager --no-legend list >/run/strix-bus
+grep -E '^fi\.w1\.wpa_supplicant1[[:space:]]+[0-9]' /run/strix-bus
+grep -E '^org\.bluez[[:space:]]+[0-9]' /run/strix-bus
+nmcli --offline connection add type wifi con-name strix-wifi-test ssid synthetic-radio > /run/strix-wifi-test
+grep -Fxq 'ssid=synthetic-radio' /run/strix-wifi-test
+pid=$(systemctl show NetworkManager -p MainPID --value)
+if grep -Fq libnm-device-plugin-wifi.so "/proc/$pid/maps"; then
+    echo 'PASS running NetworkManager loaded the Wi-Fi plugin'
+fi
+iw reg get
+journalctl -k -b --no-pager -g 'cfg80211|regulatory.db' || :
+if journalctl -k -b --no-pager | grep -iE '(fail.*regulatory\.db|regulatory\.db.*(fail|invalid|malformed|missing))'; then exit 1; fi
+echo 'PASS booted wireless driver loading, Wi-Fi profile parsing and supplicant and BlueZ bus services'

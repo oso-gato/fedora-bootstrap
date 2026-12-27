@@ -50,10 +50,7 @@ for mode in create recover; do
     qemu-img create -q -f qcow2 -F qcow2 -b "$lab/reinstall.qcow2" "$mode.qcow2"
     isolation=on launch 8192 "${reuse_hw[@]}" -drive file="$mode.qcow2",format=qcow2,if=none,id=system \
         -device nvme,drive=system,serial=STRIX_SYSTEM,bootindex=1
-    if ! (wait_boot); then
-        grep -iE 'failed|dependency|emergency|[Ss]trix|[Ss][Ss][Hh]|cycle|denied|mounting' console | tail -70 || :
-        exit 1
-    fi
+    wait_boot
     if ssh -F /dev/null -i old -p "$port" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=8 \
         -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$lab/known_hosts" core@127.0.0.1 true 2>denied; then
         echo 'Previous key was incorrectly trusted'; exit 1

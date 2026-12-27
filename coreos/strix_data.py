@@ -103,6 +103,23 @@ RequiredBy=local-fs.target
     for directory in ("qemu", "storage"):
         mount("/var/lib/libvirt/etc-libvirt/" + directory, "/etc/libvirt/" + directory,
               "strix-data-prepare.service", "Options=bind")
+    # These two small trees are configuration in their final locations.
+    # Never walk the virtual disks, container storage or the entire home.
+    unit("strix-data-labels.service", """[Unit]
+Description=Restore labels for the mounted libvirt definitions
+DefaultDependencies=no
+RequiresMountsFor=/etc/libvirt/qemu /etc/libvirt/storage
+After=etc-libvirt-qemu.mount etc-libvirt-storage.mount
+Before=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/restorecon -Rx /etc/libvirt/qemu /etc/libvirt/storage
+
+[Install]
+RequiredBy=local-fs.target
+""")
     for service in ("codex-firstboot", "podman", "virtqemud", "virtnetworkd",
                     "virtnodedevd", "virtstoraged", "virtlogd"):
         req = ("[Unit]\nRequiresMountsFor=/var/home /var/lib/containers /var/lib/libvirt "

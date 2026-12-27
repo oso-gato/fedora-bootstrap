@@ -94,6 +94,17 @@ case "$1" in
         home_owner /var/home
         inspect_definitions /var/lib/libvirt
         restorecon /var/home /var/home/core /var/lib/containers /var/lib/libvirt /var/log
+        # A reused home can come from a system with different labels.
+        # Limit this to SSH metadata. Do not recurse into VM disks or
+        # container layers, whose SELinux categories belong to the runtimes.
+        if [[ -d /var/home/core/.ssh && ! -L /var/home/core/.ssh ]]; then
+            restorecon -Rx /var/home/core/.ssh
+        fi
+        if [[ ! -e /var/log/libvirt && ! -L /var/log/libvirt ]]; then
+            install -d -m 0755 /var/log/libvirt
+        fi
+        trusted_directory /var/log/libvirt
+        restorecon /var/log/libvirt
         base=/var/lib/libvirt/etc-libvirt
         if [[ ! -e $base && ! -L $base ]]; then install -d -m 0755 "$base"; fi
         trusted_directory "$base"

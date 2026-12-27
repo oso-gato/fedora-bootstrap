@@ -91,7 +91,7 @@ wait_boot() {
         sleep 3
     done
     tail -n 3 ssh-errors
-    grep -iE 'failed|emergency|ignition.*(err|fail)' console | tail -n 15 || :
+    grep -iE 'failed|emergency|ignition.*(err|fail)|[Ss]trix|cycle|denied|mounting' console | tail -n 45 || :
     return 1
 }
 shutdown_vm() {
@@ -292,7 +292,7 @@ echo 'PASS second cold boot without Ignition input, existing keys and native pri
 if [[ $profile == strix && ${VPS_TEST_HANDOFF:-} == 1 ]]; then
     ssh_lab 'bash handoff/check-handoff run' </dev/null
 fi
-[[ ! -e browser-failed && ! -e dev-failed && ! -e network-failed ]] || exit 1
+[[ ! -e browser-failed && ! -e dev-failed && ! -e network-failed && ! -e radio-failed ]] || exit 1
 
 if [[ $profile == strix && -n ${STRIX_RAW_OUTPUT:-} ]]; then
     [[ ! -e $STRIX_RAW_OUTPUT ]]
