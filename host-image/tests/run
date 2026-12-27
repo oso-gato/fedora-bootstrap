@@ -5,7 +5,7 @@ shellcheck ci/{check-handoff,metal-install,trial-registry,save-archive,metal-ign
 shellcheck ../connect-vps ../coreos.sh ../coreos/{activate-vps,check-release,host-setup,install-coreos,strix-install,vps-image,vps-join}
 command -v jq >/dev/null
 shellcheck ci/usb-media ../coreos/strix-live.sh
-shellcheck ci/{metal-reuse,fixture-strix-data,guest-strix-vm,guest-strix-net,guest-strix-radio} ../coreos/strix-{data,network}
+shellcheck ci/{metal-reuse,fixture-strix-data,guest-strix-vm,guest-strix-net,guest-strix-radio,guest-strix-volumes} ../coreos/strix-{data,network}
 grep -Fxq 'ListenStream=127.0.0.1:9090' vps/rootfs/etc/systemd/system/cockpit.socket.d/10-loopback.conf
 grep -Fxq 'ListenStream=' vps/rootfs/etc/systemd/system/cockpit.socket.d/10-loopback.conf
 for key in ci/keys/*; do

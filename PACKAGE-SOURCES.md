@@ -29,12 +29,14 @@ query, incompatible transaction or invalid signature blocks publication.
 There is no downloaded-binary fallback for host services.
 
 [Strix](STRIX.md) uses the same signed kernel and in-tree modules. The
-[hardware build](host-image/strix/install-hardware) accepts the matching
-Fedora NetworkManager Wi-Fi plugin and MediaTek firmware, with a narrow
-updates-archive lookup limited to those two packages. BlueZ, the wireless
-regulatory database and WPA supplicant come from Fedora. If an addition
-would replace an installed CoreOS RPM, the build stops. No DKMS or
-out-of-tree vendor module is installed on either host.
+[Strix build](host-image/strix/install-hardware) uses only signed Fedora
+packages for the radios, Cockpit Virtual Machines, QEMU/KVM, modular
+libvirt and guest firmware. The archive lookup is restricted to exact
+matches for `NetworkManager-wifi`, `mt7xxx-firmware`, `gnutls-utils` and
+`gnutls-dane` when absent from active repositories. They follow the
+versions of NetworkManager, linux-firmware and GnuTLS already in Stable.
+If an addition would replace an installed RPM, the build stops. Neither
+host uses a DKMS or out-of-tree vendor module.
 
 Build a fresh candidate using the newest available stable release, then
 test it before switching. Use this order for each required capability.

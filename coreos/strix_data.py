@@ -76,6 +76,8 @@ Type=oneshot
 RemainAfterExit=yes
 ExecStart={PROGRAM} verify
 TimeoutStartSec=50
+StandardOutput=journal+console
+StandardError=journal+console
 
 [Install]
 RequiredBy=local-fs.target

@@ -80,6 +80,7 @@ case "$1" in
             trusted_directory "$probe"
             if [[ $n == 0 ]]; then home_owner "$probe"; fi
             if [[ $n == 2 ]]; then inspect_definitions "$probe"; fi
+            if [[ $n == 3 && ( -e $probe/libvirt || -L $probe/libvirt ) ]]; then trusted_directory "$probe/libvirt"; fi
             umount "$probe"
         done
         echo 'Verified existing data directory ownership without writing to the filesystems.'

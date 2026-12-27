@@ -57,9 +57,31 @@ for mode in create recover; do
     fi
     grep -q 'Permission denied (publickey' denied || { cat denied; exit 1; }
     echo 'PASS fresh operator key works and the obsolete key is refused'
+    ssh_lab 'echo "Rehearsal for $(hostname) - $(systemd-detect-virt --vm) - $(getenforce)"; lsblk -dno NAME,SERIAL /dev/nvme*n1; sudo /usr/local/libexec/strix-data status'
+    ssh_lab bash -seu -- "$mode" <"$ci/guest-strix-volumes"
     ssh_lab sudo bash -seu -- "$mode" <"$ci/guest-strix-vm"
     shutdown_vm
     rm "$mode.qcow2"
 done
-rm reinstall.qcow2 reuse-data.qcow2 old old.pub known_hosts
 echo 'PASS two pristine system disks used the same data drive and retained a working VM'
+# Give an exact copy a different serial. UUID-only mounts would accept
+# this disk. The installed check must reject it before writing to it.
+qemu-img create -q -f qcow2 -F qcow2 -b "$lab/reinstall.qcow2" mismatch.qcow2
+qemu-img create -q -f qcow2 -F qcow2 -b "$lab/reuse-data.qcow2" clone.qcow2
+isolation=on launch 6144 -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
+    -drive if=pflash,format=raw,file=reuse-vars.fd -device qemu-xhci \
+    -drive file=clone.qcow2,format=qcow2,if=none,id=data -device nvme,drive=data,serial=OTHER_DEVICE \
+    -drive file=mismatch.qcow2,format=qcow2,if=none,id=system -device nvme,drive=system,serial=STRIX_SYSTEM,bootindex=1
+for _ in {1..105}; do
+    if grep -aqF 'The registered data NVMe is missing' console && grep -aiqE 'emergency|dependency failed.*local file' console; then break; fi
+    sleep 1
+done
+grep -aF 'The registered data NVMe is missing' console
+grep -aiE 'emergency|dependency failed.*local file' console
+if grep -aE 'Started .*codex-firstboot|Starting .*Provision rootless|Reached target .*Multi-User' console; then exit 1; fi
+kill -TERM "$pid"
+wait "$pid" || :
+pid=''
+qemu-img map -f qcow2 --output=json clone.qcow2 | jq -e 'all(.[]; .depth>0 or (.data|not))'
+echo 'PASS replacement disk with matching filesystem identities was not mounted or written'
+rm mismatch.qcow2 clone.qcow2 reinstall.qcow2 reuse-data.qcow2 old old.pub known_hosts

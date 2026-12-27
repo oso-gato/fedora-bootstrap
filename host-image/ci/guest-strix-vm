@@ -1,9 +1,10 @@
 #!/usr/bin/bash
 # Runs in an isolated guest booted from the Strix installer, never on a host.
 set -Eeuo pipefail
+trap 'echo "Strix vm precondition failed on line $LINENO"' ERR
 [[ $# == 1 && $1 == @(create|recover) && $EUID == 0 && $(systemd-detect-virt --vm) == kvm ]]
 [[ $(hostname) == strix && $(getenforce) == Enforcing && -e /run/ostree-booted ]]
-[[ $(lsblk -dno SERIAL /dev/nvme0n1) == STRIX_DATA && $(lsblk -dno SERIAL /dev/nvme1n1) == STRIX_SYSTEM ]]
+[[ $(lsblk -drno SERIAL /dev/nvme*n1 | sort) == $'STRIX_DATA\nSTRIX_SYSTEM' ]]
 trap 'echo "VM exercise failed at line $LINENO"; systemctl --failed; journalctl -b -u virtqemud -u virtnetworkd -u strix-data-prepare --no-pager -n 25; tail -25 /var/log/libvirt/qemu/strix-proof.log || :; journalctl -b --grep="avc: *denied" --no-pager -n 12 || :' ERR
 /usr/local/libexec/strix-data status
 for pair in 1:/var/home 2:/var/lib/containers 3:/var/lib/libvirt 4:/var/log; do
@@ -38,24 +39,62 @@ kind=qemu
 if [[ -c /dev/kvm ]]; then kind=kvm; fi
 echo "Guest accelerator: $kind"
 v domcapabilities --virttype "$kind" | grep -E '(<path>|<domain>|<machine>|<loader |<tpm |<arch>)' || :
-disk=/var/lib/libvirt/images/strix-proof.qcow2
+base=/var/lib/libvirt/images/strix-proof
+disk=$base.qcow2
+linux_guest() {
+    # Use only the existing signed Fedora kernel and a minimal userspace
+    # from this image. No OS downloads or authentication inside the VM.
+    local k kernel init
+    k=$(uname -r)
+    kernel=/usr/lib/modules/$k/vmlinuz
+    if [[ ! -s $kernel ]]; then kernel=$(find /boot/ostree -name "vmlinuz-$k" -print -quit); fi
+    [[ -s $kernel ]]
+    cp -L "$kernel" "$base.vmlinuz"
+    init=$(mktemp -d /run/init.XXXXXXXX)
+    (
+        cd "$init"
+        mkdir dev
+        mknod dev/console c 5 1
+        files=(/usr/bin/bash /usr/bin/sleep)
+        ldd "${files[@]}" | awk '$2=="=>" && $3~/^\//{print $3} $1~/^\// && $1!~/:$/{print $1}' | sort -u >libs
+        mapfile -t libs <libs
+        rm libs
+        [[ ${#libs[@]} -ge 2 ]]
+        cp --parents -L "${files[@]}" "${libs[@]}" .
+        cat >init <<'INIT'
+#!/usr/bin/bash
+[[ $$ == 1 ]] || exit 1
+echo "STRIX-PROOF-LINUX-PID-1" >/dev/console
+exec /usr/bin/sleep infinity
+INIT
+        chmod 0755 init
+        find . -print0 | cpio --null -o --quiet -H newc | gzip -1 >"$base.initrd"
+    )
+    rm -rf -- "$init"
+}
 if [[ $1 == create ]]; then
     [[ ! -e $disk && ! -e /etc/libvirt/qemu/strix-proof.xml ]]
     mkdir -p /var/lib/libvirt/images
     test ! -e /var/lib/libvirt/fixture-uuid
     qemu-img create -q -f qcow2 "$disk" 128M
-    restorecon /var/lib/libvirt/images "$disk"
+    linux_guest
+    touch "$base.serial"
+    restorecon /var/lib/libvirt/images "$disk" "$base.vmlinuz" "$base.initrd" "$base.serial"
     cat >/run/guest.xml <<EOF
 <domain type="$kind">
   <name>strix-proof</name>
-  <memory unit="MiB">512</memory><vcpu>1</vcpu>
-  <os firmware="efi"><type arch="x86_64" machine="q35">hvm</type></os>
+  <memory unit="MiB">1024</memory><vcpu>1</vcpu>
+  <os firmware="efi"><type arch="x86_64" machine="q35">hvm</type>
+    <kernel>$base.vmlinuz</kernel><initrd>$base.initrd</initrd>
+    <cmdline>console=ttyS0,115200n8 rdinit=/init</cmdline>
+  </os>
   <features><acpi/><apic/></features>
   <devices>
     <disk type="file" device="disk"><driver name="qemu" type="qcow2"/>
       <source file="$disk"/><target dev="vda" bus="virtio"/></disk>
     <interface type="network"><source network="default"/><model type="virtio"/></interface>
     <tpm model="tpm-crb"><backend type="emulator" version="2.0"/></tpm>
+    <serial type="file"><source path="$base.serial" append="off"/><target port="0"/></serial>
   </devices>
 </domain>
 EOF
@@ -66,8 +105,14 @@ else
     v domuuid strix-proof | cmp - /var/lib/libvirt/fixture-uuid
     sha256sum -c /var/lib/libvirt/fixture-hashes
 fi
+: >"$base.serial"
 v start strix-proof
-sleep 4
+for _ in {1..100}; do
+    if grep -aqF STRIX-PROOF-LINUX-PID-1 "$base.serial"; then break; fi
+    sleep 1
+done
+grep -aF STRIX-PROOF-LINUX-PID-1 "$base.serial" || { tail -40 "$base.serial"; exit 1; }
+grep -aF "Linux version $(uname -r)" "$base.serial"
 v domstate strix-proof | grep -Fx running
 v domblklist strix-proof
 v domiflist strix-proof
@@ -77,6 +122,6 @@ if [[ $1 == create ]]; then
     nvram=$(find /var/lib/libvirt/qemu/nvram -name 'strix-proof*' -type f -size +0c -print -quit)
     tpm=$(find /var/lib/libvirt/swtpm -name '*permall*' -type f -size +0c -print -quit)
     [[ -s $nvram && -s $tpm ]] || { ls -laR /var/lib/libvirt/{qemu/nvram,swtpm}; exit 1; }
-    sha256sum "$disk" "$nvram" "$tpm" >/var/lib/libvirt/fixture-hashes
+    sha256sum "$disk" "$nvram" "$tpm" "$base.vmlinuz" "$base.initrd" >/var/lib/libvirt/fixture-hashes
 fi
 echo "PASS $1 VM via system libvirt ($kind), UEFI, TPM, virtual NIC and persistent disk on enforcing Strix"

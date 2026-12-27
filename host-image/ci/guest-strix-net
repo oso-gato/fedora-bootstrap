@@ -2,8 +2,9 @@
 # A pair of synthetic links to an isolated Linux LACP switch. Do not
 # connect it to the guest's SSH interface or advertise a default route.
 set -Eeuo pipefail
+trap 'echo "Strix net precondition failed on line $LINENO"' ERR
 [[ $EUID == 0 && $(hostname) == strix && $(systemd-detect-virt --vm) == kvm ]]
-[[ $(lsblk -dno SERIAL /dev/nvme0n1) == STRIX_DATA && $(lsblk -dno SERIAL /dev/nvme1n1) == STRIX_SYSTEM ]]
+[[ $(lsblk -drno SERIAL /dev/nvme*n1 | sort) == $'STRIX_DATA\nSTRIX_SYSTEM' ]]
 [[ ! -e /sys/class/net/enp700s0 && ! -e /sys/class/net/enp701s0 && ! -e /sys/class/net/bond0 ]]
 trap 'echo "Network test failed on line $LINENO"; nmcli device; ip -br address; cat /proc/net/bonding/* || :; journalctl -b -u NetworkManager --no-pager -n 35' ERR
 sw() { ip netns exec lab-switch "$@"; }

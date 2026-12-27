@@ -26,6 +26,7 @@ case ${0##*/} in
         if [[ " $* " == *" repoquery "* ]]; then
             [[ $CASE != outage ]]
             if [[ $CASE == archive-all || ( $CASE == archive-wifi && $* == *NetworkManager-wifi-* ) ]]; then exit 0; fi
+            if [[ $CASE == archive-tls && $* == *gnutls-*-3.8.13-* ]]; then exit 0; fi
             echo pkg
         else
             [[ $CASE != refused ]]
@@ -36,7 +37,7 @@ case ${0##*/} in
         touch "$LAB/checked" ;;
 esac
 """
-for case in ("provided","latest","partial","archive-wifi","archive-all","outage","refused","replaced","bad-radio"):
+for case in ("provided","latest","partial","archive-wifi","archive-tls","archive-all","outage","refused","replaced","bad-radio"):
     with TemporaryDirectory() as folder:
         lab=Path(folder)
         (lab/"calls").touch()
@@ -74,6 +75,8 @@ for case in ("provided","latest","partial","archive-wifi","archive-all","outage"
             assert set(install[install.index("install")+1:])==needed
             if case.startswith("archive"):
                 names="NetworkManager-wifi"+(",mt7xxx-firmware,gnutls-utils,gnutls-dane" if case=="archive-all" else "")
+                if case=="archive-tls":
+                    names="gnutls-utils,gnutls-dane"
                 assert {"--repo=updates-archive","--setopt=updates-archive.includepkgs="+names,
                         "--setopt=updates-archive.pkg_gpgcheck=True"}<=set(install)
         print("PASS Strix hardware",case)
