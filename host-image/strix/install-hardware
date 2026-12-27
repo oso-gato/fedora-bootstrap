@@ -1,5 +1,5 @@
 #!/usr/bin/bash
-# Runs only while assembling Strix's bootable container.
+# Build time only. Keep every signed CoreOS package exactly as Fedora tested it.
 set -euo pipefail
 [[ $EUID == 0 && -f /run/install-cockpit && ! -e /run/ostree-booted ]]
 # shellcheck disable=SC1091
@@ -10,16 +10,44 @@ build=$(mktemp -d)
 trap 'rm -r -- "$build"' EXIT
 inventory() { rpm -qa --qf '%{NAME}-%{EPOCHNUM}:%{VERSION}-%{RELEASE}.%{ARCH}\n' | sort; }
 inventory >"$build/before"
-# The Wi-Fi plugin and firmware must follow the versions in this Stable
-# deployment. The archive is allowed to supply only those two exact RPMs.
+# NetworkManager's plugin and Fedora's split firmware package must match
+# the installed family. Never advance NetworkManager or linux-firmware.
 wifi=$(rpm -q --qf 'NetworkManager-wifi-%{VERSION}-%{RELEASE}.%{ARCH}' NetworkManager)
 radio=$(rpm -q --qf 'mt7xxx-firmware-%{VERSION}-%{RELEASE}.%{ARCH}' linux-firmware)
-dnf -y --repo=fedora --repo=updates --repo=updates-archive \
-    --setopt='updates-archive.includepkgs=NetworkManager-wifi,mt7xxx-firmware' \
-    --setopt='*.pkg_gpgcheck=True' --setopt='*.skip_if_unavailable=False' --setopt='*.countme=False' \
-    --setopt=install_weak_deps=False --setopt="system_cachedir=$build/cache" --setopt="logdir=$build/log" \
-    --exclude=NetworkManager,NetworkManager-libnm,linux-firmware,linux-firmware-whence \
-    install "$wifi" "$radio" wpa_supplicant wireless-regdb bluez
+needed=()
+for package in NetworkManager-wifi mt7xxx-firmware wpa_supplicant wireless-regdb bluez; do
+    if rpm -q "$package" >/dev/null; then
+        echo "Provided by the base: $package"
+        continue
+    fi
+    case $package in
+        NetworkManager-wifi) needed+=("$wifi") ;;
+        mt7xxx-firmware) needed+=("$radio") ;;
+        *) needed+=("$package") ;;
+    esac
+done
+if (( ${#needed[@]} )); then
+    fedora=(dnf -y --repo=fedora --repo=updates
+        --setopt='*.pkg_gpgcheck=True' --setopt='*.skip_if_unavailable=False' --setopt='*.countme=False'
+        --setopt=install_weak_deps=False --setopt="system_cachedir=$build/cache" --setopt="logdir=$build/log"
+        '--exclude=NetworkManager,NetworkManager-libnm,linux-firmware,linux-firmware-whence')
+    # Only look in the signed updates archive for missing exact matches,
+    # and never interpret a metadata outage as permission to switch sources.
+    missing=()
+    for pkg in "${needed[@]}"; do
+        case $pkg in
+            "$wifi"|"$radio")
+                present=$("${fedora[@]}" -q repoquery --available "$pkg" --queryformat='%{name}\n')
+                if [[ -z $present ]]; then missing+=("${pkg%-*-*}"); fi ;;
+        esac
+    done
+    if (( ${#missing[@]} )); then
+        allow=$(IFS=,; echo "${missing[*]}")
+        fedora+=(--repo=updates-archive "--setopt=updates-archive.includepkgs=$allow"
+            --setopt=updates-archive.pkg_gpgcheck=True --setopt=updates-archive.skip_if_unavailable=False)
+    fi
+    "${fedora[@]}" install "${needed[@]}"
+fi
 inventory >"$build/after"
 comm -23 "$build/before" "$build/after" >"$build/lost"
 if [[ -s $build/lost ]]; then
@@ -27,4 +55,6 @@ if [[ -s $build/lost ]]; then
     cat "$build/lost" >&2
     exit 1
 fi
+echo 'Additional hardware packages over the shared host:'
+comm -13 "$build/before" "$build/after"
 /usr/bin/strix-check --image

@@ -1,53 +1,54 @@
-name: Inspect Strix release inputs
+name: Strix USB trials
 on:
   push:
     branches: [codex/coreos-vps-build-20261225]
 permissions:
   contents: read
+defaults:
+  run:
+    working-directory: host-image
 jobs:
-  audit:
-    if: github.repository == 'oso-gato/fedora-bootstrap' && contains(github.event.head_commit.message, '[inventory]')
+  usb:
+    if: github.repository == 'oso-gato/fedora-bootstrap' && contains(github.event.head_commit.message, '[usb]')
     runs-on: ubuntu-24.04
-    timeout-minutes: 16
+    timeout-minutes: 48
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - run: |
-          set -euo pipefail
+      - name: Assemble the Strix candidate from the verified Fedora release
+        run: |
           sudo apt-get -qq update
-          sudo apt-get -qq install -y skopeo podman xorriso
-          curl -fsSL --retry 2 https://www.kernel.org/releases.json | jq -r '.releases[]|select(.moniker=="stable" or .moniker=="mainline")|[.moniker,.version,.released.isodate]|@tsv' || :
-          curl -fsSL --retry 2 https://fedoraproject.org/releases.json | jq -r '[.[] | .version|tonumber?] | max' || :
-      - name: Compare signed FCOS and the Fedora 45 updates repo
-        working-directory: host-image
-        run: |
-          set -euo pipefail
-          sudo ci/import-fcos
-          image=localhost/oso-gato/fcos:verified
-          sudo podman run --pull=never --rm -i --cap-drop=all "$image" bash -seu <<'CHECK'
-          cat /etc/os-release
-          rpm -q kernel-core NetworkManager linux-firmware NetworkManager-wifi wpa_supplicant wireless-regdb mt7xxx-firmware bluez || :
-          rpm -qf /usr/lib/firmware/rtl_nic/rtl8127a-1.fw* /usr/lib/firmware/amdgpu/gc_11_5_1_me.bin* /usr/lib/firmware/amdnpu/17f0_11/npu_7.sbin* || :
-          k=$(rpm -q --qf '%{VERSION}-%{RELEASE}.%{ARCH}' kernel-core)
-          for module in mt7925e btmtk btusb r8169 amdxdna; do
-              modinfo -k "$k" -F firmware "$module" | grep -iE '7925|8127|17f0' || :
-          done
-          dnf --repo=fedora --repo=updates --setopt='*.skip_if_unavailable=False' repoquery --available --latest-limit=1 --arch=x86_64,noarch --queryformat='%{name} %{evr}.%{arch} %{repoid}\n' kernel-core NetworkManager NetworkManager-wifi linux-firmware mt7xxx-firmware wireless-regdb wpa_supplicant bluez amd-gpu-firmware amd-ucode-firmware
-          CHECK
-      - name: Inspect the signed live USB layout
-        if: always()
-        run: |
-          set -euo pipefail
-          image=quay.io/coreos/coreos-installer@sha256:6f48c735dd84156672d756a9a43434e75ceea5114f128c07d680fdc3e2d6ed79
-          mkdir -m700 disk
-          tool() { sudo podman run --rm --user "$(id -u):$(id -g)" --cap-drop=all --security-opt=no-new-privileges -w /data -v "$PWD/disk:/data:rw" "$image" "$@"; }
-          tool download --stream stable --platform metal --architecture x86_64 --format iso --fetch-retries 3
-          sudo chmod 644 disk/*.iso
-          xorriso -indev disk/*.iso -report_el_torito as_mkisofs -find /images/ignition.img -exec report_lba
-          printf sample > payload
-          xorriso -indev disk/*.iso -outdev disk/usb.iso -map payload /strix/strix.raw.zst -boot_image any replay -end
-          xorriso -indev disk/usb.iso -report_el_torito as_mkisofs -find /images/ignition.img -exec report_lba
-          printf '{"ignition":{"version":"3.5.0"}}' > disk/test.ign
-          tool iso ignition embed -i test.ign usb.iso
-          tool iso ignition show usb.iso
+          sudo apt-get -qq install -y acl skopeo podman qemu-system-x86 qemu-utils fdisk e2fsprogs ovmf zstd xorriso
+          sequence=$((GITHUB_RUN_NUMBER * 1000 + GITHUB_RUN_ATTEMPT))
+          sudo ci/build strix "$sequence" "$GITHUB_SHA"
+          df -h .
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
+        with:
+          cosign-release: v3.1.6
+      - name: UEFI USB, synthetic drives, two cold boots and host validation
+        env:
+          VPS_CI_ENVIRONMENT: ${{ runner.environment }}
+          VPS_RAW_ARCHIVE: ${{ runner.temp }}/fedora-strix.oci.tar
+          VPS_TESTCONTROL: ${{ runner.temp }}/testnet/testcontrol
+          STRIX_INSTALL_TRIAL: "1"
+          VPS_TEST_HANDOFF: "1"
+          STRIX_RAW_OUTPUT: ${{ runner.temp }}/metal
+          STRIX_USB_OUTPUT: ${{ runner.temp }}/usb
+          VPS_TEST_BROWSER: "1"
+          VPS_TEST_COMMANDS: "1"
+        run: ci/test-strix
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: trial-strix-usb
+          path: ${{ runner.temp }}/usb/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: trial-strix-oci
+          path: ${{ runner.temp }}/fedora-strix.oci.tar*
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0

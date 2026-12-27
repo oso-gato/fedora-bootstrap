@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Build the credential-free USB master once. The input live ISO has been
+# verified by coreos-installer. xorriso replays its hybrid BIOS/UEFI layout.
+set -euo pipefail
+[[ $# == 3 && -s $1 && -s $2 && ! -e $3 && $GITHUB_SHA =~ ^[0-9a-f]{40}$ ]]
+[[ $TESTED_MANIFEST =~ ^sha256:[0-9a-f]{64}$ ]]
+ci=$(dirname "$(realpath "$0")")
+mkdir -m700 "$3"
+iso="$3/strix-usb.iso"
+xorriso -indev "$1" -outdev "$iso" -map "$2" /strix/strix.raw.zst -boot_image any replay -end
+# The local client never guesses a sector number or modifies a bootloader.
+extent=$(xorriso -indev "$iso" -find /images/ignition.img -exec report_lba |
+    awk -F, '/^File data lba:/ {print $2 * 2048, $4+0}')
+[[ $extent =~ ^[0-9]+\ [0-9]+$ ]]
+python3 -B - "$ci/../../coreos" "$2" "$3" "$extent" "$TESTED_MANIFEST" "$GITHUB_SHA" <<'PY'
+import sys
+from pathlib import Path
+sys.path.insert(0,sys.argv[1])
+import strix_usb as usb
+from ignition import encode
+raw, dest = map(Path,sys.argv[2:4])
+start, length = map(int,sys.argv[4].split())
+iso = dest / "strix-usb.iso"
+assert 32768 <= start and start % 2048 == 0 and 65536 <= length <= 2**20
+with iso.open('rb') as image:
+    image.seek(start)
+    assert image.read(length) == bytes(length)
+data = dict(format="strix-usb-v1", profile="strix", image=sys.argv[5], revision=sys.argv[6],
+            raw=usb.digest(raw), iso=usb.digest(iso), setup=usb.setup_hash(), offset=start, length=length)
+(dest / "USB.json").write_bytes(encode(data))
+print(encode(data).decode())
+PY

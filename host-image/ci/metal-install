@@ -1,79 +1,93 @@
 #!/usr/bin/env bash
-# Sourced inside boot-raw's private lab. Use an actual signed FCOS live ISO
-# and two sparse NVMe drives. No host drives, loop devices or passthrough.
+# Sourced in boot-raw's private VM lab. A real USB controller, two sparse NVMe
+# drives and disposable keys only. No disk, block device or credential from a host.
 # shellcheck disable=SC2154,SC2016
 [[ $profile == strix && $PWD == "$lab" && $VPS_CI_ENVIRONMENT == github-hosted && -f raw.zst ]]
-mkdir -m700 trial
-(
-    set -eu
-    cd trial
-    ln ../raw.zst strix.raw.zst
-    sha256sum strix.raw.zst >SHA256SUMS
-    export COSIGN_PASSWORD
-    COSIGN_PASSWORD=$(openssl rand -hex 20)
-    cosign generate-key-pair
-    cosign sign-blob --yes --key cosign.key --tlog-upload=false --use-signing-config=false --new-bundle-format=false \
-        --bundle SHA256SUMS.sigstore.json SHA256SUMS >/dev/null
-    rm cosign.key
-    python3 -B "$repo/coreos/strix.py" --public-key ../key.pub --prepare .
-    cmp strix.ign ../native.ign
-    cmp coreos/strix-install "$repo/coreos/strix-install"
-    echo 'PASS the Strix media command prepared the exact tested Ignition and installer'
-    # Substitute ONLY the temporary, offline test signing authority in this
-    # disposable copy. Never modify the installer in the repository or RAW.
-    sed -e 's#--certificate-identity "$workflow" --certificate-oidc-issuer https://token.actions.githubusercontent.com#--key /input/cosign.pub --insecure-ignore-tlog#' \
-        -e '/^cp SHA256SUMS /a cp cosign.pub "$tmp/config/"' coreos/strix-install >strix-install
-    grep -Fq -- '--key /input/cosign.pub' strix-install
-)
-python3 -B - "$repo" <<'PY'
-from pathlib import Path
-import sys
-sys.path.insert(0,sys.argv[1]+"/coreos")
-import ignition
-cfg=ignition.config(Path("key.pub").read_text().strip())
-ignition.add(cfg,"/etc/hostname",b"installer\n")
-Path("live.ign").write_bytes(ignition.encode(cfg))
-PY
-validate_ignition live.ign
-chmod 0644 live.ign
 iso_tool() {
     sudo podman run --rm --cap-drop=all --security-opt=no-new-privileges -w /data \
-        -v "$lab/disk:/data:rw" -v "$lab/live.ign:/tmp/live.ign:ro" "$installer" "$@"
+        -v "$lab/disk:/data:rw" "$installer" "$@"
 }
 iso_tool download --stream stable --platform metal --architecture x86_64 --format iso --fetch-retries 3
 iso=(disk/*.iso)
 [[ -f ${iso[0]} && ${#iso[@]} == 1 ]]
-iso_tool iso ignition embed -i /tmp/live.ign "$(basename "${iso[0]}")"
 sudo chmod 0644 "${iso[0]}"
-# Only the copy used for tests is discarded. Use the pristine compressed
-# file, as a real operator would. Put the 4 TB data drive first.
+"$ci/usb-media" "${iso[0]}" raw.zst usb
+sudo rm "${iso[0]}"
+(
+    # Only the trust anchor is replaced in a disposable CLI copy. The ISO,
+    # installer and disk contain no override or test-only acceptance path.
+    set -eu
+    export COSIGN_PASSWORD
+    COSIGN_PASSWORD=$(openssl rand -hex 20)
+    cosign generate-key-pair
+    cosign sign-blob --yes --key cosign.key --tlog-upload=false --use-signing-config=false --new-bundle-format=false \
+        --bundle usb/USB.sigstore.json usb/USB.json >/dev/null
+    rm cosign.key
+    printf '%s\n' '- storage: system 2 TB WD_BLACK SN850X, serial `STRIX_SYSTEM` (system); data 4 TB WD_BLACK SN850X, serial `STRIX_DATA` (data)' >record
+    args=(--record record --public-key key.pub --release usb --output strix.iso)
+    if python3 -B "$repo/coreos/strix_usb.py" "${args[@]}" >reject.log 2>&1; then exit 1; fi
+    [[ ! -e strix.iso ]]
+    echo 'PASS personal USB refuses an untrusted signature'
+    cp -r "$repo/coreos" client
+    ln -s "$repo/Containerfile" .
+    for name in codex-box codex-box-build checks.py install-codex.sh build-tree sessions.py terminal.conf HOST.md; do
+        ln -s "$repo/$name" .
+    done
+    sed -i -e 's/"--certificate-identity", WORKFLOW,/"--key", "cosign.pub", "--insecure-ignore-tlog",/' \
+        -e '/"--certificate-oidc-issuer", "https:\/\/token.actions.githubusercontent.com",/d' client/strix_usb.py
+    grep -Fq -- '--insecure-ignore-tlog' client/strix_usb.py
+    python3 -B client/strix_usb.py "${args[@]}"
+    sha256sum -c strix.iso.sha256
+    rm usb/USB.sigstore.json
+)
+sudo mv strix.iso disk/strix.iso
+sudo chmod 0644 disk/strix.iso
+iso_tool iso ignition show strix.iso >live.ign
+validate_ignition live.ign
+jq -er '.storage.files[]|select(.path=="/etc/strix-usb/strix.ign")|.contents.source|split(",")[1]' live.ign |
+    base64 -d | cmp - native.ign
+echo 'PASS official CoreOS tools read the personal USB and validated the exact live and installed Ignition'
 [[ -f blank.raw && ! -L blank.raw ]]
 rm blank.raw
-qemu-img create -q -f raw blank.raw 200000000000
+qemu-img create -q -f raw blank.raw 2000000000000
 qemu-img create -q -f qcow2 data.qcow2 4000000000000
-qemu-io -f qcow2 -c 'write -P 0x5A 0 1M' data.qcow2
+qemu-io -f qcow2 -c 'write -P 0x5A 0 1M' -c 'write -P 0xD2 3999998951424 1M' data.qcow2
 cp /usr/share/OVMF/OVMF_VARS_4M.fd installer-vars.fd
-isolation=off launch 14336 -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
-    -drive if=pflash,format=raw,file=installer-vars.fd \
-    -drive "file=${iso[0]},media=cdrom,readonly=on,format=raw" -boot order=d \
+# No outbound Internet while booting, checking, confirming or writing the USB.
+isolation=on launch 14336 -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd \
+    -drive if=pflash,format=raw,file=installer-vars.fd -no-reboot -qmp unix:keyboard.sock,server=on,wait=off \
+    -device qemu-xhci -drive file=disk/strix.iso,if=none,id=stick,readonly=on,format=raw \
+    -device usb-storage,drive=stick,removable=on,bootindex=1 \
     -drive file=data.qcow2,format=qcow2,if=none,id=data -device nvme,drive=data,serial=STRIX_DATA \
     -drive file=blank.raw,format=raw,if=none,id=system -device nvme,drive=system,serial=STRIX_SYSTEM
 wait_boot
-ssh_lab 'test "$(hostname)" = installer && test -d /sys/firmware/efi && test -e /run/ostree-live && lsblk -b -o NAME,SERIAL,SIZE'
-tar -cf - trial | ssh_lab 'sudo tar -xf - -C /var/tmp'
-target=$(ssh_lab 'for dev in /dev/disk/by-id/nvme-*STRIX_SYSTEM*; do
-    test -L "$dev" || exit 1
-    test "$(lsblk -dno SERIAL "$dev" | xargs)" = STRIX_SYSTEM || exit 1
-    echo "$dev"; break
-done')
-[[ $target =~ ^/dev/disk/by-id/nvme-[A-Za-z0-9_.-]+STRIX_SYSTEM[0-9_]*$ ]]
-isolated_install="sudo bash -ec 'cd /var/tmp/trial && exec bash strix-install $target'"
-if echo 'ERASE STRIX_DATA' | ssh_lab tty "$isolated_install" >cancel.log 2>&1; then exit 1; fi
-grep -Fq 'Cancelled before writing.' cancel.log || { tail -n 18 cancel.log; exit 1; }
-ssh_lab "test \"\$(lsblk -rno TYPE '$target')\" = disk"
-echo 'ERASE STRIX_SYSTEM' | ssh_lab tty "$isolated_install"
-shutdown_vm
-qemu-io -r -f qcow2 -c 'read -P 0x5A 0 1M' data.qcow2
-echo 'PASS live USB installer rejected wrong serial, verified the signed checksum and left the second NVMe data drive intact'
+ssh_lab 'test "$(hostname)" = strix-installer && test -d /sys/firmware/efi && test -e /run/ostree-live && lsblk -b -o NAME,SERIAL,SIZE,TRAN,FSTYPE'
+console_text() { ssh_lab 'sudo cat /dev/vcs1'; }
+for _ in {1..45}; do
+    if console_text >screen && grep -q 'ERASE STRIX_SYSTEM' screen; then break; fi
+    sleep 2
+done
+if ! grep -q 'ERASE STRIX_SYSTEM' screen; then
+    cat screen
+    ssh_lab 'sudo systemctl status --no-pager strix-installer.service; sudo journalctl -b -u strix-installer --no-pager -n 20'
+    exit 1
+fi
+# An ordinary SSH login must get the same automatic prompt. No install
+# command is supplied. A wrong serial must return to the shell before writing.
+printf 'ERASE STRIX_DATA\nexit\n' | ssh_lab tty 'exec -a -bash /bin/bash --login -i' >cancel.log 2>&1 || :
+grep -Fq 'Cancelled before writing.' cancel.log || { tail -n 20 cancel.log; exit 1; }
+ssh_lab 'test ! -e /run/strix-writing && test "$(lsblk -rdno TYPE /dev/nvme*n1 | wc -l)" = 2 && test "$(lsblk -rn -o TYPE /dev/nvme*n1 | wc -l)" = 2'
+echo 'PASS rejected the wrong drive over SSH while local confirmation remained available'
+python3 -B "$ci/usb-keys.py" keyboard.sock
+for _ in {1..150}; do
+    if ! kill -0 "$pid" 2>/dev/null; then break; fi
+    sleep 2
+done
+if kill -0 "$pid" 2>/dev/null; then console_text || :; exit 1; fi
+wait "$pid"
+pid=''
+qemu-io -r -f qcow2 -c 'read -P 0x5A 0 1M' -c 'read -P 0xD2 3999998951424 1M' data.qcow2
+echo 'PASS UEFI USB automatic console, real keyboard approval, reboot and intact first and last MiB of the data drive'
+sudo rm disk/strix.iso
 rm known_hosts
 cp /usr/share/OVMF/OVMF_VARS_4M.fd vars.fd

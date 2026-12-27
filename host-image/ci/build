@@ -22,6 +22,8 @@ else
     mkdir -p "$tmp/recipe/rootfs/usr/"{libexec,lib/tmpfiles.d}
     cp -a vps/rootfs/usr/libexec/fedora-vps-image "$tmp/recipe/rootfs/usr/libexec/fedora-strix-image"
     cp -a vps/rootfs/usr/lib/tmpfiles.d/fedora-vps.conf "$tmp/recipe/rootfs/usr/lib/tmpfiles.d/fedora-strix.conf"
+    # A changed installer also needs a fresh, signed recovery artifact.
+    (cd ../coreos && python3 -B -c 'import strix_usb;print(strix_usb.setup_hash())') >"$tmp/recipe/installer.sha256"
 fi
 # Hash every file presented to Podman, including the shared recipe.
 tar --sort=name --format=gnu --mtime=@0 --owner=0 --group=0 --numeric-owner \
