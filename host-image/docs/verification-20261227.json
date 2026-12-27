@@ -1,0 +1,129 @@
+{
+  "description": "Read-only Strix build on a temporary branch. The downloads below are for verification only. Installation requires the signed release workflow.",
+  "published_to_stable": false,
+  "physical_hardware_tested": false,
+  "machine_tests": "Disposable QEMU/KVM guest. Scripted model responses with actual Codex clients. Private test network. No operator credentials.",
+  "profiles": {
+    "strix": {
+      "run": 52048748883,
+      "job": 160934509998,
+      "proof": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/52048748883/job/160934509998",
+      "oci": {
+        "artifact_id": 17951134540,
+        "name": "trial-strix-oci",
+        "zip_digest": "sha256:ef675fe0c507c412c806133656774c6cdad71dc1563d711d10c8556c5b05cd89",
+        "zip_bytes": 1049110900,
+        "expires_at": "2027-01-10T03:25:25Z",
+        "source_revision": "7e8d508e5fbf2f3be1670e402dbc54b29eec13fd",
+        "download": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/52048748883/artifacts/17951134540",
+        "manifest": "sha256:94224b409531c8c69a00474de955c8f3373775962332091331d4373cc24b1867"
+      },
+      "fedora_coreos_base": "sha256:8d586cb375fe95c4a8931cb4f1c2c255bc823b364537d4c762291b272ee571e3",
+      "recipe_sha256": "e918afe10b76a74a3583273eb765515eccd96bf47d67a5190915274b995b23f0",
+      "sequence": "10001",
+      "dev_revision": "bf163b920bba50007b3750b99db439e7be20fa25",
+      "codex_cli_versions": [
+        "codex-cli 0.180.0"
+      ],
+      "rpm_samples": [
+        "NetworkManager-wifi-1.58.1-3.fc45.x86_64",
+        "amd-gpu-firmware-20261124-1.fc45.noarch",
+        "amd-ucode-firmware-20261124-1.fc45.noarch",
+        "bluez-5.88-1.fc45.x86_64",
+        "cockpit-bridge-375-1.fc45.noarch",
+        "cockpit-files-49-1.fc45.noarch",
+        "cockpit-networkmanager-375-1.fc45.noarch",
+        "cockpit-ostree-225-2.fc45.noarch",
+        "cockpit-podman-135-1.fc45.noarch",
+        "cockpit-selinux-375-1.fc45.noarch",
+        "cockpit-system-375-1.fc45.noarch",
+        "cockpit-ws-368-1.fc45.x86_64",
+        "cockpit-ws-selinux-368-1.fc45.x86_64",
+        "linux-firmware-20261124-1.fc45.noarch",
+        "mt7xxx-firmware-20261124-1.fc45.noarch",
+        "rpm-ostree-2026.3-2.fc45.x86_64",
+        "tailscale-1.102.5-1.fc45.x86_64",
+        "wireless-regdb-2026.09.03-1.fc45.noarch",
+        "wpa_supplicant-2.12.1-1.fc45.x86_64"
+      ],
+      "cockpit_views_observed": [
+        "system",
+        "files",
+        "podman",
+        "network",
+        "selinux",
+        "updates"
+      ],
+      "handoff": {
+        "test_input_revision": "305597ccf7bddb703cbdb95f78cae88865ef07e7",
+        "review_thread": "01a2b586-5219-7342-90f4-67e84b8ec8cc",
+        "developer_thread": "01a2b587-7f02-74d0-ba9d-c5ce2fc1aa0f",
+        "attempts": [
+          {
+            "attempt": 1,
+            "check": "review",
+            "status": "fail",
+            "uid": "c61a33b5f52b477ea85ca6bf7bbef2ef"
+          },
+          {
+            "attempt": 2,
+            "check": "review",
+            "status": "fail",
+            "uid": "64a9e5f07e8a43fb8710f4a0a3ee188f"
+          },
+          {
+            "attempt": 3,
+            "check": "review",
+            "status": "pass",
+            "uid": "471d5058bc3449eeb8d84822568dfa23"
+          },
+          {
+            "attempt": 4,
+            "check": "selinux",
+            "status": "pass",
+            "uid": "a61dca3123584361a2166a9ecf2a2dda"
+          }
+        ],
+        "accepted_test_artifact_sha256": "1dfc8e9b939b2e25d8f655c78318d5fc082cc8f49ba432eaba4f8e3dea5da8cb",
+        "clean_source_and_scratch_retired": true
+      },
+      "usb": {
+        "artifact_id": 17951722692,
+        "name": "trial-strix-usb",
+        "zip_digest": "sha256:3daf7a09909dc49efc2ea3952bd5aae59ded38f75502310188583212f24fc6e5",
+        "zip_bytes": 2147812010,
+        "expires_at": "2027-01-10T03:25:10Z",
+        "source_revision": "7e8d508e5fbf2f3be1670e402dbc54b29eec13fd",
+        "download": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/52048748883/artifacts/17951722692",
+        "raw_sha256": "06ef90b14aa00c51fd80cef5c9ea0c4f0176f3d7ce1413aa81e4a1376bb1528e",
+        "metadata": {
+          "format": "strix-usb-v1",
+          "image": "sha256:94224b409531c8c69a00474de955c8f3373775962332091331d4373cc24b1867",
+          "iso": "dac5f352a70787b00fcc7d3f6f332c67cede2570a6d8f6cce1085883d9dd8e17",
+          "length": 262144,
+          "offset": 8730624,
+          "profile": "strix",
+          "raw": "070caf108addfe7fb7639b208febafd82a1e93c69fcb6f1dbce7129207373278",
+          "revision": "7e8d508e5fbf2f3be1670e402dbc54b29eec13fd",
+          "setup": "916b0992109ef8c67fc67fba5b9eb5712c833fc4cd575583c349d6e9f60e7cf8"
+        }
+      },
+      "install_lab": {
+        "installer": "Real CoreOS live ISO on emulated USB storage",
+        "network_during_install": "isolated",
+        "system_disk_bytes": 2000000000000,
+        "data_disk_bytes": 4000000000000,
+        "wrong_ssh_approval_rejected": true,
+        "correct_virtual_keyboard_approval": true,
+        "first_boot_on_nvme_without_usb": true,
+        "verified_allocation_map_and_data_patterns": true,
+        "agent_tests": "Separate boot from the same installed disk using the guarded virtio controller",
+        "media_signer": "Disposable, rejected by production verification",
+        "network_profiles": "NetworkManager parsed three generated LACP keyfiles using synthetic port names",
+        "firmware": "See firmware-20261227.json for all 13 file comparisons",
+        "uefi": "OVMF"
+      }
+    }
+  },
+  "firmware_samples": "firmware-20261227.json"
+}

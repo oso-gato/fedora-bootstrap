@@ -126,7 +126,9 @@ personal configuration. It boots with UEFI, checks the agent, private
 Tailscale access and recovery of the same conversations across cold boots.
 Every Strix release run uses a [USB installer](ci/metal-install), a
 temporary signing identity, a disposable SSH key and two virtual NVMe
-drives. It exercises the automatic install prompt before publishing.
+drives. It exercises the automatic install prompt, boots the installed
+NVMe with the USB removed and verifies the second disk was preserved.
+The same installed bytes are then used for agent and recovery tests.
 The private setup belongs only on the operator's computer. Test keys
 never enter a release archive.
 

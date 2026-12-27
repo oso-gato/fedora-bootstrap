@@ -36,6 +36,17 @@ conversation and a second agent in nested Fedora Dev. The four attempts
 below passed on the new media. A VM cannot prove physical radio operation,
 NVMe boot firmware behavior or either Ethernet link.
 
+The [direct NVMe test](https://github.com/oso-gato/fedora-bootstrap/actions/runs/52048748883/job/160934509998)
+then repeated the installation. It detached the virtual USB,
+retained the UEFI variables and both virtual NVMe drives and started
+the installed disk through its own NVMe controller. The data drive was
+`nvme0n1`. The operating system booted from `nvme1n1p4`, grew to the system
+drive, retained enforcing SELinux and matched the tested manifest and
+Ignition files. The data drive's allocation map and the patterns in all
+allocated regions were unchanged after installation and first boot.
+First-boot writes used a temporary copy-on-write disk, so the separate
+agent tests could start from the same installed bytes.
+
 An [earlier test](https://github.com/oso-gato/fedora-bootstrap/actions/runs/52045409277/job/160923702276)
 caught the live installer losing its confirmation terminal before any
 write. The live configuration now reserves tty1 for the installer and
