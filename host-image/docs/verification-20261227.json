@@ -1,9 +1,95 @@
 {
-  "description": "Read-only Strix build on a temporary branch. The downloads below are for verification only. Installation requires the signed release workflow.",
+  "description": "Read-only temporary branch builds. The artifact links identify the boot-tested bytes only. Installation requires a separately signed main release.",
   "published_to_stable": false,
   "physical_hardware_tested": false,
-  "machine_tests": "Disposable QEMU/KVM guest. Scripted model responses with actual Codex clients. Private test network. No operator credentials.",
+  "machine_tests": "Disposable QEMU/KVM guests and hosted Macs. Scripted model responses with actual Codex clients. Private test network. No personal sign-ins or operator credentials.",
   "profiles": {
+    "vps": {
+      "run": 52049599616,
+      "job": 160937683721,
+      "proof": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/52049599616/job/160937683721",
+      "oci": {
+        "artifact_id": 17952528348,
+        "name": "candidate-vps",
+        "zip_digest": "sha256:52501dbec7d9b6f061e0011fb28caa4438e788ac86db4073be22c261de00d8a0",
+        "zip_bytes": 1009602924,
+        "expires_at": "2027-01-10T03:42:32Z",
+        "source_revision": "b8414d79544fa88445e3dde937f3330ab2ec6f89",
+        "download": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/52049599616/artifacts/17952528348",
+        "manifest": "sha256:1f7917405af8f307902a42ceda1ce3f93ccdca03a2bfe9bd4ca1d208248f7ef1"
+      },
+      "fedora_coreos_base": "sha256:8d586cb375fe95c4a8931cb4f1c2c255bc823b364537d4c762291b272ee571e3",
+      "recipe_sha256": "564ab22a7684096d18c893d9a7cc9868e4d39ebdf3a7755d7315e030c323f856",
+      "sequence": "11001",
+      "dev_revision": "bf163b920bba50007b3750b99db439e7be20fa25",
+      "codex_cli_versions": [
+        "codex-cli 0.180.0"
+      ],
+      "rpm_samples": [
+        "cockpit-bridge-375-1.fc45.noarch",
+        "cockpit-files-49-1.fc45.noarch",
+        "cockpit-networkmanager-375-1.fc45.noarch",
+        "cockpit-ostree-225-2.fc45.noarch",
+        "cockpit-podman-135-1.fc45.noarch",
+        "cockpit-selinux-375-1.fc45.noarch",
+        "cockpit-system-375-1.fc45.noarch",
+        "cockpit-ws-368-1.fc45.x86_64",
+        "cockpit-ws-selinux-368-1.fc45.x86_64",
+        "rpm-ostree-2026.3-2.fc45.x86_64",
+        "tailscale-1.102.5-1.fc45.x86_64"
+      ],
+      "cockpit_views_observed": [
+        "system",
+        "files",
+        "podman",
+        "network",
+        "selinux",
+        "updates"
+      ],
+      "handoff": {
+        "test_input_revision": "5ed8b78382566b330280704ad8c1246d86b1dded",
+        "review_thread": "01a2b595-16b0-7600-8413-74d531f45855",
+        "developer_thread": "01a2b596-653b-7bf0-bf78-189d99e6f471",
+        "attempts": [
+          {
+            "attempt": 1,
+            "check": "review",
+            "status": "fail",
+            "uid": "0ecc3de0d68c4e0c81a2d0e08ac930d4"
+          },
+          {
+            "attempt": 2,
+            "check": "review",
+            "status": "fail",
+            "uid": "f45ae2ff7f18476bb3c7397b30ba139e"
+          },
+          {
+            "attempt": 3,
+            "check": "review",
+            "status": "pass",
+            "uid": "1f72077a6fa544cdbc122795810feb9b"
+          },
+          {
+            "attempt": 4,
+            "check": "selinux",
+            "status": "pass",
+            "uid": "9d39b69e9b874d0c9a13da65d73b9639"
+          }
+        ],
+        "accepted_test_artifact_sha256": "1dfc8e9b939b2e25d8f655c78318d5fc082cc8f49ba432eaba4f8e3dea5da8cb",
+        "clean_source_and_scratch_retired": true
+      },
+      "install_lab": {
+        "cloud": "Fedora Cloud 44",
+        "vcpu": 4,
+        "ram_gib": 16,
+        "disk_bytes": 200000000000,
+        "selinux_after": "Enforcing",
+        "same_disk_rollback": true,
+        "network": "Isolated Tailscale test peers for private access",
+        "signer": "Disposable lab identity"
+      }
+    },
     "strix": {
       "run": 52048748883,
       "job": 160934509998,
@@ -125,5 +211,49 @@
       }
     }
   },
-  "firmware_samples": "firmware-20261227.json"
+  "firmware_samples": "firmware-20261227.json",
+  "media_clients": {
+    "revision": "ef48507ae07c63def0bf7d38be9c0e0e6656f5ba",
+    "write_test": "Simulated writes. Native diskutil metadata and internal disk rejection on hosted Macs. No physical stick used.",
+    "checks": [
+      {
+        "description": "Ubuntu 24.04 command and media tests",
+        "job": 160938341628,
+        "run": 52049940230,
+        "proof": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/52049940230/job/160938341628"
+      },
+      {
+        "description": "macOS 15 on Apple silicon, command and media tests",
+        "job": 160938342129,
+        "run": 52049940230,
+        "proof": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/52049940230/job/160938342129"
+      },
+      {
+        "description": "macOS 26 on Intel, command and media tests plus full-size ISO",
+        "job": 160943994911,
+        "run": 52051689385,
+        "proof": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/52051689385/job/160943994911"
+      }
+    ]
+  },
+  "independent_downloads": [
+    {
+      "description": "Strix OCI archive, all 307 blobs and the exact booted manifest",
+      "job": 160940090073,
+      "run": 52050475544,
+      "proof": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/52050475544/job/160940090073"
+    },
+    {
+      "description": "Strix hybrid ISO, empty Ignition extent, compressed and original disk checksums",
+      "job": 160940090373,
+      "run": 52050475544,
+      "proof": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/52050475544/job/160940090373"
+    },
+    {
+      "description": "Full-size Mac personalization, disposable signing identity and operator key, both network configurations, only the Ignition area changed",
+      "job": 160943994911,
+      "run": 52051689385,
+      "proof": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/52051689385/job/160943994911"
+    }
+  ]
 }

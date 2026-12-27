@@ -1,4 +1,4 @@
-name: Strix macOS media and command checks
+name: Independent VPS archive check
 on:
   push:
     branches: [codex/coreos-vps-build-20261225]
@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {profile: usb, host: macos-26-intel}
+          - {profile: vps, host: ubuntu-24.04}
     env:
       PROFILE: ${{ matrix.profile }}
       DATA: host-image/docs/verification-20261227.json
@@ -22,35 +22,6 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - name: Verify one-file preparation, public key rules and simulated USB writes
-        run: |
-          python3 -V
-          python3 -B tests/strix-usb.py
-          python3 -B tests/usb-macos.py
-          python3 -B tests/coreos.py
-          python3 -B tests/connect.py
-      - name: Check read-only diskutil command syntax on the runner
-        if: runner.os == 'macOS'
-        run: |
-          sw_vers
-          uname -m
-          python3 -B - <<'PY'
-          import os, sys
-          sys.path.insert(0,"coreos")
-          import usb_macos
-          listing=usb_macos.disk_info("list","-plist","external","physical")
-          print("External physical list fields", sorted(listing))
-          assert isinstance(listing["WholeDisks"],list)
-          info = usb_macos.disk_info("info","-plist","/dev/disk0")
-          for field in ("WholeDisk", "Internal", "WritableMedia", "RemovableMedia", "Ejectable"):
-              assert type(info[field]) is bool, field
-          assert info["WholeDisk"] and usb_macos.identity(info, "disk0", 1024) is None
-          stick = dict(info,DeviceIdentifier="disk9",DeviceNode="/dev/disk9",BusProtocol="USB",Internal=False,
-                       Ejectable=True,RemovableMedia=True,WritableMedia=True,DeviceBlockSize=512,TotalSize=16*10**9)
-          assert usb_macos.identity(stick,"disk9",1024) is not None
-          print("PASS native diskutil whole-disk flags, internal drive exclusion, synthetic USB acceptance")
-          print("sync", hasattr(os,"sync"))
-          PY
       - name: Retrieve the boot-tested bytes and check their archive digest
         env:
           GH_TOKEN: ${{ github.token }}
@@ -80,109 +51,10 @@ jobs:
           assert info['zip_digest']=='sha256:'+h.hexdigest()
           print("PASS archive",info['name'],data.stat().st_size,info['zip_digest'])
           PY
-      - name: Validate the USB master, empty Ignition area and refusal to use trial artifacts
-        if: matrix.profile == 'usb'
+      - name: Verify all OCI blobs, profile, revision and exact booted OS
+        if: matrix.profile != 'usb'
         run: |
           set -euo pipefail
-          umask 077
-          python3 -B - <<'PY'
-          import json, os, sys, shutil, zipfile
-          from pathlib import Path
-          sys.path.insert(0,'coreos')
-          import strix_usb as usb
-          lab=Path(os.environ['RUNNER_TEMP'])
-          meta=json.loads((lab/'download.json').read_text())
-          work=lab/'master'
-          work.mkdir(mode=0o700)
-          with zipfile.ZipFile(lab/'candidate.zip') as z:
-              assert sorted(z.namelist())==['USB.json','strix-usb.iso']
-              for row in z.infolist():
-                  assert 0<row.file_size<=usb.FILES[row.filename]
-                  with z.open(row) as src, (work/row.filename).open('xb') as dst:
-                      shutil.copyfileobj(src,dst,1024**2)
-          (lab/'candidate.zip').unlink()
-          master=work/'strix-usb.iso'
-          proof=json.loads((work/'USB.json').read_text())
-          assert proof==meta['metadata'] and proof['revision']==meta['source_revision']
-          assert proof['image']==json.loads(Path(os.environ['DATA']).read_text())['profiles']['strix']['oci']['manifest']
-          assert proof['iso']==usb.digest(master) and proof['setup']==usb.setup_hash()
-          with master.open('rb') as src:
-              src.seek(proof['offset'])
-              assert src.read(proof['length'])==bytes(proof['length'])
-          print("PASS verified hybrid master, blank Ignition area, tested boot manifest, local setup and ISO hash",proof['iso'])
-          PY
-          ssh-keygen -q -t ed25519 -N '' -C usb-test-only -f "$RUNNER_TEMP/ephemeral"
-          cat >"$RUNNER_TEMP/record" <<'FIXTURE'
-          - storage: system 2 TB WD_BLACK SN850X, serial `TEST_SYSTEM` (system); data 4 TB WD_BLACK SN850X, serial `TEST_DATA` (data)
-          - network (wired): interfaces `enp1s0`/`enp2s0`, bonded as `bond0` with 802.3ad LACP, layer3+4 hash
-          FIXTURE
-          args=(--record "$RUNNER_TEMP/record" --public-key "$RUNNER_TEMP/ephemeral.pub" --lacp)
-          python3 -B coreos/strix_usb.py "${args[@]}" --check
-          if python3 -B coreos/strix_usb.py "${args[@]}" --release "$RUNNER_TEMP/master" --output "$RUNNER_TEMP/refuse.iso" >"$RUNNER_TEMP/refuse.log" 2>&1; then exit 1; fi
-          grep -F 'USB.sigstore.json' "$RUNNER_TEMP/refuse.log"
-          [[ ! -e $RUNNER_TEMP/refuse.iso ]]
-          echo 'PASS unsigned trial cannot be turned into production media'
-      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
-        if: runner.os == 'macOS'
-        with:
-          cosign-release: v3.1.6
-      - name: Personalize the full-size ISO on a Mac using disposable trust and no devices
-        if: runner.os == 'macOS'
-        run: |
-          set -euo pipefail
-          umask 077
-          sw_vers
-          uname -m
-          cp -R coreos coreos-mac-test
-          python3 -B - <<'PY'
-          from pathlib import Path
-          p=Path('coreos-mac-test/strix_usb.py')
-          source=p.read_text().replace('"--certificate-identity", WORKFLOW,','"--key", "cosign.pub", "--insecure-ignore-tlog",')
-          source=''.join(l for l in source.splitlines(keepends=True) if '"--certificate-oidc-issuer",' not in l)
-          assert '--insecure-ignore-tlog' in source
-          p.write_text(source)
-          PY
-          export COSIGN_PASSWORD
-          COSIGN_PASSWORD=$(openssl rand -hex 20)
-          cosign generate-key-pair
-          cosign sign-blob --yes --key cosign.key --tlog-upload=false --use-signing-config=false --new-bundle-format=false \
-              --bundle "$RUNNER_TEMP/master/USB.sigstore.json" "$RUNNER_TEMP/master/USB.json" >/dev/null
-          rm cosign.key
-          unset COSIGN_PASSWORD
-          args=(--record "$RUNNER_TEMP/record" --public-key "$RUNNER_TEMP/ephemeral.pub" --lacp --release "$RUNNER_TEMP/master" --output "$RUNNER_TEMP/personal.iso")
-          if python3 -B coreos/strix_usb.py "${args[@]}" >/dev/null 2>&1; then exit 1; fi
-          [[ ! -e $RUNNER_TEMP/personal.iso ]]
-          python3 -B coreos-mac-test/strix_usb.py "${args[@]}"
-          (cd "$RUNNER_TEMP" && shasum -a 256 -c personal.iso.sha256)
-          python3 -B - <<'PY'
-          import os,sys,json,lzma,stat,base64
-          from pathlib import Path
-          sys.path.insert(0,'coreos')
-          import strix_usb as usb
-          lab=Path(os.environ['RUNNER_TEMP'])
-          m=json.loads((lab/'master/USB.json').read_text())
-          path=lab/'personal.iso'
-          assert stat.S_IMODE(path.stat().st_mode)==0o600
-          with (lab/'master/strix-usb.iso').open('rb') as src, path.open('rb') as dst:
-              def equal(length):
-                  while length:
-                      n=min(length,2**20)
-                      a=src.read(n)
-                      assert len(a)==n and a==dst.read(n)
-                      length-=n
-              equal(m['offset'])
-              assert src.read(m['length'])==bytes(m['length'])
-              block=lzma.LZMADecompressor().decompress(dst.read(m['length']))
-              assert block[:6]==b'070701' and block[110:121]==b'config.ign\0'
-              equal(path.stat().st_size-dst.tell())
-              assert not src.read(1) and not dst.read(1)
-          live=json.loads(block[124:124+int(block[54:62],16)])
-          def get(c,p):
-              return base64.b64decode(next(f['contents']['source'].split(',')[1] for f in c['storage']['files'] if f['path']==p))
-          dest=json.loads(get(live,'/etc/strix-usb/strix.ign'))
-          for cfg in (live,dest):
-              assert len([f for f in cfg['storage']['files'] if f['path'].endswith('.nmconnection')])==3
-              assert cfg['passwd']['users']==[{'name':'core','sshAuthorizedKeys':[' '.join((lab/'ephemeral.pub').read_text().split()[:2])]}]
-          assert get(dest,'/etc/hostname')==b'strix\n'
-          print("PASS full-size personal image, changes confined to reserved area, key and both network configurations verified, no USB device")
-          PY
+          expected() { jq -er ".$1" "$RUNNER_TEMP/download.json"; }
+          python3 -B host-image/ci/verify-archive.py --profile "$PROFILE" "$RUNNER_TEMP/candidate.zip" \
+            "$(expected zip_digest)" "$(expected manifest)" "$(expected source_revision)"
