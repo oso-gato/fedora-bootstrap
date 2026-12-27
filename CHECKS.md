@@ -38,6 +38,29 @@ the host's credentials. See the [tested failure and recovery](VALIDATION.md#fail
    with its launcher. The host timer and check service run under the
    bootstrap operator's lingering user manager.
 
+### Check the mailbox after a Strix reset
+
+On CoreOS, systemd waits for the worker to hold its exclusive mailbox
+lock. The file can remain on the data drive after shutdown. Its presence
+alone does not indicate a running service. On first boot a worker that
+already started from the retained home can keep processing requests.
+
+From the Fedora Dev checkout on the host, run the following after Dev
+has started. The answers should be `Enforcing` and `true`. Both checks
+use the actual request and response directories without a model call.
+
+```sh
+systemctl --user is-active codex-box-checks.service
+./run.sh run host-check selinux
+./run.sh run host-check podman
+```
+
+For a failure inspect `journalctl --user -b -u codex-box-checks.service`.
+Keep the request IDs, replies and lock file intact. After resolving a
+service problem run `systemctl --user restart codex-box-checks.service`.
+Use `host-setup` to finish an interrupted login. See the [two-drive
+test](host-image/VALIDATION.md#strix-recovery-on-two-drives).
+
 ## What Dev sends
 
 Inside the development box keep a dedicated checkout at `~/work/JOB`.

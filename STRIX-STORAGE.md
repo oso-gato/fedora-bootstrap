@@ -66,10 +66,26 @@ also fails the size check, even if its labels and UUIDs match.
 
 ## Choose a reset
 
+The earlier [installation design](https://github.com/oso-gato/strix-ms-s1-bootc/blob/24831158ae369bcf06456dffa63a6a715415a573/REQUIREMENTS.md#r10--install-artifacts)
+generated separate preserve and wipe ISOs with Anaconda Kickstart.
+Its first-boot setup could restore saved credentials, fetch private
+configuration or ask interactively. It used `nofail` for missing data
+mounts so SSH could still come up during a disk failure.
+
+Bootstrap personalizes a single CoreOS live USB with Ignition on the
+workstation. There is no wipe option for the data drive. The registered
+system drive still requires confirmation. In reuse mode a missing or
+wrong data drive stops normal startup. Keep the live USB available for
+recovery. Bootstrap does not import an old password hash, Wi-Fi keys or
+VPN identity. If Strix is the only router into the home network, arrange
+another way in before rebooting. The [new network defaults](STRIX.md#routing-and-virtual-machines)
+will not restore that route.
+
 **Routine update or rollback** keeps the installation and state. Use
 [bootc management](STRIX.md#updates-and-rollback). Stop or migrate
 active guests before rebooting. Rolling back an OS image cannot roll
 back a guest filesystem, a container database or personal files.
+An OS rollback cannot undo erasing the system SSD with the live USB.
 
 **System-only reset** defaults to leaving the 4 TB disk completely
 offline. This is the conservative mode for unknown storage. It creates

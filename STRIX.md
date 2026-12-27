@@ -15,9 +15,9 @@ default leaves the 4 TB disk offline. To retain an existing four-volume
 Strix installation, review [disks and recovery](STRIX-STORAGE.md) and
 add `--reuse-data`. A three-volume or blank drive needs a separate decision.
 
-The [VM rehearsal and download checks](host-image/VALIDATION.md#verified-candidates-27-december-2026)
-cover booting from USB, installation, restart on NVMe and preservation
-of a second virtual drive. Physical Strix hardware remains unverified.
+The [two-drive rehearsal](host-image/VALIDATION.md#strix-recovery-on-two-drives)
+covers booting from USB, installation, restart on NVMe and recovery of
+Linux guests and Podman volumes. Physical Strix hardware remains unverified.
 
 ## One command on the Mac
 
@@ -186,7 +186,9 @@ and run representative GPU and NPU workloads before accepting the hardware.
 
 The [previous image](https://github.com/oso-gato/strix-ms-s1-bootc/blob/24831158ae369bcf06456dffa63a6a715415a573/sysroot/etc/NetworkManager/system-connections/bond0.nmconnection)
 autoconnected a bond. The [older CoreOS recipe](https://github.com/oso-gato/noir-strix-halo-fcos/blob/19e29e93003407ea5bbb31b9eff212791e89f292/noir.bu#L277-L338)
-did too. In this release omitting `--lacp` leaves the live and installed
+did too. The [previous on/off control](https://github.com/oso-gato/strix-ms-s1-bootc/blob/24831158ae369bcf06456dffa63a6a715415a573/REQUIREMENTS.md#r2--wiredwireless-networking)
+was `strix-wifi`. Turning off Wi-Fi left the Ethernet bond running.
+In this candidate omitting `--lacp` leaves the live and installed
 systems on normal Ethernet DHCP. Adding it installs `bond0` and one
 profile for each recorded 10 GbE port. LACP negotiates with a switch.
 It can distribute separate flows across links. A single flow normally
@@ -233,6 +235,9 @@ role separate unless other tailnet devices need access to home LAN
 devices. Enabling a bond does not make it a router. Libvirt's default
 private NAT network serves guests and can enable kernel forwarding
 independently. Confirm its subnet does not overlap your LAN or VPN.
+If Strix is your only subnet router, a reset with this image will remove
+remote access to LAN-only devices. Arrange another router or independent
+access before resetting it.
 
 Enable SVM in UEFI and retain IOMMU for the hardware that needs it.
 Use the **Virtual Machines** page in Cockpit with administrative access
@@ -253,6 +258,15 @@ guest graphics. They are outside the current server VM profile. The GPU
 stays available to the host. Guest networking uses private NAT by default.
 The VM storage driver manages file-backed guest disks without the separate
 Cockpit Storage plugin, which manages host disks.
+
+**Guests with a virtual TPM** · Keep the original state under
+`/var/lib/libvirt/swtpm`, the matching domain UUID, UEFI variables and
+any keys used to encrypt the TPM state. Back up the guest's recovery
+keys separately. In the [nested lab](host-image/VALIDATION.md#strix-recovery-on-two-drives),
+UEFI Linux booted under KVM without a TPM and under software emulation
+with TPM 2.0. Both tested TPM interfaces stalled in firmware when
+combined with nested KVM. Test that combination on Strix before
+depending on it. Removing or replacing a TPM can lock out encrypted data.
 
 ## Use the same Dev workflow on either machine
 
