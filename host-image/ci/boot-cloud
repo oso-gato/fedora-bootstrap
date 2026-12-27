@@ -64,19 +64,13 @@ cloud-localds seed.iso user-data
 port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
 # This disposable VM needs outbound access for signed Fedora packages and
 # official PXE artifacts. Its sole forwarded listener is host loopback.
+# shellcheck disable=SC1091
+source "$ci/launch-kvm"
 boot_vm() {
-    # Hosted workers can reset the device ACL while the first QEMU
-    # process is running. Restore the original permissions at exit.
-    if [[ ! -w /dev/kvm || ! -r /dev/kvm ]]; then
-        if [[ ! -f kvm.acl ]]; then getfacl -p /dev/kvm > kvm.acl; fi
-        sudo setfacl -m "u:$(id -u):rw" /dev/kvm
-    fi
-    [[ -r /dev/kvm && -w /dev/kvm ]]
-    qemu-system-x86_64 -machine q35 -accel kvm -cpu host -smp 4 -m 16384 -display none -serial file:console \
+    launch_kvm -smp 4 -m 16384 -display none -serial file:console \
         -drive file=instance.raw,format=raw,discard=unmap,if=none,id=disk -device virtio-blk-pci,drive=disk,serial=FCOS_CI_ONLY \
         -drive file=seed.iso,media=cdrom,readonly=on,format=raw \
-        -netdev "user,id=n,restrict=$1,hostfwd=tcp:127.0.0.1:$port-:22" -device virtio-net-pci,netdev=n &
-    pid=$!
+        -netdev "user,id=n,restrict=$1,hostfwd=tcp:127.0.0.1:$port-:22" -device virtio-net-pci,netdev=n
 }
 boot_vm off
 account=fedora alias=cloud

@@ -17,6 +17,7 @@ pid='' peer='' controller='' isolation=on
 cleanup() {
     status=$?
     if [[ $status != 0 && -f $lab/console ]]; then
+        if [[ -s $lab/qemu-start.log ]]; then tail -12 "$lab/qemu-start.log"; fi
         echo 'Last guest console lines'
         tail -60 "$lab/console"
     fi
@@ -61,15 +62,12 @@ PY
     validate_ignition test.ign
 }
 port=$(python3 -c 'import socket; s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')
+# shellcheck disable=SC1091
+source "$ci/launch-kvm"
 launch() {
-    if [[ ! -w /dev/kvm || ! -r /dev/kvm ]]; then
-        if [[ ! -f kvm.acl ]]; then getfacl -p /dev/kvm > kvm.acl; fi
-        sudo setfacl -m "u:$(id -u):rw" /dev/kvm
-    fi
-    qemu-system-x86_64 -machine q35 -accel kvm -cpu host -smp 4 -m "$1" -display none -serial file:console \
+    launch_kvm -smp 4 -m "$1" -display none -serial file:console \
         -netdev "user,id=n,restrict=$isolation,hostfwd=tcp:127.0.0.1:$port-:22" -device virtio-net-pci,netdev=n \
-        "${@:2}" &
-    pid=$!
+        "${@:2}"
 }
 ssh_lab() {
     local tty=-T

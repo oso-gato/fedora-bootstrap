@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Sourced by the private VM rehearsal, which restores kvm.acl at exit.
+# Keep QEMU unprivileged. Some hosted workers reset the runner's ACL
+# between the old VM closing the device and the next VM opening it.
+launch_kvm() {
+    local attempt result
+    # shellcheck disable=SC2154
+    [[ $PWD == "$lab" && $EUID != 0 && -c /dev/kvm ]] || return 1
+    for attempt in 1 2 3; do
+        if [[ $attempt != 1 || ! -w /dev/kvm || ! -r /dev/kvm ]]; then
+            if [[ ! -f kvm.acl ]]; then getfacl -p /dev/kvm > kvm.acl || return 1; fi
+            sudo -n setfacl -m "u:$(id -u):rw" /dev/kvm || return 1
+        fi
+        LC_ALL=C qemu-system-x86_64 -machine q35 -accel kvm -cpu host "$@" 2>qemu-start.log &
+        pid=$!
+        sleep 1
+        if kill -0 "$pid" 2>/dev/null; then return 0; fi
+        result=0
+        wait "$pid" || result=$?
+        pid=''
+        cat qemu-start.log >&2
+        # This exact error precedes guest execution. Never repeat a boot
+        # after firmware, disk, networking, installer or guest failures.
+        if [[ $attempt == 3 || $result == 0 ]] ||
+           ! grep -Fxq 'Could not access KVM kernel module: Permission denied' qemu-start.log ||
+           ! grep -Fq 'failed to initialize kvm: Permission denied' qemu-start.log; then
+            return 1
+        fi
+        echo 'Hosted worker lost KVM access before guest startup. Retrying the open.' >&2
+        sleep "$attempt"
+    done
+}

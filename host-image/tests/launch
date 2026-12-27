@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Exercise the launcher with a disposable device file and stub commands.
+set -euo pipefail
+source_dir=$(dirname "$(realpath "$0")")/../ci
+lab=$(mktemp -d)
+trap 'rm -r -- "$lab"' EXIT
+cd "$lab"
+# shellcheck disable=SC2016
+sed -e 's/-c \/dev\/kvm/-f \/dev\/kvm/' -e 's|/dev/kvm|fake-device|g' \
+    -e 's/\$EUID != 0/1 == 1/' -e 's/^        sleep .*/        sleep 0.2/' "$source_dir/launch-kvm" > launcher
+# shellcheck disable=SC1091
+source launcher
+pid=''
+touch fake-device
+sudo() {
+    [[ $* == "-n setfacl -m u:$(id -u):rw fake-device" ]] || exit 1
+    echo granted >>trace
+}
+getfacl() { [[ $* == "-p fake-device" ]] || exit 1; echo original; }
+qemu-system-x86_64() {
+    echo started >>trace
+    case $mode in
+        denied|once)
+            if [[ $mode == denied || ! -e retried ]]; then
+                touch retried
+                echo 'Could not access KVM kernel module: Permission denied' >&2
+                echo 'qemu-system-x86_64: -accel kvm: failed to initialize kvm: Permission denied' >&2
+                exit 1
+            fi ;;
+        disk) echo 'disk: Permission denied' >&2; exit 1 ;;
+        early) exit 0 ;;
+    esac
+    exec sleep 10
+}
+for mode in normal once denied disk early; do
+    rm -f kvm.acl retried
+    : >trace
+    if launch_kvm -m 1024 2>output; then
+        kill "$pid"; wait "$pid" || :
+        [[ $mode == normal || $mode == once ]]
+    else
+        [[ $mode == disk || $mode == early || $mode == denied ]]
+    fi
+    case $mode in
+        normal|disk|early) [[ $(cat trace) == started && ! -e kvm.acl ]] ;;
+        once) [[ $(cat trace) == $'started\ngranted\nstarted' && $(cat kvm.acl) == original ]] ;;
+        denied) [[ $(grep -c started trace) == 3 && $(grep -c granted trace) == 2 ]] ;;
+    esac
+    echo "PASS KVM launcher $mode"
+done

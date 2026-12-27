@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$(realpath "$0")")/.."
-shellcheck ci/{check-handoff,trial-registry,save-archive,check-pair,import-fcos,check-tools,check-commands,check-dev-commands,build,publish,test-vps,boot-cloud,boot-raw,guest-raw,boot-vps,guest-cycle,guest-stock,guest-stage,guest-test,build-controller,test-tailnet} vps/{install-cockpit,rootfs/usr/libexec/fedora-vps-image,rootfs/usr/libexec/fedora-vps-vpn}
+shellcheck tests/launch ci/{launch-kvm,check-handoff,trial-registry,save-archive,check-pair,import-fcos,check-tools,check-commands,check-dev-commands,build,publish,test-vps,boot-cloud,boot-raw,guest-raw,boot-vps,guest-cycle,guest-stock,guest-stage,guest-test,build-controller,test-tailnet} vps/{install-cockpit,rootfs/usr/libexec/fedora-vps-image,rootfs/usr/libexec/fedora-vps-vpn}
 shellcheck ../connect-vps ../coreos.sh ../coreos/{activate-vps,check-release,host-setup,install-coreos,vps-image,vps-join}
 command -v jq >/dev/null
+tests/launch
 grep -Fxq 'ListenStream=127.0.0.1:9090' vps/rootfs/etc/systemd/system/cockpit.socket.d/10-loopback.conf
 grep -Fxq 'ListenStream=' vps/rootfs/etc/systemd/system/cockpit.socket.d/10-loopback.conf
 for key in ci/keys/*; do
