@@ -89,7 +89,7 @@ jobs:
           print("sync", hasattr(os,"sync"))
           PY
   compare:
-    if: github.repository == 'oso-gato/fedora-bootstrap' && contains(github.event.head_commit.message, '[client]')
+    if: github.repository == 'oso-gato/fedora-bootstrap' && contains(github.event.head_commit.message, '[compare]')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -103,7 +103,7 @@ jobs:
           digest=$(skopeo inspect --retry-times=3 --raw "docker://$image:45" |
             jq -er '[.manifests[] | select(.platform.architecture=="amd64" and .platform.os=="linux")]|select(length==1)|.[0].digest')
           echo "$image@$digest"
-          sudo podman pull --retry=3 "$image@$digest"
+          sudo podman pull "$image@$digest"
           sudo podman run --rm --read-only --cap-drop=all --network=none --security-opt=no-new-privileges \
             --user 65534:65534 --entrypoint /usr/bin/rpm "$image@$digest" -qa --qf '%{NAME} %{VERSION}-%{RELEASE}\n' >inventory
           wc -l inventory
