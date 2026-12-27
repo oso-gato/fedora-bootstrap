@@ -97,10 +97,14 @@ def api(path, raw=False, dest=None):
     return p.stdout.decode() if raw else json.loads(p.stdout)
 
 
-def operator(args):
+def operator(args, *, check=False):
     if args.record:
         require(args.public_key is not None, "A local inventory needs --public-key.")
         record, ports = inventory(args.record.read_text(), args.lacp)
+        if check:
+            key_details(args.public_key.read_text())
+            print("Local inventory and public key parsed. GitHub was not checked.")
+            return record, None, ports
         return record, public_key(args.public_key.read_text()), ports
     repo = args.inventory
     require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}", repo),
@@ -122,6 +126,13 @@ def operator(args):
          "--max-filesize", "65536", f"https://github.com/{user}.keys"], text=True)
     valid = sorted(saved.intersection(key_details(l)[0] for l in current.splitlines() if l.strip()))
     require(valid, "No current GitHub key matches the private public-key record.")
+    if check:
+        if args.public_key:
+            require(key_details(args.public_key.read_text())[0] in valid,
+                    "The operator key must be registered in both sources.")
+            print("The supplied public key is registered in both sources.")
+        print(f"Eligible public keys in both the private record and GitHub: {len(valid)}")
+        return record, None, ports
     if args.public_key:
         selected = public_key(args.public_key.read_text())
         require(selected in valid, "The operator key must be registered in both sources.")
@@ -254,22 +265,32 @@ def main():
     parser.add_argument("--public-key", type=Path, help="Use this OpenSSH public key instead of selecting by fingerprint")
     parser.add_argument("--lacp", action="store_true", help="Use the two recorded wired ports with an already configured LACP switch")
     parser.add_argument("--release", type=Path, help="Use this extracted signed USB release instead of downloading")
-    parser.add_argument("--output", type=Path, default=Path.home() / "Downloads/strix.iso")
-    parser.add_argument("--flash", action="store_true", help="macOS only, offer to write and verify one removable stick")
+    parser.add_argument("--output", type=Path, help="New ISO path, defaults to ~/Downloads/strix.iso")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--check", action="store_true", help="Check inventory and public keys only, without downloading media or accessing devices")
+    action.add_argument("--flash", action="store_true", help="macOS only, offer to write and verify one removable stick")
     args = parser.parse_args()
     if args.flash and sys.platform != "darwin":
         parser.error("--flash requires macOS. Omit it to create a USB image on Linux.")
+    if args.check and (args.output or args.release):
+        parser.error("--check only reads inventory and public keys. Omit --release and --output.")
     os.umask(0o077)
-    target = args.output.absolute()
-    sums = target.with_suffix(".iso.sha256")
-    require(target.suffix == ".iso" and re.fullmatch(r"[A-Za-z0-9_.-]+\.iso", target.name)
-            and target.parent.is_dir() and not os.path.lexists(target) and not os.path.lexists(sums),
-            "Use a new .iso filename in an existing directory.")
     if args.public_key:
         require(args.public_key.is_file() and args.public_key.stat().st_size <= 8192,
                 "Use one small OpenSSH public key file.")
     if args.record:
         require(args.record.is_file() and args.record.stat().st_size <= 65536, "Expected a small inventory record.")
+    if args.check:
+        _, _, ports = operator(args, check=True)
+        print("Distinct 2 TB system and 4 TB data records found.")
+        print("Wired setup:", "two recorded LACP ports" if ports else "DHCP")
+        print("Inventory only. No hardware inspected, image downloaded or media written.")
+        return
+    target = (args.output or Path.home() / "Downloads/strix.iso").absolute()
+    sums = target.with_suffix(".iso.sha256")
+    require(target.suffix == ".iso" and re.fullmatch(r"[A-Za-z0-9_.-]+\.iso", target.name)
+            and target.parent.is_dir() and not os.path.lexists(target) and not os.path.lexists(sums),
+            "Use a new .iso filename in an existing directory.")
     with tempfile.TemporaryDirectory(dir=target.parent, prefix=".strix-") as work:
         tmp = Path(work)
         revision = None if args.release else get_release(tmp)

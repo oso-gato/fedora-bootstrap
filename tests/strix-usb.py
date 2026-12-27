@@ -1,5 +1,6 @@
 """No network or device access. Exercise the Mac/Linux personalization CLI and hostile inputs."""
 from base64 import b64decode
+from contextlib import redirect_stdout
 import hashlib
 import io
 import json
@@ -174,6 +175,21 @@ assert len(sys.argv)==9 and Path(sys.argv[8]).name=="USB.json"
             with self.assertRaises(ValueError):
                 usb.drives(value)
 
+    def test_check_only_needs_no_media_and_does_not_print_identifiers(self):
+        cmd = [sys.executable, "-B", str(BASE/"coreos/strix_usb.py"), "--check",
+               "--record", str(self.record), "--public-key", str(self.key)]
+        before = sorted(self.root.rglob("*"))
+        for extra in ([], ["--flash"], ["--output",str(self.iso)], ["--release",str(self.bundle)], ["--lacp"]):
+            result = subprocess.run(cmd + extra, text=True, capture_output=True, timeout=12,
+                                    env={"HOME":str(self.root),"PATH":os.environ["PATH"]})
+            self.assertEqual(result.returncode==0,not extra,result)
+            self.assertEqual(sorted(self.root.rglob("*")),before)
+            self.assertNotIn("USB_TEST_",result.stdout+result.stderr)
+            self.assertNotIn("SHA256:",result.stdout+result.stderr)
+            if not extra:
+                self.assertIn("No hardware inspected",result.stdout)
+                self.assertIn("GitHub was not checked",result.stdout)
+
     def test_only_two_inventory_records_and_current_public_key(self):
         args=SimpleNamespace(inventory="user/private-input",public_key=self.key,record=None,lacp=False)
         def api(path,raw=False):
@@ -184,8 +200,17 @@ assert len(sys.argv)==9 and Path(sys.argv[8]).name=="USB.json"
             return {args.inventory+"/contents/"+name+"?ref="+REV:text for name,text in entries.items()}[path]
         with patch.object(usb,"api",side_effect=api), patch.object(usb.subprocess,"check_output",return_value=self.key.read_text()):
             self.assertEqual(usb.operator(args)[0],usb.drives(RECORD))
+            with redirect_stdout(io.StringIO()) as out, patch.object(usb,"github_key",side_effect=AssertionError):
+                self.assertIsNone(usb.operator(args,check=True)[1])
+                self.assertIn("supplied public key",out.getvalue())
+                args.public_key=None
+                self.assertIsNone(usb.operator(args,check=True)[1])
+                self.assertIn("GitHub: 1",out.getvalue())
+                for secret in ("SHA256:", "USB_TEST_", self.key.read_text().split()[1]):
+                    self.assertNotIn(secret,out.getvalue())
         with patch.object(usb,"api",side_effect=api), patch.object(usb.subprocess,"check_output",return_value=""):
             with self.assertRaises(ValueError):usb.operator(args)
+            with self.assertRaises(ValueError):usb.operator(args,check=True)
         with patch.object(usb,"api",return_value={"private":False}):
             with self.assertRaises(ValueError):usb.operator(args)
 

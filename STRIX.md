@@ -42,6 +42,12 @@ python3 -B coreos/strix_usb.py --inventory OWNER/REPOSITORY --flash
 
 ### Options
 
+- **Inventory check** · Replace `--flash` with `--check` to validate the
+  disk records and count matching public SSH keys. Add `--lacp` to check
+  the two recorded ports. This works before a signed release exists. It
+  reads no devices, prints no serials or keys, and creates no ISO.
+  The check confirms what the inventory says. Only the live installer
+  can check the actual NVMe device.
 - **ISO only** · Omit `--flash` to generate `~/Downloads/strix.iso` and
   `strix.iso.sha256` on macOS or Linux. Use `--output /path/to/new.iso`
   to choose a new location on a private filesystem. Existing files are
@@ -79,8 +85,8 @@ no operator, private configuration or test key.
 The [workstation command](coreos/strix_usb.py) downloads the newest
 `strix-coreos-usb` artifact from a successful `main` run. It checks the
 GitHub archive digest, Sigstore identity, source revision, OS profile,
-image checksum and Bootstrap payload. It obtains the two public
-declarations `environments/strix.md` and `identity/OWNER.keys` at one
+image checksum and Bootstrap payload. It reads only the hardware
+record and public key list `environments/strix.md` and `identity/OWNER.keys` at one
 private repository revision, without cloning the repository. The
 authorized key must still be present on GitHub. Keep the inventory
 accurate. The parser requires separate system and data entries.
