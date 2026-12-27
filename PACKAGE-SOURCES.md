@@ -41,11 +41,16 @@ test it before switching. Use this order for each required capability.
    Verify an upstream key rotation before updating the pin.
 3. If neither RPM source provides the capability, install only the official
    executable from a verified, versioned download. The [OpenAI Codex release](https://github.com/openai/codex/releases)
-   checked at `rust-v0.177.4` supplies Linux executables and no RPM. Each build
+   checked at `rust-v0.180.0` supplies Linux executables and no RPM. Each build
    checks for a native provider, then resolves the current stable GitHub
    release once. If an RPM appears, stop to adopt the signed vendor package.
    Otherwise pin the exact tag and archive SHA-256 from GitHub release metadata
-   before downloading. Verify the digest before extracting the one executable.
+   before downloading. If the anonymous API returns HTTP 403 or 429, the
+   installer can read the same project's public stable tag and asset list.
+   It requires an exact release URL, an unambiguous archive and matching
+   displayed and machine-readable SHA-256 values. A vendor RPM, incomplete
+   list, malformed API answer or checksum mismatch still stops the build.
+   Verify the digest before extracting the one executable.
    Check the executable's version against the release tag and verify device
    login, remote sessions and queue support. Discard the installer’s temporary
    Codex home after the checks.

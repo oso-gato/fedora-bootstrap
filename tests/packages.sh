@@ -37,7 +37,19 @@ case "${0##*/}" in
         [[ $* == *"--proto =https --proto-redir =https"* ]]
         [[ $* == *"--connect-timeout 15 --retry 4 --retry-all-errors --retry-max-time 90 --max-time 300"* ]]
         if [[ $* == *'https://api.github.com/repos/openai/codex/releases/latest '* ]]; then
+            if [[ $CASE == listing-* ]]; then
+                if [[ $CASE == listing-429 ]]; then echo 429; else echo 403; fi
+                exit 22
+            fi
+            if [[ $CASE == unavailable ]]; then echo 503; exit 22; fi
             cp "/tmp/$CASE.json" "${!#}"
+        elif [[ $* == *'https://github.com/openai/codex/releases/latest '* ]]; then
+            [[ $* == *'--no-location '* && $CASE == listing-* ]]
+            if [[ $CASE == listing-foreign ]]; then echo 'https://example.invalid/tag/rust-v1.2.3'
+            elif [[ $CASE == listing-preview ]]; then echo 'https://github.com/openai/codex/releases/tag/rust-v1.2.3-rc'
+            else echo 'https://github.com/openai/codex/releases/tag/rust-v1.2.3'; fi
+        elif [[ $* == *'https://github.com/openai/codex/releases/expanded_assets/rust-v1.2.3 '* ]]; then
+            cp "/tmp/$CASE.html" "${!#}"
         else
             [[ $* == *"https://github.com/openai/codex/releases/download/rust-v1.2.3/$archive "* ]]
             cp "/tmp/$archive" "${!#}"
@@ -46,7 +58,13 @@ esac
 MOCK
 chmod +x "$mock/cli" "$mock/helper"
 for name in dnf rpm curl; do ln -s helper "$mock/$name"; done
-for name in host-spawn bwrap unshare pinentry script sudo git python3; do ln -s /usr/bin/true "$mock/$name"; done
+for name in host-spawn bwrap unshare pinentry script sudo git; do ln -s /usr/bin/true "$mock/$name"; done
+cat >"$mock/python3" <<'PYTHON'
+#!/usr/bin/env bash
+if [[ $1 == -c ]]; then exit 0; fi
+exec /usr/bin/python3 "$@"
+PYTHON
+chmod +x "$mock/python3"
 bwrap --unshare-all --uid 0 --gid 0 --clearenv --cap-drop ALL \
     --ro-bind /usr /usr --symlink usr/bin bin --symlink usr/lib lib --symlink usr/lib64 lib64 \
     --tmpfs /usr/local --tmpfs /tmp --dev /dev --proc /proc \
@@ -65,14 +83,32 @@ jq '.assets += [{name:"codex.rpm"}]' official.json >vendor-rpm.json
 jq '.assets[0].digest="sha256:"+("0"*64)' official.json >bad-digest.json
 jq '.assets[0].state="open"' official.json >unfinished.json
 cp official.json wrong-version.json
+cat >listing-403.html <<HTML
+<ul class="assets">
+<li class="row"><a href="/openai/codex/releases/download/rust-v1.2.3/$archive">$archive</a>
+<span>sha256:$sha</span><clipboard-copy value="sha256:$sha"></clipboard-copy></li>
+<li class="row"><a href="/openai/codex/archive/refs/tags/rust-v1.2.3.zip">zip</a></li>
+<li class="row"><a href="/openai/codex/archive/refs/tags/rust-v1.2.3.tar.gz">tar</a></li>
+</ul>
+HTML
+cp listing-403.html listing-429.html
+sed 's/>zip</>codex.RPM</' listing-403.html >listing-rpm.html
+sed "s/$sha/$(printf %064d 0)/g" listing-403.html >listing-corrupt.html
+sed 's/value="/value="x/' listing-403.html >listing-sha.html
+sed 's|</ul>||' listing-403.html >listing-partial.html
+sed '2,3p' listing-403.html >listing-duplicate.html
+sed 's/rust-v1.2.3/rust-v1.2.2/g' listing-403.html >listing-stale.html
 record=/usr/local/share/codex-source
-for mode in query-error vendor-rpm preview unfinished bad-digest; do
+for mode in query-error vendor-rpm preview unfinished bad-digest unavailable listing-rpm listing-corrupt listing-sha \
+        listing-foreign listing-preview listing-duplicate listing-stale listing-partial; do
     : >events
     if CASE=$mode bash /install >log 2>&1; then echo "Unexpected $mode success"; exit 1; fi
     test ! -e /usr/local/bin/codex
     test ! -e "$record"
     if [[ $mode == query-error ]] && grep -q '^curl ' events; then exit 1; fi
-    if [[ $mode == bad-digest ]]; then grep -q FAILED log; fi
+    if [[ $mode == bad-digest || $mode == listing-corrupt ]]; then grep -q FAILED log; fi
+    if [[ $mode != listing-* ]] && grep -q 'expanded_assets' events; then exit 1; fi
+    if [[ $mode == listing-* && $mode != listing-corrupt ]] && grep -q '/releases/download/' events; then exit 1; fi
 done
 if CASE=wrong-version bash /install >log 2>&1; then exit 1; fi
 grep -q 'Unexpected Codex version' log
@@ -91,9 +127,15 @@ CASE=native bash /install
 grep -qx codex-from-fedora "$record"
 if grep -q '^curl ' events; then exit 1; fi
 rm /usr/local/bin/codex "$record"
+for mode in listing-403 listing-429; do
+    CASE=$mode bash /install
+    grep -Fqx "$sha  https://github.com/openai/codex/releases/download/rust-v1.2.3/$archive" "$record"
+    test -x /usr/local/bin/codex
+    rm -f "$record" /usr/local/bin/codex /.containersetupdone
+done
 CASE=official bash /install
 grep -Fqx "$sha  https://github.com/openai/codex/releases/download/rust-v1.2.3/$archive" "$record"
 test -x /usr/local/bin/codex
 if compgen -G '/tmp/tmp.*'; then exit 1; fi
-echo 'Package preference, lookup failure, stable release, digest, CLI features, version and scratch cleanup passed'
+echo 'Package preference, lookup failure, API and public asset listing, digest, CLI features, version and scratch cleanup passed'
 INNER

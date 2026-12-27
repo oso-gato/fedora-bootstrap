@@ -31,6 +31,7 @@ jobs:
           trap 'sudo rm -r -- "$fixture"' EXIT
           git archive HEAD | sudo tar --no-same-owner -xf - -C "$fixture"
           sudo "$fixture/tests/coreos.sh"
+          sudo "$fixture/tests/packages.sh"
   vps:
     needs: test
     runs-on: ubuntu-24.04
