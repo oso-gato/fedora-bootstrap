@@ -64,6 +64,7 @@ jobs:
           VPS_TESTCONTROL: ${{ runner.temp }}/testnet/testcontrol
         run: ci/test-strix
   release:
+    name: release (${{ matrix.profile }})
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'oso-gato/fedora-bootstrap'
     needs: test
     runs-on: ubuntu-24.04

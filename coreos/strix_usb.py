@@ -191,11 +191,21 @@ def get_release(tmp):
                and (a.get("workflow_run") or {}).get("head_branch") == "main"]
     require(choices, "No signed Strix USB release on main. A test image cannot be used.")
     item = max(choices, key=lambda a: a["id"])
-    run = api(f"{REPO}/actions/runs/{item['workflow_run']['id']}")
-    require(run["head_branch"] == "main" and run["path"] == ".github/workflows/images.yml"
-            and run["conclusion"] == "success" and run["event"] in ("push", "workflow_dispatch", "schedule")
+    run_id = item["workflow_run"]["id"]
+    require(type(run_id) is int and run_id > 0, "Expected a release run ID.")
+    run = api(f"{REPO}/actions/runs/{run_id}")
+    require(run["id"] == run_id and run["head_branch"] == "main" and run["path"] == ".github/workflows/images.yml"
+            and run["status"] == "completed" and run["conclusion"] in ("success", "failure")
+            and run["event"] in ("push", "workflow_dispatch", "schedule")
             and run["head_repository"]["full_name"] == REPO and run["head_sha"] == item["workflow_run"]["head_sha"],
-            "Wait for a successful main release workflow.")
+            "Wait for the main release workflow to finish.")
+    # The profiles publish independently. A failed VPS rehearsal must not
+    # strand a verified Strix release. A failed Strix job is always fatal.
+    jobs = api(f"{REPO}/actions/runs/{run_id}/jobs?filter=latest&per_page=100")["jobs"]
+    published = [job for job in jobs if job["name"] == "release (strix)"]
+    require(len(published) == 1 and published[0]["run_id"] == run_id
+            and published[0]["head_sha"] == run["head_sha"] and published[0]["status"] == "completed"
+            and published[0]["conclusion"] == "success", "Expected a successful Strix release job.")
     require(0 < item["size_in_bytes"] < 7 * 2**30 and re.fullmatch("sha256:" + HEX, item.get("digest") or ""),
             "Expected a checksummed USB archive.")
     archive = tmp / "download.zip"

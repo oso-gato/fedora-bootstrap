@@ -101,6 +101,14 @@ versions, signed modules, PCI aliases and required firmware files.
 
 ## Firmware changed independently of the kernel
 
+The [comparison of 13 files](firmware-20261227.json) covers the Strix image
+and the upstream release tags. The [image inspection](https://github.com/oso-gato/fedora-bootstrap/actions/runs/52047616436/job/160930878546)
+read the files from the assembled image without a network or attached
+devices. All 13 uncompressed SHA-256 values matched their 24 November
+counterparts. Between the November and December tags, all three MT7925
+files changed. The seven AMD GPU files, two XDNA files and Realtek file
+were identical. The result covers these paths only.
+
 These revision strings come from the upstream `WHENCE` records for the
 files requested by the MT7925 drivers. They describe firmware in releases,
 not the running firmware of a physical machine.

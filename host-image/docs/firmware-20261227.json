@@ -1,0 +1,174 @@
+{
+  "description": "File checksums for 13 selected Strix firmware paths. Values are SHA-256 of original uncompressed bytes. No firmware or machine identifiers are included.",
+  "upstream": "https://gitlab.com/kernel-firmware/linux-firmware",
+  "dates": [
+    "20260622",
+    "20260916",
+    "20261124",
+    "20261224"
+  ],
+  "source_tags": {
+    "20260622": {
+      "index": "https://gitlab.com/kernel-firmware/linux-firmware/-/blob/20260622/WHENCE",
+      "whence_sha256": "855b6592910c87ba6a73c2543436830775dd0f622d4b82c0cfa6f9406bec3f64"
+    },
+    "20260916": {
+      "index": "https://gitlab.com/kernel-firmware/linux-firmware/-/blob/20260916/WHENCE",
+      "whence_sha256": "9350832c1e9afc35df50fa8b9793b31d60d78ef963152eec903fc0dbc6b4a559"
+    },
+    "20261124": {
+      "index": "https://gitlab.com/kernel-firmware/linux-firmware/-/blob/20261124/WHENCE",
+      "whence_sha256": "783450053f1668b80783e50dc84ddc1dc17379ee80cd3e7f55e8f77d5359cfdc"
+    },
+    "20261224": {
+      "index": "https://gitlab.com/kernel-firmware/linux-firmware/-/blob/20261224/WHENCE",
+      "whence_sha256": "e8f590de13c685159f1f7cf1d8b1383399e4a53b3db931fbe56912ab168dd5cf"
+    }
+  },
+  "samples": {
+    "amdgpu/gc_11_5_1_imu.bin": {
+      "upstream_file": "amdgpu/gc_11_5_1_imu.bin",
+      "sha256": {
+        "20260622": "0aaca8a01b2237fca1b3c0cd082b5e12a271df334ff368bbf8e2be17f192b785",
+        "20261124": "0aaca8a01b2237fca1b3c0cd082b5e12a271df334ff368bbf8e2be17f192b785",
+        "20261224": "0aaca8a01b2237fca1b3c0cd082b5e12a271df334ff368bbf8e2be17f192b785"
+      },
+      "image_sha256": "0aaca8a01b2237fca1b3c0cd082b5e12a271df334ff368bbf8e2be17f192b785"
+    },
+    "amdgpu/gc_11_5_1_me.bin": {
+      "upstream_file": "amdgpu/gc_11_5_1_me.bin",
+      "sha256": {
+        "20260622": "738248e5f62cff69ff3df741c5d93dc8630cbf97f4f4978287ed55fd5e12501b",
+        "20261124": "4c4dd30c22d4f7f2c5d3a19c645f505e30cdac115a91c65791e2651b22932175",
+        "20261224": "4c4dd30c22d4f7f2c5d3a19c645f505e30cdac115a91c65791e2651b22932175"
+      },
+      "image_sha256": "4c4dd30c22d4f7f2c5d3a19c645f505e30cdac115a91c65791e2651b22932175"
+    },
+    "amdgpu/gc_11_5_1_mec.bin": {
+      "upstream_file": "amdgpu/gc_11_5_1_mec.bin",
+      "sha256": {
+        "20260622": "fbf96ce8d2720107b7bbd15a8d5fd0b91b30451eadd05dcdf25a150f91980f91",
+        "20261124": "e49964d5e58686c53e66d98d4e3b9fab70e98fad3b28379c6e60aed03c83ee80",
+        "20261224": "e49964d5e58686c53e66d98d4e3b9fab70e98fad3b28379c6e60aed03c83ee80"
+      },
+      "image_sha256": "e49964d5e58686c53e66d98d4e3b9fab70e98fad3b28379c6e60aed03c83ee80"
+    },
+    "amdgpu/gc_11_5_1_mes1.bin": {
+      "upstream_file": "amdgpu/gc_11_5_1_mes1.bin",
+      "sha256": {
+        "20260622": "30fe0818d9a98196abef87b132c7432f552863f8313f86a7adc871dec36f5f9a",
+        "20261124": "02edbd9fe20ff73977046c5159a92187447dd5e9cb11b0a7be6343e2df40db20",
+        "20261224": "02edbd9fe20ff73977046c5159a92187447dd5e9cb11b0a7be6343e2df40db20"
+      },
+      "image_sha256": "02edbd9fe20ff73977046c5159a92187447dd5e9cb11b0a7be6343e2df40db20"
+    },
+    "amdgpu/gc_11_5_1_mes_2.bin": {
+      "upstream_file": "amdgpu/gc_11_5_1_mes_2.bin",
+      "sha256": {
+        "20260622": "3c66d1dd045dbcbbb1e5179c0de70015feb2425176766f054e0275b6cbbd1747",
+        "20261124": "588c11015b4bfdd81ff814c96d059552d204942f1beb772aeb5d46d006e35945",
+        "20261224": "588c11015b4bfdd81ff814c96d059552d204942f1beb772aeb5d46d006e35945"
+      },
+      "image_sha256": "588c11015b4bfdd81ff814c96d059552d204942f1beb772aeb5d46d006e35945"
+    },
+    "amdgpu/gc_11_5_1_pfp.bin": {
+      "upstream_file": "amdgpu/gc_11_5_1_pfp.bin",
+      "sha256": {
+        "20260622": "f7889cd7c474e97c518b1922651b17e1233daa4fc1bd227167bf985bad64bfdd",
+        "20261124": "633404d8db1dc03fe997f7d0d0e15ef908069727abaf9de55841be3f3c97348b",
+        "20261224": "633404d8db1dc03fe997f7d0d0e15ef908069727abaf9de55841be3f3c97348b"
+      },
+      "image_sha256": "633404d8db1dc03fe997f7d0d0e15ef908069727abaf9de55841be3f3c97348b"
+    },
+    "amdgpu/gc_11_5_1_rlc.bin": {
+      "upstream_file": "amdgpu/gc_11_5_1_rlc.bin",
+      "sha256": {
+        "20260622": "92731ecabbeb77865fb71787b4268dc738a58779f1190bdc2056482cb88a08f6",
+        "20261124": "92731ecabbeb77865fb71787b4268dc738a58779f1190bdc2056482cb88a08f6",
+        "20261224": "92731ecabbeb77865fb71787b4268dc738a58779f1190bdc2056482cb88a08f6"
+      },
+      "image_sha256": "92731ecabbeb77865fb71787b4268dc738a58779f1190bdc2056482cb88a08f6"
+    },
+    "amdnpu/17f0_10/npu_7.sbin": {
+      "upstream_file": "amdnpu/17f0_10/npu.sbin.1.1.2.64",
+      "sha256": {
+        "20260622": "7ed0f242f253b581eb75c8c8b34638d92fba598063b635a541beb94869245469",
+        "20261124": "7ed0f242f253b581eb75c8c8b34638d92fba598063b635a541beb94869245469",
+        "20261224": "7ed0f242f253b581eb75c8c8b34638d92fba598063b635a541beb94869245469"
+      },
+      "image_sha256": "7ed0f242f253b581eb75c8c8b34638d92fba598063b635a541beb94869245469"
+    },
+    "amdnpu/17f0_11/npu_7.sbin": {
+      "upstream_file": "amdnpu/17f0_11/npu.sbin.1.1.2.65",
+      "sha256": {
+        "20260622": "3e3c996ef1e562e96ee4c4d90faa9faf1132c72da3af1bcf35d592cc34903fed",
+        "20261124": "3e3c996ef1e562e96ee4c4d90faa9faf1132c72da3af1bcf35d592cc34903fed",
+        "20261224": "3e3c996ef1e562e96ee4c4d90faa9faf1132c72da3af1bcf35d592cc34903fed"
+      },
+      "image_sha256": "3e3c996ef1e562e96ee4c4d90faa9faf1132c72da3af1bcf35d592cc34903fed"
+    },
+    "rtl_nic/rtl8127a-1.fw": {
+      "upstream_file": "rtl_nic/rtl8127a-1.fw",
+      "sha256": {
+        "20260622": "6cddd9249565e7c7b900391fdadd356ac06de9b509cd68c5de0842ba90db30e0",
+        "20261124": "6cddd9249565e7c7b900391fdadd356ac06de9b509cd68c5de0842ba90db30e0",
+        "20261224": "6cddd9249565e7c7b900391fdadd356ac06de9b509cd68c5de0842ba90db30e0"
+      },
+      "image_sha256": "6cddd9249565e7c7b900391fdadd356ac06de9b509cd68c5de0842ba90db30e0"
+    },
+    "mediatek/mt7925/WIFI_MT7925_PATCH_MCU_1_1_hdr.bin": {
+      "upstream_file": "mediatek/mt7925/WIFI_MT7925_PATCH_MCU_1_1_hdr.bin",
+      "sha256": {
+        "20260622": "089dd0252a7eb95feed55950ad0fd9e6f751a07b4cf22273de722b73fa50d49e",
+        "20260916": "8eb46014d2a6b4124472eee7476d995008a6f40b1daffef87eb42f30d98699e1",
+        "20261124": "67ff85f1a39d1a100a51abd8e2a26edd2f198d7052514b6b8981948b231e5016",
+        "20261224": "c880a125a2928087fe3ac8a57798aff22a26ea2c57cf55f8c8cea4f1410354e5"
+      },
+      "upstream_version": {
+        "20260622": "20260605184651a",
+        "20260916": "20260813113015a",
+        "20261124": "20261016232915a",
+        "20261224": "20261126112940a"
+      },
+      "image_sha256": "67ff85f1a39d1a100a51abd8e2a26edd2f198d7052514b6b8981948b231e5016"
+    },
+    "mediatek/mt7925/WIFI_RAM_CODE_MT7925_1_1.bin": {
+      "upstream_file": "mediatek/mt7925/WIFI_RAM_CODE_MT7925_1_1.bin",
+      "sha256": {
+        "20260622": "7e4ed27d1e9fe21cdefda35a22da32137b2473fada350617fb603489af19346a",
+        "20260916": "23ff53b4bb639b30481e2e06bb1688569ad1ba971b897936db539882abfbd120",
+        "20261124": "329c0e27f780550789e4eba47452731b1723f69f9e67f525d0e50bf3cd2978ac",
+        "20261224": "968a760775503fdc695b8e62b8a82251feb3fa791b9feda38486b6c6a6c24a07"
+      },
+      "upstream_version": {
+        "20260622": "20260605184805",
+        "20260916": "20260813113118",
+        "20261124": "20261016233029",
+        "20261224": "20261126113102"
+      },
+      "image_sha256": "329c0e27f780550789e4eba47452731b1723f69f9e67f525d0e50bf3cd2978ac"
+    },
+    "mediatek/mt7925/BT_RAM_CODE_MT7925_1_1_hdr.bin": {
+      "upstream_file": "mediatek/mt7925/BT_RAM_CODE_MT7925_1_1_hdr.bin",
+      "sha256": {
+        "20260622": "d6423564bc4ffbaa5c5252844942f77a6163f3b1ff22cb51d9adf829916f7b53",
+        "20260916": "be7c18e37221e277baaef853be3a0ba930138ee879f336ff7b185e79ab09a5c9",
+        "20261124": "39cab322443450a06965dc93010f8df731e0c2ed0ecabb8276ceb7bfc1c42987",
+        "20261224": "0216cdfa5661c35497b416e71cf308aadce42fedb66a2acc5a83ac103ec3b6f9"
+      },
+      "upstream_version": {
+        "20260622": "20260605184935",
+        "20260916": "20260813113236",
+        "20261124": "20261016233221",
+        "20261224": "20261126113256"
+      },
+      "image_sha256": "39cab322443450a06965dc93010f8df731e0c2ed0ecabb8276ceb7bfc1c42987"
+    }
+  },
+  "image": {
+    "evidence": "https://github.com/oso-gato/fedora-bootstrap/actions/runs/52047616436/job/160930878546",
+    "linux-firmware": "20261124-1.fc45",
+    "profile": "strix",
+    "revision": "9525fb42440e4c6cd76aaa3df6cd1d2b83875b32"
+  }
+}

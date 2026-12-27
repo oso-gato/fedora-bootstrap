@@ -83,11 +83,12 @@ after the matching OS manifest is published. The blank master contains
 no operator, private configuration or test key.
 
 The [workstation command](coreos/strix_usb.py) downloads the newest
-`strix-coreos-usb` artifact from a successful `main` run. It checks the
-GitHub archive digest, Sigstore identity, source revision, OS profile,
-image checksum and Bootstrap payload. It reads only the hardware
-record and public key list `environments/strix.md` and `identity/OWNER.keys` at one
-private repository revision, without cloning the repository. The
+`strix-coreos-usb` artifact from a successful Strix release job on `main`.
+The VPS job has an independent outcome. The client verifies the completed
+Strix job, GitHub archive digest, Sigstore identity, source revision, OS
+profile, image checksum and Bootstrap payload. It reads the hardware
+record `environments/strix.md` and public key list `identity/OWNER.keys`
+at one private revision without cloning the repository. The
 authorized key must still be present on GitHub. Keep the inventory
 accurate. The parser requires separate system and data entries.
 

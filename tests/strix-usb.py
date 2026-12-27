@@ -242,20 +242,30 @@ assert len(sys.argv)==9 and Path(sys.argv[8]).name=="USB.json"
         wf={"id":42,"head_branch":"main","head_sha":REV}
         item=dict(id=12,workflow_run=wf,expired=False,name=usb.ARTIFACT,size_in_bytes=len(archive),
                   digest="sha256:"+hashlib.sha256(archive).hexdigest())
-        run=dict(**wf,head_repository={"full_name":usb.REPO},conclusion="success",
+        run=dict(**wf,head_repository={"full_name":usb.REPO},status="completed",conclusion="success",
                  path=".github/workflows/images.yml",event="push")
+        job=dict(name="release (strix)",run_id=42,head_sha=REV,status="completed",conclusion="success")
+        jobs=[job,dict(job,name="release (vps)")]
         def api(path,dest=None):
             if path.endswith("runs/42"):return run
+            if path.endswith("runs/42/jobs?filter=latest&per_page=100"):return {"jobs":jobs}
             if path.endswith("artifacts/12/zip"):
                 dest.write(archive)
                 return
             return {"artifacts":[item]}
         with patch.object(usb,"api",side_effect=api):
-            for key,value,obj in (("head_branch","trial",wf),("expired",True,item),("conclusion","failure",run),
+            for key,value,obj in (("head_branch","trial",wf),("expired",True,item),("conclusion","cancelled",run),
+                                  ("id",22,run),("status","in_progress",run),("run_id",21,job),("head_sha","2"*40,job),
+                                  ("status","in_progress",job),("conclusion","failure",job),("conclusion","skipped",job),
+                                  ("name","release (vps)",job),
                                   ("path","other",run),("event","pull_request",run),("head_sha","1"*40,run),
                                   ("head_repository",{"full_name":"other/fork"},run),("digest","sha256:"+"0"*64,item)):
                 with patch.dict(obj,{key:value}),tempfile.TemporaryDirectory() as tmp:
                     with self.assertRaises(ValueError):usb.get_release(Path(tmp))
+            with patch.dict(run,conclusion="failure"),patch.dict(jobs[1],conclusion="failure"),tempfile.TemporaryDirectory() as tmp:
+                self.assertEqual(usb.get_release(Path(tmp)),REV)
+            with patch.dict(jobs[1],name="release (strix)"),tempfile.TemporaryDirectory() as tmp:
+                with self.assertRaises(ValueError):usb.get_release(Path(tmp))
             with tempfile.TemporaryDirectory() as tmp:
                 self.assertEqual(usb.get_release(Path(tmp)),REV)
                 for name in usb.FILES:
