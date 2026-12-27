@@ -1,0 +1,53 @@
+name: Verify Strix components on disposable systems
+on:
+  push:
+    branches: [codex/coreos-vps-build-20261225]
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: host-image
+jobs:
+  probe:
+    if: github.repository == 'oso-gato/fedora-bootstrap' && contains(github.event.head_commit.message, '[providers]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Check actual providers in the signed upstream image
+        run: |
+          set -euo pipefail
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y skopeo podman
+          sudo ci/import-fcos
+          image=localhost/oso-gato/fcos:verified
+          sudo podman run --pull=never --rm -i --network=none --read-only --cap-drop=all "$image" bash -seu <<'CHECK'
+          cat /etc/os-release
+          rpm -q kernel-core NetworkManager linux-firmware NetworkManager-wifi wpa_supplicant wireless-regdb mt7xxx-firmware bluez iwd libvirt-client cockpit-machines qemu-kvm-core || :
+          k=$(rpm -q --qf '%{VERSION}-%{RELEASE}.%{ARCH}' kernel-core)
+          grep -E 'EXTRA_FIRMWARE|CFG80211_(INTERNAL_REGDB|REQUIRE_SIGNED_REGDB|USE_KERNEL_REGDB_KEYS)|CONFIG_(RFKILL|BT_HCIBTUSB_MTK|BT=|MT7925E|KVM_AMD=)' "/usr/lib/modules/$k/config"
+          for mod in mt7925e btmtk btusb cfg80211 kvm_amd; do
+              echo "Module $mod"
+              modinfo -k "$k" -F filename "$mod"
+              modinfo -k "$k" -F firmware "$mod" | grep -iE '7925|regulatory' || :
+          done
+          for name in 'libnm-device-plugin-*.so' '*wpa_supplicant*' 'iwd*' 'regulatory.db*' '*7925*' 'bluetoothd' 'bluetoothctl' 'bluetooth.service' 'org.bluez.service' 'virtqemud*' 'virsh' 'qemu-system-x86_64*'; do
+              matches=$(find /usr /etc -iname "$name" -print | sort)
+              printf 'CHECK %s = %s\n' "$name" "${matches:-absent}"
+          done
+          for what in 'NetworkManager-wifi' 'wpa_supplicant' 'wireless-regdb' 'mt7xxx-firmware' 'bluez' 'iwd' 'dbus(org.bluez)' 'dbus(fi.w1.wpa_supplicant1)' 'dbus(net.connman.iwd)'; do rpm -q --whatprovides "$what" || :; done
+          CHECK
+      - name: Resolve constrained Fedora dependencies for a Strix system
+        run: |
+          sudo podman run --pull=never --rm -i localhost/oso-gato/fcos:verified bash -seu <<'CHECK'
+          export LC_ALL=C
+          repo=(dnf --repo=fedora --repo=updates --setopt='*.pkg_gpgcheck=True' --setopt='*.skip_if_unavailable=False' --setopt=install_weak_deps=False --no-best)
+          for name in cockpit-machines libvirt-daemon-driver-qemu NetworkManager-wifi wpa_supplicant iw; do
+              echo "Requires $name"
+              "${repo[@]}" -q repoquery --latest-limit=1 --arch=x86_64,noarch --requires "$name"
+          done
+          "${repo[@]}" -q repoquery --latest-limit=1 --arch=x86_64,noarch --queryformat='%{name} %{evr}.%{arch} %{repoid}\n' kernel-core linux-firmware NetworkManager NetworkManager-wifi mt7xxx-firmware bluez wireless-regdb wpa_supplicant libvirt-client cockpit-machines cockpit-storaged qemu-kvm-core virt-install swtpm edk2-ovmf libvirt-daemon-config-network libvirt-dbus
+          "${repo[@]}" --assumeno install cockpit-machines libvirt-client swtpm edk2-ovmf libvirt-daemon-config-network || :
+          CHECK
