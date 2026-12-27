@@ -41,7 +41,7 @@ jobs:
           set -euo pipefail
           image=quay.io/coreos/coreos-installer@sha256:6f48c735dd84156672d756a9a43434e75ceea5114f128c07d680fdc3e2d6ed79
           mkdir -m700 disk
-          tool() { sudo podman run --rm --cap-drop=all --security-opt=no-new-privileges -w /data -v "$PWD/disk:/data:rw" "$image" "$@"; }
+          tool() { sudo podman run --rm --user "$(id -u):$(id -g)" --cap-drop=all --security-opt=no-new-privileges -w /data -v "$PWD/disk:/data:rw" "$image" "$@"; }
           tool download --stream stable --platform metal --architecture x86_64 --format iso --fetch-retries 3
           sudo chmod 644 disk/*.iso
           xorriso -indev disk/*.iso -report_el_torito as_mkisofs -find /images/ignition.img -exec report_lba
