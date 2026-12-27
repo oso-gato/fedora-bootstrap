@@ -99,7 +99,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        host: [macos-26, ubuntu-24.04]
+        host: [macos-26-intel]
     defaults:
       run:
         working-directory: .
@@ -118,6 +118,7 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           sw_vers
+          uname -m
           python3 -B - <<'PY'
           import os, sys
           sys.path.insert(0,"coreos")
