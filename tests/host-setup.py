@@ -16,7 +16,6 @@ with TemporaryDirectory() as directory:
     joined = lab / "var/lib/vps-tailnet-joined"
     guided = lab / "etc/codex-host/auto-stage"
     native = lab / "usr/libexec/fedora-vps-image"
-    strix = native.with_name("fedora-strix-image")
     for d in ("bin", "home", "run", "etc/codex-host", "var/lib/codex-coreos", "usr/local/bin", "usr/local/libexec", "usr/libexec"):
         (lab / d).mkdir(parents=True, exist_ok=True)
     (lab / "run/ostree-booted").touch()
@@ -25,7 +24,7 @@ with TemporaryDirectory() as directory:
         data = (root / "coreos" / script).read_text()
         data = data.replace("export PATH=/usr/local/bin:/usr/bin:/usr/sbin", 'export PATH="$LAB/bin:/usr/bin"')
         data = data.replace("export PATH=/usr/bin:/usr/sbin", 'export PATH="$LAB/bin:/usr/bin"')
-        for base in ("/run/", "/var/lib/", "/usr/local/", "/usr/libexec/", "/etc/codex-host/", "/etc/strix/", "/etc/machine-id"):
+        for base in ("/run/", "/var/lib/", "/usr/local/", "/usr/libexec/", "/etc/codex-host/"):
             data = data.replace(base, str(lab)+base)
         data = data.replace("$EUID == 0", "1 == 1")
         (lab / script).write_text(data)
@@ -88,7 +87,7 @@ esac
         deployment = {"spec": {"bootOrder": "rollback" if case == "rollback" else "default"},
                       "status": {"booted": {"image": {"image": {"image": "quay.io/fedora/fedora-coreos:stable"}}}}}
         if case != "missing":
-            repo = "strix" if case == "foreign" else "vps"
+            repo = "other" if case == "foreign" else "vps"
             target = f"ghcr.io/oso-gato/fedora-host-images/{repo}@{digest}"
             deployment["status"]["staged"] = {"image": {"image": {"image": target}, "imageDigest": digest}}
         (lab / "deployment").write_text(json.dumps(deployment))
@@ -106,21 +105,8 @@ esac
     calls = run("resume")
     assert "init-host" in calls and "device-auth" not in calls and marker.exists()
     assert "codex-box" not in run("quiet")
-    native.unlink()
-    strix.symlink_to(fixture)
     marker.unlink()
     (lab / "logged-in").unlink()
     ready.unlink()
-    calls = run("strix")
+    calls = run("direct-native")
     assert "init-host" in calls and "device-auth" in calls and "vps-image bootstrap" not in calls and marker.exists()
-    (lab/"etc/strix").mkdir()
-    (lab/"etc/strix/data.json").write_text("{}")
-    machine = lab/"etc/machine-id"
-    for version in ("first", "second"):
-        machine.write_text(version)
-        joined.unlink()
-        ready.unlink()
-        assert "vps-join" in run("skip") and not joined.exists()
-        calls = run("reused-home-" + version)
-        assert "vps-join" in calls and "init-host" in calls and "device-auth" not in calls and ready.exists()
-        assert "codex-box" not in run("same-install-" + version)

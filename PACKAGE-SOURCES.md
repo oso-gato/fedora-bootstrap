@@ -18,7 +18,7 @@ Host package installation and rpm-ostree layering are excluded.
 Fedora 44 remains the supported, independent user space for both
 agents and the outer Dev container.
 
-The [shared VPS and Strix image build](host-image/vps/install-cockpit) verifies Fedora's
+The [VPS image build](host-image/vps/install-cockpit) verifies Fedora's
 signed CoreOS Stable manifest and keeps every installed base RPM at its
 original version. New Cockpit and Tailscale packages come from signed
 Fedora repositories. For the SELinux page only, the build can retrieve
@@ -27,16 +27,6 @@ If Fedora has no Tailscale provider, the pinned, signed vendor repository
 is scoped to that RPM and the build removes its temporary trust. A failed
 query, incompatible transaction or invalid signature blocks publication.
 There is no downloaded-binary fallback for host services.
-
-[Strix](STRIX.md) uses the same signed kernel and in-tree modules. The
-[Strix build](host-image/strix/install-hardware) uses only signed Fedora
-packages for the radios, Cockpit Virtual Machines, QEMU/KVM, modular
-libvirt and guest firmware. The archive lookup is restricted to exact
-matches for `NetworkManager-wifi`, `mt7xxx-firmware`, `gnutls-utils` and
-`gnutls-dane` when absent from active repositories. They follow the
-versions of NetworkManager, linux-firmware and GnuTLS already in Stable.
-If an addition would replace an installed RPM, the build stops. Neither
-host uses a DKMS or out-of-tree vendor module.
 
 Build a fresh candidate using the newest available stable release, then
 test it before switching. Use this order for each required capability.

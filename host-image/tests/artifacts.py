@@ -1,4 +1,4 @@
-"""Small offline OCI ZIP fixtures for the two downloadable candidates."""
+"""Small offline OCI ZIP fixtures for the VPS download."""
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -46,7 +46,7 @@ def fixture(name, profile, case):
 
 with TemporaryDirectory() as temp:
     path = Path(temp) / "candidate.zip"
-    for kind in ("vps", "strix"):
+    for kind in ("vps",):
         for failure in ("valid", "profile", "size", "duplicate", "digest", "revision", "zip"):
             actual = fixture(path, kind, failure)
             record = "sha256:" + sha256(path.read_bytes()).hexdigest()

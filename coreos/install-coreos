@@ -38,6 +38,7 @@ mac=$(jq -er .mac "$identity")
 part=$(jq -er .root_partuuid "$identity")
 [[ $disk =~ ^/dev/(vd[a-z]|sd[a-z]|nvme[0-9]+n[0-9]+)$ ]] || stop 'Unexpected disk name.'
 check() {
+    [[ $(systemd-detect-virt --vm) == kvm ]] || stop 'The VPS installer requires a KVM virtual machine.'
     [[ $(getenforce) == Enforcing ]] || stop 'SELinux must be enforcing.'
     printf '%s  /etc/vps/host.ign\n' "$(jq -er .sha256 "$identity")" | sha256sum --check
     ip -j address show | jq -e --arg ip "$address" --arg mac "$mac" '

@@ -44,7 +44,7 @@ EOF_REG
     unset COSIGN_PASSWORD
     local -a verify=(cosign verify --key certificates/cosign.pub --registry-cacert certificates/ca.crt --insecure-ignore-tlog)
     "${verify[@]}" --annotations profile=vps "$target@$TESTED_MANIFEST" >/dev/null
-    if "${verify[@]}" --annotations profile=strix "$target@$TESTED_MANIFEST" >/dev/null 2>&1; then return 1; fi
+    if "${verify[@]}" --annotations profile=other "$target@$TESTED_MANIFEST" >/dev/null 2>&1; then return 1; fi
     python3 -B "$ci/trial-trust.py"
     echo 'PASS independent private registry, exact manifest and local signature. Cross-profile signature refused.'
 }

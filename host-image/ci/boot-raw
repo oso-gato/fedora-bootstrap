@@ -6,8 +6,7 @@ set -Eeuo pipefail
 [[ $# == 0 && $EUID != 0 && ${VPS_CI_ENVIRONMENT:-} == github-hosted && -c /dev/kvm ]]
 [[ -f ${VPS_RAW_ARCHIVE:-} && ${TESTED_MANIFEST:-} =~ ^sha256:[0-9a-f]{64}$ ]]
 [[ "sha256:$(skopeo inspect --raw "oci-archive:$VPS_RAW_ARCHIVE" | sha256sum | cut -d' ' -f1)" == "$TESTED_MANIFEST" ]]
-profile=${HOST_PROFILE:-vps}
-[[ $profile == @(vps|strix) ]]
+profile=vps
 skopeo inspect --config "oci-archive:$VPS_RAW_ARCHIVE" |
     jq -e --arg p "$profile" '.architecture=="amd64" and .config.Labels["io.oso-gato.profile"]==$p'
 umask 077
@@ -91,7 +90,7 @@ wait_boot() {
         sleep 3
     done
     tail -n 3 ssh-errors
-    grep -iE 'failed|emergency|ignition.*(err|fail)|[Ss]trix|cycle|denied|mounting' console | tail -n 45 || :
+    grep -iE 'failed|emergency|ignition.*(err|fail)|cycle|denied|mounting' console | tail -n 45 || :
     return 1
 }
 shutdown_vm() {
@@ -120,10 +119,6 @@ qemu-img resize -q -f raw blank.raw 200000000000
 ssh-keygen -q -t ed25519 -N '' -f key -C test-only
 config=native
 host=raw-vps
-if [[ $profile == strix ]]; then
-    config=strix
-    host=strix
-fi
 python3 -B "$ci/guest-ignition.py" "$config"
 validate_ignition native.ign
 echo 'PASS Fedora validated native.ign for direct custom first boot'
@@ -131,21 +126,9 @@ drive=(-drive 'file=blank.raw,format=raw,discard=unmap,if=none,id=vps' -device '
 # The agent's first boot needs the official Fedora and upstream downloads.
 # Disable outbound access again before starting the isolated test tailnet.
 first=(-fw_cfg "name=opt/com.coreos/config,file=native.ign")
-if [[ $profile == strix ]]; then
-    if [[ ${STRIX_INSTALL_TRIAL:-} == 1 ]]; then
-        # shellcheck disable=SC1091
-        source "$ci/metal-install"
-    else
-        "$ci/metal-ignition"
-    fi
-    first=()
-    drive=(-drive "if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd"
-           -drive "if=pflash,format=raw,file=vars.fd" "${drive[@]}")
-fi
 isolation=off launch 16384 "${first[@]}" "${drive[@]}"
 wait_boot
 expected_bytes=200000000000
-if [[ $profile == strix && ${STRIX_INSTALL_TRIAL:-} == 1 ]]; then expected_bytes=2000000000000; fi
 ssh_lab sudo bash -seu -- "$host" "$profile" "$expected_bytes" <<'GUEST'
 set -o pipefail
 trap 'echo "First custom boot failed at guest line $LINENO"; systemctl --failed --no-pager; lsblk -brno NAME,SIZE' ERR
@@ -159,16 +142,7 @@ for _ in {1..90}; do [[ -e /boot/ignition.firstboot ]] || break; sleep 1; done
 [[ ! -e /var/lib/fedora-vps-vpn.imported && ! -e /usr/local/bin/tailscale ]]
 # Fedora 42+ maps sbin into bin. Compare the resolved executable.
 [[ $(realpath -e "$(command -v tailscale)") == /usr/bin/tailscale ]]
-if [[ $2 == strix ]]; then
-    [[ -d /sys/firmware/efi && -x /usr/libexec/fedora-strix-image && ! -e /usr/local/bin/vps-image ]]
-    [[ ! -e /etc/NetworkManager/system-connections/vps.nmconnection && ! -e /usr/libexec/fedora-vps-vpn ]]
-    grep -Fqw ignition.platform.id=metal /proc/cmdline
-    strix-check --image
-    if strix-check; then echo 'VM must not pass physical checks'; exit 1; fi
-    echo 'PASS UEFI metal startup and offline driver checks. Physical checks rejected the virtual hardware.'
-else
-    test -x /usr/local/bin/vps-image
-fi
+test -x /usr/local/bin/vps-image
 [[ $(lsblk -bnro SIZE /dev/vda4) -gt $(( $3 - 10000000000 )) ]]
 rpm-ostree status --json | jq -e '.deployments|length == 1 and .[0].booted and .[0].unlocked=="none" and (.[0].packages|length)==0'
 for unit in cockpit.socket tailscaled.service "fedora-$2-image.timer"; do
@@ -229,9 +203,6 @@ echo 'PASS native.ign files, rootless codex-box, validation service, daily refre
 } </dev/null
 AGENT
 grep -Fxq 'PASS native.ign files, rootless codex-box, validation service, daily refresh and no stock VPN volume' agent-check.log
-if [[ $profile == strix ]]; then
-    ssh_lab 'bash -s' < "$repo/tests/coreos-host.sh"
-fi
 ssh_lab bash -seu < "$ci/check-tools"
 ssh_lab bash -seu < "$ci/check-commands"
 if [[ ${VPS_TEST_COMMANDS:-} == 1 ]]; then
@@ -277,9 +248,6 @@ fi
 source "$ci/test-tailnet"
 start_tailnet
 private_login fresh
-if [[ $profile == strix && ${VPS_TEST_HANDOFF:-} == 1 ]]; then
-    prepare_handoff
-fi
 shutdown_vm
 # Again no Ignition data on cold start. The established identity and
 # public key must still work on this same, single disk.
@@ -289,20 +257,6 @@ private_login persisted
 ssh_lab 'test "$(cat /sys/block/vda/serial)" = FCOS_CI_ONLY && test ! -f /boot/ignition.firstboot && ! grep -Fqw ignition.firstboot /proc/cmdline'
 [[ $(ssh_lab /usr/local/bin/codex-box image) == "$first_agent" ]]
 echo 'PASS second cold boot without Ignition input, existing keys and native private SSH'
-if [[ $profile == strix && ${VPS_TEST_HANDOFF:-} == 1 ]]; then
-    ssh_lab 'bash handoff/check-handoff run' </dev/null
-fi
-for failure in browser-failed dev-failed network-failed radio-failed vm-failed; do
+for failure in browser-failed dev-failed; do
     if [[ -e $failure ]]; then echo "Refusing the candidate after $failure" >&2; exit 1; fi
 done
-
-if [[ $profile == strix && -n ${STRIX_RAW_OUTPUT:-} ]]; then
-    [[ ! -e $STRIX_RAW_OUTPUT ]]
-    mkdir -m700 "$STRIX_RAW_OUTPUT"
-    mv raw.zst "$STRIX_RAW_OUTPUT/strix.raw.zst"
-    ( cd "$STRIX_RAW_OUTPUT" && sha256sum strix.raw.zst | tee SHA256SUMS )
-fi
-if [[ $profile == strix && -n ${STRIX_USB_OUTPUT:-} ]]; then
-    [[ -s usb/USB.json && -s usb/strix-usb.iso && ! -e usb/USB.sigstore.json && ! -e $STRIX_USB_OUTPUT ]]
-    mv usb "$STRIX_USB_OUTPUT"
-fi

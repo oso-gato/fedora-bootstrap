@@ -10,13 +10,6 @@ fail() { echo "$*" >&2; exit 1; }
 state=$HOME/.codex-box
 complete() {
     [[ -f $state/host-initialized ]] || return 1
-    # On Strix the home can outlive the OS. A previous first login is
-    # not proof that this installation has joined the private network.
-    if [[ -e /etc/strix/data.json ]]; then
-        [[ -f /var/lib/vps-tailnet-joined && -f /var/lib/codex-coreos/ready &&
-           -s /etc/machine-id && -s $state/host-initialized ]] || return 1
-        sha256sum /etc/machine-id | cmp -s - "$state/host-initialized"
-    fi
 }
 if [[ ${1:-} == --auto ]] && complete; then exit 0; fi
 mkdir -p "$state"
@@ -30,7 +23,7 @@ finish_setup() {
         sudo -n /usr/local/bin/vps-join --auto
         [[ -e /var/lib/vps-tailnet-joined ]] || exit 0
     fi
-    if [[ ! -x /usr/libexec/fedora-vps-image && ! -x /usr/libexec/fedora-strix-image ]]; then
+    if [[ ! -x /usr/libexec/fedora-vps-image ]]; then
         # Joining alone proves no operator can get back in. The switch requires a
         # real, active SSH connection to this node over its own Tailscale interface.
         [[ -e /etc/codex-host/auto-stage ]] || exit 0
@@ -64,13 +57,7 @@ finish_setup() {
         codex-box login status >/dev/null 2>&1 || fail 'Codex did not confirm sign-in.'
     fi
     codex-box init-host
-    if [[ -e /etc/strix/data.json ]]; then
-        stamp=$(mktemp "$state/.initialized.XXXXXXXX")
-        sha256sum /etc/machine-id >"$stamp"
-        mv -fT "$stamp" "$state/host-initialized"
-    else
-        touch "$state/host-initialized"
-    fi
+    touch "$state/host-initialized"
     echo 'Ready. Run codex-box for host management or codex-box session reviews for validation.'
 }
 finish_setup 8>&-

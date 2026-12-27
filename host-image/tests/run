@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$(realpath "$0")")/.."
-shellcheck ci/{check-handoff,metal-install,trial-registry,save-archive,metal-ignition,test-strix,check-pair,import-fcos,check-tools,check-commands,check-dev-commands,build,publish,test-vps,boot-cloud,boot-raw,guest-raw,boot-vps,guest-cycle,guest-stock,guest-stage,guest-test,build-controller,test-tailnet} strix/{install-hardware,rootfs/usr/bin/strix-check} vps/{install-cockpit,rootfs/usr/libexec/fedora-vps-image,rootfs/usr/libexec/fedora-vps-vpn}
-shellcheck ../connect-vps ../coreos.sh ../coreos/{activate-vps,check-release,host-setup,install-coreos,strix-install,vps-image,vps-join}
+shellcheck ci/{check-handoff,trial-registry,save-archive,check-pair,import-fcos,check-tools,check-commands,check-dev-commands,build,publish,test-vps,boot-cloud,boot-raw,guest-raw,boot-vps,guest-cycle,guest-stock,guest-stage,guest-test,build-controller,test-tailnet} vps/{install-cockpit,rootfs/usr/libexec/fedora-vps-image,rootfs/usr/libexec/fedora-vps-vpn}
+shellcheck ../connect-vps ../coreos.sh ../coreos/{activate-vps,check-release,host-setup,install-coreos,vps-image,vps-join}
 command -v jq >/dev/null
-shellcheck ci/usb-media ../coreos/strix-live.sh
-shellcheck ci/{metal-reuse,fixture-strix-data,guest-strix-vm,guest-strix-net,guest-strix-radio,guest-strix-volumes} ../coreos/strix-{data,network}
 grep -Fxq 'ListenStream=127.0.0.1:9090' vps/rootfs/etc/systemd/system/cockpit.socket.d/10-loopback.conf
 grep -Fxq 'ListenStream=' vps/rootfs/etc/systemd/system/cockpit.socket.d/10-loopback.conf
 for key in ci/keys/*; do
@@ -20,7 +18,4 @@ done
 python3 -B tests/controls.py
 python3 -B tests/artifacts.py
 python3 -B tests/packages.py
-python3 -B tests/hardware.py
-python3 -B tests/data.py
-python3 -B tests/network.py
 python3 -B tests/vpn.py

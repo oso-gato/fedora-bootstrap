@@ -1,10 +1,9 @@
-# Fedora Bootstrap host images
+# Hostinger VPS image
 
-The VPS and [Strix](../STRIX.md) images start with **Fedora CoreOS Stable, x86-64**. One signed
-OS update delivers the kernel, native Tailscale and the Cockpit console.
-The existing Bootstrap installer establishes a working stock recovery
-system on the VPS. Strix boots its own UEFI disk directly. Each profile
-has a separate signed channel and cannot adopt the other profile.
+The host starts from Fedora CoreOS Stable, x86-64. Bootstrap establishes
+a bootable stock recovery system, then switches to one signed image
+containing the kernel, native Tailscale and the private Cockpit console.
+Only the VPS profile can be built, installed and updated from here.
 
 | Included on the VPS | How it is delivered |
 |---|---|
@@ -16,8 +15,8 @@ has a separate signed channel and cannot adopt the other profile.
 
 Files provides file management. The optional Storage plugin covers disks,
 partitions and filesystems and is excluded. This image also omits Cockpit
-session recording, libvirt and the additional Strix Wi-Fi and Bluetooth
-packages. Both hosts retain Fedora's standard kernel modules. The stock VPN uses
+session recording, VM management and extra wireless support.
+The standard Fedora kernel and modules remain intact. The stock VPN uses
 a Quadlet. The custom image has one native daemon so private administration
 can work when the container engine needs repair.
 
@@ -103,7 +102,7 @@ profile signature verifies.
    from GitHub's OIDC issuer and a signature marked `profile=vps`.
 
 The public repository and GHCR package have independent visibility.
-For each profile the release job checks the candidate and signature without the publisher's
+The release job checks the candidate and signature without the publisher's
 credentials before advancing the channel. If the first GHCR package is
 private, the job stops until its owner selects public visibility. CI never
 changes package visibility. Verify access again from a clean client. No
@@ -111,45 +110,3 @@ host credentials are needed for CI. The custom image masks Zincati and
 the generic bootc timer to prevent competing updates. Stock continues
 using Zincati. Monitor failed or disabled workflow runs. Until a new
 release passes verification, the prior deployment stays in service.
-
-## Strix bare metal
-
-The [MS-S1 MAX recipe](strix/install-hardware) uses the same verified
-CoreOS input and Cockpit, Tailscale and SSH configuration as the VPS.
-Only Strix adds the wireless stack, Cockpit Virtual Machines and its
-local libvirt/QEMU services. See the [two-drive recovery plan](../STRIX-STORAGE.md).
-The previous [bootc project](https://github.com/oso-gato/strix-ms-s1-bootc)
-and [FCOS project](https://github.com/oso-gato/noir-strix-halo-fcos)
-remain separate. This workflow does not update their images or branches.
-
-The [Strix lab](ci/test-strix) exports the exact OCI manifest, installs it
-on a blank virtual disk with metal Ignition and compresses it before any
-personal configuration. It boots with UEFI, checks the agent, private
-Tailscale access and recovery of the same conversations across cold boots.
-Every Strix release run uses a [USB installer](ci/metal-install), a
-temporary signing identity, a disposable SSH key and two virtual NVMe
-drives. It exercises the automatic install prompt, boots the installed
-NVMe with the USB removed and verifies the second disk was preserved.
-The [reuse rehearsal](ci/metal-reuse) separately uses a synthetic XFS
-data drive, a second installer profile and two pristine system disks.
-It checks Linux guest startup, VM state, system and rootless Podman
-volumes, login keys and rejection of a disk clone with a different
-identity. The [network check](ci/guest-strix-net) exercises a virtual
-LACP switch and DHCP fallback. The [radio check](ci/guest-strix-radio)
-tests kernel module loading and services without a physical radio.
-The system-only install is then used for agent and recovery tests.
-The private setup belongs only on the operator's computer. Test keys
-never enter a release archive.
-
-The signed channel is `ghcr.io/oso-gato/fedora-host-images/strix:stable`.
-The verifier requires the same GitHub workflow identity and
-`profile=strix`. For the published manifest the workflow signs the
-compressed RAW checksum and a separate USB manifest. The preferred
-`strix-coreos-usb` artifact contains `strix-usb.iso`, `USB.json` and
-`USB.sigstore.json`. The latter two authenticate the blank USB master's
-digest, the embedded RAW, the setup payload, revision and Ignition extent.
-The alternative `strix-coreos-metal` holds the signed disk for manual
-recovery. Both have a 60-day retention period. See [installation](../STRIX.md)
-and the [base and firmware decision](docs/STRIX-BASE.md).
-
-See [validation and remaining release checks](VALIDATION.md).

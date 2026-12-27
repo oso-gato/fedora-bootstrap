@@ -4,12 +4,8 @@
 set -euo pipefail
 [[ $# == 1 && $(id -un) == core && $(getenforce) == Enforcing ]]
 [[ $(cat /sys/block/vda/serial) == FCOS_CI_ONLY && $(systemd-detect-virt --vm) == kvm ]]
-if [[ $(hostname) == strix && -x /usr/libexec/fedora-strix-image ]]; then
-    job=pairstrix
-else
-    [[ -f /etc/codex-host/auto-stage && -x /usr/libexec/fedora-vps-image ]]
-    job=pairvps
-fi
+[[ -f /etc/codex-host/auto-stage && -x /usr/libexec/fedora-vps-image ]]
+job=pairvps
 cd "$HOME/handoff"
 if [[ $1 == seed ]]; then
     # A resumed thread retains its original provider. Introduce the offline

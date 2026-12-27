@@ -25,7 +25,7 @@ the host's credentials. See the [tested failure and recovery](VALIDATION.md#fail
 
 ## One-time setup
 
-1. On either custom CoreOS host the guided sign-in initializes `main`
+1. On the custom VPS image the guided sign-in initializes `main`
    for management and `reviews` for validation. Resume with `host-setup`.
    Sign in separately inside [Fedora Dev](https://github.com/oso-gato/fedora-dev)
    with `./run.sh login --device-auth`.
@@ -38,12 +38,10 @@ the host's credentials. See the [tested failure and recovery](VALIDATION.md#fail
    with its launcher. The host timer and check service run under the
    bootstrap operator's lingering user manager.
 
-### Check the mailbox after a Strix reset
+### Check the mailbox after a restart
 
 On CoreOS, systemd waits for the worker to hold its exclusive mailbox
-lock. The file can remain on the data drive after shutdown. Its presence
-alone does not indicate a running service. On first boot a worker that
-already started from the retained home can keep processing requests.
+lock. A lock file alone does not indicate that the worker is running.
 
 From the Fedora Dev checkout on the host, run the following after Dev
 has started. The answers should be `Enforcing` and `true`. Both checks
@@ -58,8 +56,7 @@ systemctl --user is-active codex-box-checks.service
 For a failure inspect `journalctl --user -b -u codex-box-checks.service`.
 Keep the request IDs, replies and lock file intact. After resolving a
 service problem run `systemctl --user restart codex-box-checks.service`.
-Use `host-setup` to finish an interrupted login. See the [two-drive
-test](host-image/VALIDATION.md#strix-recovery-on-two-drives).
+Use `host-setup` to finish an interrupted login. See the [recovery tests](VALIDATION.md#failure-and-recovery).
 
 ## What Dev sends
 

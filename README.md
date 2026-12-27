@@ -14,7 +14,7 @@ Cockpit to Fedora CoreOS Stable. No RPM installation runs on CoreOS.
 
 The [boot and download checks](host-image/VALIDATION.md#verified-candidates-27-december-2026)
 identify the tested images and the installation paths. The [handoff
-record](VALIDATION.md#guided-setup-on-the-vps-and-strix) covers first login,
+record](VALIDATION.md#guided-setup-on-the-vps) covers first login,
 host validation, Dev corrections and recovery.
 
 | Host you want | Start here | What happens to the Cloud installation |
@@ -22,11 +22,9 @@ host validation, Dev corrections and recovery.
 | **Fedora CoreOS Stable** | [Boot the installer in memory](#install-fedora-coreos) | A separate, confirmed whole-disk install replaces it |
 | Mutable Fedora Cloud | [Keep Fedora Cloud](#keep-fedora-cloud) | Setup installs host packages and repairs SELinux in place |
 
-For the **Minisforum MS-S1 MAX**, use the [Strix installation guide](STRIX.md).
-One Mac command prepares the personal bootable USB and can write and verify the stick.
-The [base and firmware comparison](host-image/docs/STRIX-BASE.md) explains the hardware additions.
-See [Strix disks and recovery](STRIX-STORAGE.md) before choosing the optional data-reuse mode.
-Never use this Cloud disk installer on Strix.
+This repository is for the Hostinger VPS only. The Cloud and in-memory
+installers require a KVM virtual machine and one eligible installation disk.
+Keep physical machines on their own installation path.
 
 Both provide a host **codex-box** in rootless Distrobox, the Dev validation
 service, resumable conversations and daily agent refresh. After Bootstrap,

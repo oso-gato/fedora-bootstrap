@@ -98,14 +98,12 @@ esac
         pub = role == "publish"
         target = reference.replace("/vps@", f"/{profile}@")
         program = host
-        if profile == "strix":
-            program = program.replace("/usr/share/fedora-strix/", str(lab)+"/")
         cmd = ["bash", "-c", publisher if pub else program, "test"] + ([profile, "9001"] if pub else [role])
         env = dict(STATE=directory, PATH=f"{lab}:/usr/bin:/bin", CASE=case, ROLE=role,
                    PROFILE=profile, IMAGE=image.replace("/vps", f"/{profile}"), TARGET=target, TESTED_ARCHIVE=str(archive), DOCKER_CONFIG=directory, GITHUB_REF="refs/heads/main",
                    GITHUB_REPOSITORY="oso-gato/fedora-bootstrap", GITHUB_EVENT_NAME="schedule")
         res = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=10)
-        log = (lab / "log").read_text()
+        log = (lab/"log").read_text() if (lab/"log").exists() else ""
         assert (res.returncode == 0) == expect, (role, case, res.stderr, log)
         assert "systemctl reboot" not in log and "--apply" not in log
         if pub:
@@ -142,7 +140,4 @@ esac
     run("switch", "failed", False)
     for name in ("new", "changed", "same", "same_unsigned", "same_private", "denied", "unsigned", "missing", "corrupt", "changed_remote", "private", "mismatch"):
         run("publish", name, name in ("new", "changed", "same"))
-    for name in ("new", "changed", "same", "same_unsigned", "same_private", "unsigned", "missing", "private", "mismatch"):
-        run("publish", name, name in ("new", "changed", "same"), "strix")
-    for name in ("ok", "unsigned", "wrong", "stale", "pending", "rollback"):
-        run("update", name, name in ("ok", "pending", "rollback"), "strix")
+    run("publish", "foreign", False, "other")

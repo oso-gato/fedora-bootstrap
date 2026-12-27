@@ -2,8 +2,6 @@
 import base64
 import hashlib
 import sys
-import subprocess
-import json
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "coreos"))
@@ -27,17 +25,9 @@ method=auto
 method=auto
 """
 key = Path("key.pub").read_text().strip()
-if sys.argv[1:] in (["native"], ["strix"]):
-    if sys.argv[1] == "strix":
-        script = Path(__file__).resolve().parents[2] / "coreos/strix.py"
-        subprocess.run([sys.executable, "-B", script, "--public-key", "key.pub", "--output", "native.ign"], check=True)
-        data = Path("native.ign").read_bytes()
-        guest = json.loads(data)
-        assert guest["passwd"]["users"] == [{"name": "core", "sshAuthorizedKeys": [" ".join(key.split()[:2])]}]
-        assert set(guest["storage"]) == {"files"}
-    else:
-        guest = installed(key, profile, "raw-vps", native=True)
-        data = encode(guest)
+if sys.argv[1:] == ["native"]:
+    guest = installed(key, profile, "raw-vps", native=True)
+    data = encode(guest)
     checks = []
     for item in guest["storage"]["files"]:
         content = base64.b64decode(item["contents"]["source"].split(",", 1)[1], validate=True)

@@ -14,9 +14,9 @@ blocked. Keep the sandbox and the queue's access controls in place.
 
 On Fedora CoreOS keep SELinux enforcing. Leave Zincati active on stock
 Stable. On a signed host image, leave Zincati masked. Check sudo bootc status
-and the matching fedora-vps-image.timer or fedora-strix-image.timer.
+and fedora-vps-image.timer.
 Keep the Cockpit socket on loopback. Check the Tailscale Quadlet on stock
-CoreOS and native tailscaled on both custom images. Use the rootless
+CoreOS and native tailscaled on the VPS image. Use the rootless
 tools image for host helpers and disposable build trees for validation.
 Never install host RPMs, run host DNF, layer packages
 with rpm-ostree, or rerun the Cloud installer on CoreOS. Keep the host

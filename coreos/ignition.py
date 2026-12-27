@@ -31,16 +31,12 @@ def encode(obj):
     return (json.dumps(obj, separators=(",", ":"), sort_keys=True) + "\n").encode()
 
 
-def installed(key, keyfile, hostname, *, native=False, strix=False, guided=False):
+def installed(key, keyfile, hostname, *, native=False, guided=False):
     """Provision stock recovery by default. A fresh custom disk has no VPN to migrate."""
     host = config(key)
     add(host, "/etc/profile.d/95-vps-bootstrap.sh", (HERE / "login.sh").read_bytes())
     add(host, "/etc/hostname", (hostname + "\n").encode())
-    if strix:
-        if not native or keyfile is not None or guided:
-            raise ValueError("Strix boots its native metal image and uses its own network")
-    else:
-        add(host, "/etc/NetworkManager/system-connections/vps.nmconnection", keyfile.encode(), 0o600)
+    add(host, "/etc/NetworkManager/system-connections/vps.nmconnection", keyfile.encode(), 0o600)
     if guided:
         if native:
             raise ValueError("Only stock CoreOS can adopt a VPS image")
@@ -67,8 +63,7 @@ def installed(key, keyfile, hostname, *, native=False, strix=False, guided=False
         add(host, f"{LOCAL}/{target}", (HERE / filename).read_bytes(), 0o755)
     if not native:
         add(host, f"{LOCAL}/bin/tailscale", (HERE / "tailscale").read_bytes(), 0o755)
-    if not strix:
-        add(host, f"{LOCAL}/bin/vps-image", (HERE / "vps-image").read_bytes(), 0o755)
+    add(host, f"{LOCAL}/bin/vps-image", (HERE / "vps-image").read_bytes(), 0o755)
     if not native:
         # On a custom boot the presence of this Quadlet means a prior stock
         # identity must be recovered. It must be absent on a clean RAW disk.

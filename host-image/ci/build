@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run on a fresh, disposable x86-64 build worker with rootful Podman.
 set -euo pipefail
-[[ $# == 3 && $1 == @(vps|strix) && $2 =~ ^[1-9][0-9]{0,14}$ && $3 =~ ^[0-9a-f]{40}$ ]]
+[[ $# == 3 && $1 == vps && $2 =~ ^[1-9][0-9]{0,14}$ && $3 =~ ^[0-9a-f]{40}$ ]]
 profile=$1 sequence=$2 revision=$3
 [[ $(uname -m) == x86_64 && $EUID == 0 ]]
 cd "$(dirname "$(realpath "$0")")/.."
@@ -11,21 +11,7 @@ local_image=localhost/oso-gato/$profile:test
 source_url=https://github.com/oso-gato/fedora-bootstrap
 base=$(ci/import-fcos)
 mkdir "$tmp/recipe"
-if [[ $profile == vps ]]; then
-    cp -a vps/. "$tmp/recipe/"
-else
-    # Share the signed package policy, SSH/Cockpit restrictions and verifier.
-    # Never copy the VPS migration path, bootc:44, hardware IDs or personal data.
-    cp -a strix/. "$tmp/recipe/"
-    cp -a vps/{Containerfile,install-cockpit} "$tmp/recipe/"
-    cp -a vps/rootfs/etc "$tmp/recipe/rootfs/"
-    mkdir -p "$tmp/recipe/rootfs/usr/"{libexec,lib/tmpfiles.d}
-    cp -a vps/rootfs/usr/libexec/fedora-vps-image "$tmp/recipe/rootfs/usr/libexec/fedora-strix-image"
-    cp -a vps/rootfs/usr/lib/tmpfiles.d/fedora-vps.conf "$tmp/recipe/rootfs/usr/lib/tmpfiles.d/fedora-strix.conf"
-    # A changed installer also needs a fresh, signed recovery artifact.
-    (cd ../coreos && python3 -B -c 'import strix_usb;print(strix_usb.setup_hash())') >"$tmp/recipe/installer.sha256"
-fi
-# Hash every file presented to Podman, including the shared recipe.
+cp -a vps/. "$tmp/recipe/"
 tar --sort=name --format=gnu --mtime=@0 --owner=0 --group=0 --numeric-owner \
     --mode='u+rwX,go+rX,go-w' -cf "$tmp/recipe.tar" -C "$tmp" recipe
 source_tree=$(sha256sum "$tmp/recipe.tar" | cut -d' ' -f1)
@@ -63,6 +49,3 @@ isolated+=("$local_image")
     cockpit-selinux setroubleshoot-server rpm-ostree
 "${isolated[@]}" rpm -qf /usr/bin/tailscale
 ci/test-vps "$local_image" "$sequence"
-if [[ $profile == strix ]]; then
-    "${isolated[@]}" strix-check --image
-fi

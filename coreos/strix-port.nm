@@ -1,8 +1,0 @@
-[connection]
-id=strix-@PORT@
-type=ethernet
-interface-name=@PORT@
-controller=bond0
-port-type=bond
-autoconnect=true
-autoconnect-priority=100

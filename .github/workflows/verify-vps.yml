@@ -1,0 +1,88 @@
+name: Check the Hostinger VPS in isolation
+on:
+  push:
+    branches: [codex/coreos-vps-build-20261225]
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: host-image
+jobs:
+  test:
+    if: github.repository == 'oso-gato/fedora-bootstrap' && contains(github.event.head_commit.message, '[vps]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: tests/run
+      - name: Verify the Bootstrap installer and both Tailscale modes
+        working-directory: .
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y bubblewrap
+          python3 -B tests/coreos.py
+          python3 -B tests/connect.py
+          python3 -B tests/host-setup.py
+          # Bubblewrap drops all capabilities. Give the isolated root
+          # a private checkout outside the runner's private home.
+          fixture=$(sudo mktemp -d)
+          trap 'sudo rm -r -- "$fixture"' EXIT
+          git archive HEAD | sudo tar --no-same-owner -xf - -C "$fixture"
+          sudo "$fixture/tests/coreos.sh"
+  vps:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Build the VPS candidate from signed CoreOS
+        env:
+          PROFILE: vps
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y acl skopeo podman qemu-system-x86 qemu-utils fdisk e2fsprogs ovmf zstd
+          sequence=$((GITHUB_RUN_NUMBER * 1000 + GITHUB_RUN_ATTEMPT))
+          echo "SEQUENCE=$sequence" >>"$GITHUB_ENV"
+          sudo ci/build "$PROFILE" "$sequence" "$GITHUB_SHA"
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.6
+      - name: Verify a boot through stock recovery
+        env:
+          VPS_TESTCONTROL: ${{ runner.temp }}/testnet/testcontrol
+          VPS_TESTED_ARCHIVE: ${{ runner.temp }}/fedora-vps.oci.tar
+        run: |
+          ci/build-controller "$RUNNER_TEMP/testnet"
+          ci/boot-vps localhost/oso-gato/vps:test
+      - name: Rehearse the installer and same-disk rollback for release changes
+        env:
+          VPS_CI_ENVIRONMENT: ${{ runner.environment }}
+          VPS_TEST_BROWSER: "1"
+          VPS_TESTCONTROL: ${{ runner.temp }}/testnet/testcontrol
+          VPS_GUIDED: "1"
+          VPS_TEST_REF: codex/coreos-vps-build-20261225
+          VPS_TEST_GITHUB_KEYS: "1"
+          VPS_TEST_OFFLINE_GATE: "1"
+          VPS_TEST_CONNECT: "1"
+          VPS_TEST_HANDOFF: "1"
+          VPS_TEST_COMMANDS: "1"
+          VPS_CLOUD_ARCHIVE: ${{ runner.temp }}/fedora-vps.oci.tar
+        run: |
+          sudo apt-get -qq install -y cloud-image-utils zstd
+          read -r TESTED_MANIFEST < "$VPS_CLOUD_ARCHIVE.digest"
+          export TESTED_MANIFEST
+          ci/boot-cloud
+      - name: Verify a clean first boot from the same VPS archive
+        env:
+          VPS_CI_ENVIRONMENT: ${{ runner.environment }}
+          VPS_TEST_BROWSER: "1"
+          VPS_TESTCONTROL: ${{ runner.temp }}/testnet/testcontrol
+          VPS_RAW_ARCHIVE: ${{ runner.temp }}/fedora-vps.oci.tar
+        run: |
+          read -r TESTED_MANIFEST < "$VPS_RAW_ARCHIVE.digest"
+          export TESTED_MANIFEST
+          ci/boot-raw

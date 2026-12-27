@@ -55,7 +55,7 @@ case $cmd in
             rev-parse) echo test-checkout ;;
             *) exit 1 ;;
         esac ;;
-    systemd-detect-virt) echo kvm ;;
+    systemd-detect-virt) if [[ -e /run/physical ]]; then echo none; exit 1; fi; echo kvm ;;
     swapon) ;;
     df) echo 'vda 10000000 0 10000000 0% /' ;;
     findmnt) echo /dev/vda4 ;;
@@ -199,6 +199,10 @@ check_key() {
 }
 check_key /other.pub
 echo 'GitHub key selection, cancellation, invalid input and download failures passed.'
+touch /run/physical
+if ./coreos.sh plan /operator.pub >/run/result 2>&1; then exit 1; fi
+grep -Fq 'Expected a KVM virtual machine' /run/result
+rm /run/physical
 ./coreos.sh plan /operator.pub > /run/plan
 grep -q 'Cloud SELinux: Disabled' /run/plan
 ! grep -Eq '(^kexec |^systemctl |:rw,Z|:ro,Z)' /run/calls || exit 1
@@ -292,7 +296,12 @@ echo ' ' >>/etc/vps/identity.json
 if ./coreos/install-coreos --authorized >/run/result 2>&1; then exit 1; fi
 grep -Fq 'No matching Cloud approval' /run/result
 sed -i '$d' /etc/vps/identity.json
-test ! -e /run/wrote
+touch /run/physical
+if ./coreos/install-coreos --authorized </dev/null >/run/result 2>&1; then exit 1; fi
+grep -Fq 'requires a KVM virtual machine' /run/result
+test ! -e /run/wrote && test ! -e /run/scheduled
+rm /run/physical
+echo 'PASS Cloud and approved live installer refuse bare metal before any write'
 ./coreos/install-coreos --authorized </dev/null >/run/result
 test -f /run/wrote && test -f /run/scheduled && test -f /run/vps-coreos-installed
 grep -Fq 'Installation complete. Reboot scheduled.' /run/result

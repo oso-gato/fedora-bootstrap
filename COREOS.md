@@ -183,9 +183,8 @@ on the disposable Cloud template and inside isolated image builds.
   SELinux and OSTree. In Cockpit, enable **Administrative access** to
   inspect deployments on the Software updates page. Use the signed image
   updater to select a release. The VPS omits Storage, session recording,
-  VM management and the Strix wireless packages. [Strix](STRIX.md)
-  includes Virtual Machines and wireless support. Both images keep
-  the standard Fedora kernel and modules.
+  VM management and wireless packages. It retains the standard Fedora
+  kernel and modules.
 - [Tailscale supports a kernel tunnel in a container](https://github.com/tailscale/tailscale/blob/ae1087cf61604eb266c60bb522fa688a9b90e78e/cmd/containerboot/main.go#L46-L50).
   The stock Quadlet needs host networking and permission to change routes.
   Native Tailscale on the VPS image removes the dependency on Podman for

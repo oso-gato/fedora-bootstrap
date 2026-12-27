@@ -1,4 +1,4 @@
-name: Fedora Bootstrap host images
+name: Hostinger Fedora CoreOS VPS image
 on:
   pull_request:
   push:
@@ -28,8 +28,6 @@ jobs:
           python3 -B tests/coreos.py
           python3 -B tests/connect.py
           python3 -B tests/host-setup.py
-          python3 -B tests/strix-usb.py
-          python3 -B tests/usb-macos.py
           # Bubblewrap drops all capabilities. Give the isolated root
           # a private checkout outside the runner's private home.
           fixture=$(sudo mktemp -d)
@@ -41,10 +39,6 @@ jobs:
     needs: test
     runs-on: ubuntu-24.04
     timeout-minutes: 50
-    strategy:
-      fail-fast: false
-      matrix:
-        profile: [vps, strix]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -52,19 +46,11 @@ jobs:
       - name: Prepare a disposable worker
         run: |
           sudo apt-get -qq update
-          sudo apt-get -qq install -y acl skopeo podman qemu-system-x86 qemu-utils fdisk e2fsprogs ovmf zstd xorriso
-      - run: sudo ci/build "${{ matrix.profile }}" "$GITHUB_RUN_NUMBER" "$GITHUB_SHA"
-      - if: matrix.profile == 'vps'
-        run: ci/boot-vps localhost/oso-gato/vps:test
-      - name: Boot Strix and run first-boot checks
-        if: matrix.profile == 'strix'
-        env:
-          VPS_CI_ENVIRONMENT: ${{ runner.environment }}
-          VPS_RAW_ARCHIVE: ${{ runner.temp }}/fedora-strix.oci.tar
-          VPS_TESTCONTROL: ${{ runner.temp }}/testnet/testcontrol
-        run: ci/test-strix
+          sudo apt-get -qq install -y acl skopeo podman qemu-system-x86 qemu-utils fdisk e2fsprogs ovmf zstd
+      - run: sudo ci/build "vps" "$GITHUB_RUN_NUMBER" "$GITHUB_SHA"
+      - run: ci/boot-vps localhost/oso-gato/vps:test
   release:
-    name: release (${{ matrix.profile }})
+    name: release (vps)
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'oso-gato/fedora-bootstrap'
     needs: test
     runs-on: ubuntu-24.04
@@ -73,12 +59,8 @@ jobs:
       id-token: write
       packages: write
     timeout-minutes: 55
-    strategy:
-      fail-fast: false
-      matrix:
-        profile: [vps, strix]
     concurrency:
-      group: release-${{ matrix.profile }}
+      group: release-vps
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -86,39 +68,25 @@ jobs:
           persist-credentials: false
       - name: Build and test before using registry credentials
         env:
-          PROFILE: ${{ matrix.profile }}
+          PROFILE: vps
         run: |
           sudo apt-get -qq update
-          sudo apt-get -qq install -y acl skopeo podman qemu-system-x86 qemu-utils fdisk e2fsprogs ovmf zstd xorriso
+          sudo apt-get -qq install -y acl skopeo podman qemu-system-x86 qemu-utils fdisk e2fsprogs ovmf zstd
           sequence=$((GITHUB_RUN_NUMBER * 1000 + GITHUB_RUN_ATTEMPT))
           echo "SEQUENCE=$sequence" >>"$GITHUB_ENV"
           sudo ci/build "$PROFILE" "$sequence" "$GITHUB_SHA"
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
           cosign-release: v3.1.6
-      - name: Test the exact Strix image with metal Ignition and UEFI
-        if: matrix.profile == 'strix'
-        env:
-          VPS_CI_ENVIRONMENT: ${{ runner.environment }}
-          VPS_RAW_ARCHIVE: ${{ runner.temp }}/fedora-strix.oci.tar
-          VPS_TESTCONTROL: ${{ runner.temp }}/testnet/testcontrol
-          STRIX_INSTALL_TRIAL: "1"
-          STRIX_USB_OUTPUT: ${{ runner.temp }}/usb
-          VPS_TEST_HANDOFF: "1"
-          STRIX_RAW_OUTPUT: ${{ runner.temp }}/metal
-          VPS_TEST_BROWSER: "1"
-          VPS_TEST_COMMANDS: "1"
-        run: ci/test-strix
       - name: Verify candidate boot and recovery before signing
         env:
           VPS_TESTCONTROL: ${{ runner.temp }}/testnet/testcontrol
           VPS_TESTED_ARCHIVE: ${{ runner.temp }}/fedora-vps.oci.tar
-        if: matrix.profile == 'vps'
         run: |
           ci/build-controller "$RUNNER_TEMP/testnet"
           ci/boot-vps localhost/oso-gato/vps:test
       - name: Rehearse the installer and same-disk rollback for release changes
-        if: matrix.profile == 'vps' && github.event_name != 'schedule'
+        if: github.event_name != 'schedule'
         env:
           VPS_CI_ENVIRONMENT: ${{ runner.environment }}
           VPS_TEST_BROWSER: "1"
@@ -138,9 +106,9 @@ jobs:
           fi
       - name: Publish only changed, tested images
         env:
-          TESTED_ARCHIVE: ${{ runner.temp }}/fedora-${{ matrix.profile }}.oci.tar
+          TESTED_ARCHIVE: ${{ runner.temp }}/fedora-vps.oci.tar
           REGISTRY_TOKEN: ${{ github.token }}
-          PROFILE: ${{ matrix.profile }}
+          PROFILE: vps
         run: |
           export DOCKER_CONFIG="$RUNNER_TEMP/ghcr"
           mkdir -m700 "$DOCKER_CONFIG"
@@ -148,47 +116,3 @@ jobs:
           printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           unset REGISTRY_TOKEN
           ci/publish "$PROFILE" "$SEQUENCE"
-      - name: Sign the RAW checksum only for a published Strix manifest
-        id: metal
-        if: matrix.profile == 'strix'
-        env:
-          TESTED_ARCHIVE: ${{ runner.temp }}/fedora-strix.oci.tar
-        run: |
-          read -r digest < "$TESTED_ARCHIVE.digest"
-          current=$(skopeo inspect --raw docker://ghcr.io/oso-gato/fedora-host-images/strix:stable | sha256sum | cut -d' ' -f1)
-          if [[ $digest == "sha256:$current" ]]; then
-            cd "$RUNNER_TEMP/metal"
-            sha256sum -c SHA256SUMS
-            cosign sign-blob --yes --bundle SHA256SUMS.sigstore.json SHA256SUMS
-            cosign verify-blob --bundle SHA256SUMS.sigstore.json \
-              --certificate-identity https://github.com/oso-gato/fedora-bootstrap/.github/workflows/images.yml@refs/heads/main \
-              --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
-            raw=$(cut -d' ' -f1 SHA256SUMS)
-            cd "$RUNNER_TEMP/usb"
-            jq -e --arg image "$digest" --arg rev "$GITHUB_SHA" --arg raw "$raw" '
-              .format=="strix-usb-v1" and .profile=="strix" and .revision==$rev and
-              .image==$image and .raw==$raw' USB.json
-            jq -r '.iso+"  strix-usb.iso"' USB.json | sha256sum --check --strict -
-            cosign sign-blob --yes --bundle USB.sigstore.json USB.json
-            cosign verify-blob --bundle USB.sigstore.json \
-              --certificate-identity https://github.com/oso-gato/fedora-bootstrap/.github/workflows/images.yml@refs/heads/main \
-              --certificate-oidc-issuer https://token.actions.githubusercontent.com USB.json
-            echo "published=true" >> "$GITHUB_OUTPUT"
-          fi
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.metal.outputs.published == 'true'
-        with:
-          name: strix-coreos-metal
-          path: ${{ runner.temp }}/metal/
-          if-no-files-found: error
-          retention-days: 60
-          compression-level: 0
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: steps.metal.outputs.published == 'true'
-        with:
-          name: strix-coreos-usb
-          path: ${{ runner.temp }}/usb/
-          if-no-files-found: error
-          retention-days: 60
-          compression-level: 0

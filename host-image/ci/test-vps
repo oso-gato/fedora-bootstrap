@@ -2,7 +2,7 @@
 # This stage verifies the filesystem with no network, writable OS, or host bus.
 # Service activation and PAM login run on the booted OS in ci/boot-vps.
 set -euo pipefail
-[[ $# == 2 && $1 == localhost/oso-gato/@(vps|strix):test && $2 =~ ^[1-9][0-9]{0,14}$ ]]
+[[ $# == 2 && $1 == localhost/oso-gato/vps:test && $2 =~ ^[1-9][0-9]{0,14}$ ]]
 profile=${1##*/}
 timeout 120 podman run --rm -i --pull=never --read-only --network=none --cap-drop=all \
     "$1" bash -seu -- "$2" "${profile%:test}" <<'CHECK'
@@ -17,6 +17,11 @@ for package in cockpit-system cockpit-files cockpit-podman cockpit-networkmanage
     while read -r manifest; do
         jq -e 'type == "object"' "$manifest" >/dev/null
     done <<<"$pages"
+done
+# This channel only serves the VPS. Hardware support and guest management
+# must never cross into the minimal Hostinger image.
+for package in cockpit-machines libvirt-daemon-driver-qemu swtpm edk2-ovmf; do
+    if rpm -q "$package" >/dev/null; then echo "Unexpected VPS addition: $package" >&2; exit 1; fi
 done
 test -x /usr/libexec/cockpit-session
 test -x "/usr/libexec/fedora-$2-image"

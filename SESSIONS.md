@@ -5,7 +5,7 @@ over SSH. Neither host nor Dev needs a monitor, desktop, GPU, Mosh or Ghostty
 installation. Codex draws directly into the connecting terminal. Use the
 same conversation name from each device.
 
-| In an SSH terminal on the VPS or Strix | What opens |
+| In an SSH terminal on the VPS | What opens |
 |---|---|
 | `codex-box` | The host conversation named `main` |
 | `codex-box session ops` | A separate administration conversation |

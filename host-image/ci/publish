@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
-[[ $# == 2 && $1 == @(vps|strix) && $2 =~ ^[1-9][0-9]{0,14}$ ]]
+[[ $# == 2 && $1 == vps && $2 =~ ^[1-9][0-9]{0,14}$ ]]
 [[ $GITHUB_REPOSITORY == oso-gato/fedora-bootstrap && $GITHUB_REF == refs/heads/main ]]
 [[ $GITHUB_EVENT_NAME == @(push|schedule|workflow_dispatch) ]]
 profile=$1 sequence=$2
-reference=ghcr.io/oso-gato/fedora-host-images/$profile
+reference=ghcr.io/oso-gato/fedora-host-images/vps
 workflow=https://github.com/oso-gato/fedora-bootstrap/.github/workflows/images.yml@refs/heads/main
 auth=$DOCKER_CONFIG/config.json
 read -r inputs <"/run/oso-gato-$profile.inputs"
